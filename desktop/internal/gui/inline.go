@@ -67,7 +67,7 @@ func (a *App) ShowInlineLookup(text string) {
 	if mygoGOOS == "darwin" {
 		mygo.App.Focus()
 	}
-	a.inlineWin.Focus()
+	focusWindow(a.inlineWin)
 	a.inlineWin.Invalidate()
 }
 

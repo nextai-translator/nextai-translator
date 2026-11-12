@@ -327,7 +327,10 @@ func actionIconButton(c *ui.Context, p palette, key string, icon *ui.SVG, size f
 	if b.Hovered() {
 		b.Background(hover).TextColor(p.text)
 	}
-	b.Children(func() { ui.Icon(c, icon).Size(size, size) })
+	if icon != nil {
+		// A button without an icon takes its content from the caller.
+		b.Children(func() { ui.Icon(c, icon).Size(size, size) })
+	}
 	return b
 }
 

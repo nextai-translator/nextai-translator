@@ -47,7 +47,7 @@ type settingsState struct {
 func (a *App) OpenSettings() {
 	if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
 		a.settingsWin.Show()
-		a.settingsWin.Focus()
+		focusWindow(a.settingsWin)
 		return
 	}
 	a.resetSettings()

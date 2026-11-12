@@ -151,6 +151,11 @@ type wordCardState struct {
 	prevHoverKey        string // the word under the pointer the last frame
 	anchor              ui.Element
 	hasAnchor           bool
+	// hoverAnchor is the element of the word under the pointer: the
+	// card's anchor in the frame that shows it, before its word has been
+	// drawn as the card's.
+	hoverAnchor    ui.Element
+	hasHoverAnchor bool
 
 	pendingKey   string // the word waiting for its card
 	pendingSince time.Time
@@ -167,7 +172,7 @@ type wordCardState struct {
 // beginFrame forgets the last frame's hover.
 func (st *wordCardState) beginFrame() {
 	st.prevHoverKey = st.hoverKey
-	st.hoverKey, st.hoverWord, st.hasAnchor = "", "", false
+	st.hoverKey, st.hoverWord, st.hasAnchor, st.hasHoverAnchor = "", "", false, false
 }
 
 func (st *wordCardState) hide() {
@@ -293,6 +298,7 @@ func (a *App) hoverWord(c *ui.Context, p palette, key, word string, base ui.Span
 	hovered := el.Hovered()
 	if hovered {
 		st.hoverKey, st.hoverWord = key, word
+		st.hoverAnchor, st.hasHoverAnchor = el, true
 	}
 	if hovered != lit {
 		// The span's look follows the hover in the next frame.
@@ -333,6 +339,10 @@ func (a *App) wordCard(c *ui.Context, p palette, enabled bool) {
 	}
 	if st.key == "" {
 		return
+	}
+	if !st.hasAnchor && st.hasHoverAnchor && st.hoverKey == st.key {
+		// The card shows this frame, on the word under the pointer.
+		st.anchor, st.hasAnchor = st.hoverAnchor, true
 	}
 	if !st.hasAnchor {
 		st.hide()

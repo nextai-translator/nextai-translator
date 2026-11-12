@@ -62,6 +62,9 @@ func (a *App) ShowQuickTranslator() {
 			SkipTaskbar:  true,
 			Hidden:       true,
 		})
+		// Shown without the focus (below), which GTK gives a window it
+		// shows unless told not to.
+		sys.KeepUnfocused(a.quickWin.NativeHandle(), true)
 		a.quickWin.OnClose(func(e *mygo.CloseEvent) {
 			if a.quitting {
 				return

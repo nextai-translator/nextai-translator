@@ -16,14 +16,23 @@ func Trusted() bool { return true }
 const AccessibilitySettingsURL = ""
 
 // SelectedText returns the primary selection, which X11 and most Wayland
-// desktops keep for whatever text is selected, read with wl-paste, xclip
+// desktops keep for whatever text is selected: on Wayland with wl-paste
+// when it is installed, on X11 from the X server itself, else with xclip
 // or xsel, whichever is installed.
 func SelectedText() (string, error) {
-	var cmds [][]string
-	if os.Getenv("WAYLAND_DISPLAY") != "" {
-		cmds = append(cmds, []string{"wl-paste", "--primary", "--no-newline"})
+	wayland := os.Getenv("WAYLAND_DISPLAY") != ""
+	if wayland {
+		if _, err := exec.LookPath("wl-paste"); err == nil {
+			out, err := exec.Command("wl-paste", "--primary", "--no-newline").Output()
+			if err == nil {
+				return strings.TrimRight(string(out), "\x00"), nil
+			}
+		}
 	}
-	cmds = append(cmds, []string{"xclip", "-o", "-selection", "primary"}, []string{"xsel", "-o", "-p"})
+	if text, err := x11PrimarySelection(); err == nil {
+		return text, nil
+	}
+	cmds := [][]string{{"xclip", "-o", "-selection", "primary"}, {"xsel", "-o", "-p"}}
 	for _, c := range cmds {
 		if _, err := exec.LookPath(c[0]); err != nil {
 			continue

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -158,6 +159,9 @@ func (a *App) showWritingHUD(lang string, x, y, w, h float64, anchored bool) {
 			Hidden:        true,
 		})
 		a.writingWin.SetIgnoreMouseEvents(true)
+		// Typing goes on in the app in front: the indicator never takes
+		// the keys, which GTK would give it on showing.
+		sys.KeepUnfocused(a.writingWin.NativeHandle(), false)
 	}
 	px := int(math.Round(x + w/2 - writingHUDWidth/2))
 	py := int(math.Round(y + h + writingHUDGap))
@@ -234,6 +238,11 @@ func (a *App) writingView(c *ui.Context) {
 	// The HUD's inner highlight on top and shade at the bottom.
 	panel := ui.Row(c).Fill().Radius(14).Padding(0, 14).AlignItems(ui.Center).TextColor(ui.RGBA(255, 255, 255, .92)).
 		InsetShadow(0, .5, 0, 0, ui.RGBA(255, 255, 255, .10)).InsetShadow(0, -.5, 0, 0, ui.RGBA(0, 0, 0, .20))
+	if runtime.GOOS == "linux" {
+		// Linux has no HUD material to draw behind the white content: a
+		// dark panel of its own, or it shows white on white.
+		panel.Background(ui.RGBA(30, 30, 32, .9))
+	}
 	panel.Children(func() {
 		// The content fades in on show and out after "Done", lifting 2 up.
 		row := ui.Row(c.Key("row")).Grow(1).MinWidth(0).Gap(9).AlignItems(ui.Center)

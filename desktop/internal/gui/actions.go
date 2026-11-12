@@ -33,7 +33,7 @@ type actionDrag struct{ id int64 }
 func (a *App) OpenActions() {
 	if a.actionsWin != nil && !a.actionsWin.IsDestroyed() {
 		a.actionsWin.Show()
-		a.actionsWin.Focus()
+		focusWindow(a.actionsWin)
 		return
 	}
 	a.actionsWin = mygo.NewWindow(mygo.WindowOptions{

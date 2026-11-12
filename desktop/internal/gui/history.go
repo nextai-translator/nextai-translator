@@ -27,7 +27,7 @@ type historyState struct {
 func (a *App) OpenHistory() {
 	if a.historyWin != nil && !a.historyWin.IsDestroyed() {
 		a.historyWin.Show()
-		a.historyWin.Focus()
+		focusWindow(a.historyWin)
 		return
 	}
 	a.historyWin = mygo.NewWindow(mygo.WindowOptions{

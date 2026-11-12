@@ -339,6 +339,10 @@ func (a *App) testProxy(d settings.Settings) {
 				return err
 			}
 			defer resp.Body.Close()
+			if resp.StatusCode < 200 || resp.StatusCode > 299 {
+				// A refusal is a page, not JSON: say what it was.
+				return fmt.Errorf("https://api.ip.sb/geoip: %s", resp.Status)
+			}
 			return json.NewDecoder(resp.Body).Decode(&res)
 		}()
 		took := time.Since(start)

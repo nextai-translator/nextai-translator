@@ -325,7 +325,7 @@ func (a *App) ShowTranslator(byPointer bool) {
 	if mygoGOOS == "darwin" {
 		mygo.App.Focus()
 	}
-	a.translator.Focus()
+	focusWindow(a.translator)
 	if !s.Pinned {
 		a.translator.SetAlwaysOnTop(true)
 		a.raiseGen++
@@ -373,6 +373,17 @@ func (a *App) placeByPointer(w *mygo.Window) {
 	w.SetPosition(x, y)
 }
 
+// focusWindow gives w the keyboard focus, in front of the app the user is
+// in. On X11 the window manager would refuse it after a global hotkey or a
+// click on the selection icon, which are no input of this app's windows,
+// and keep the window behind that app.
+func focusWindow(w *mygo.Window) {
+	w.Focus()
+	if mygoGOOS == "linux" {
+		sys.ActivateWindow(w.NativeHandle())
+	}
+}
+
 // SetPinned keeps the translator above other windows.
 func (a *App) SetPinned(on bool) {
 	_ = a.Settings.Update(func(s *settings.Settings) { s.Pinned = on })
@@ -388,7 +399,7 @@ func (a *App) Pinned() bool { return a.Settings.Get().Pinned }
 func (a *App) openWindow(w **mygo.Window, title string, view func(c *ui.Context), width, height int, key string) {
 	if *w != nil && !(*w).IsDestroyed() {
 		(*w).Show()
-		(*w).Focus()
+		focusWindow(*w)
 		return
 	}
 	*w = mygo.NewWindow(mygo.WindowOptions{
