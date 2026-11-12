@@ -127,7 +127,13 @@ func (a *App) header(c *ui.Context, p palette, w float32) {
 			if swap.Clicked() {
 				a.swap()
 			}
-			codes, names = langOptions(lang.Targets(), T("Auto"))
+			// As Tauri's select does, Auto shows the language the last run
+			// translated into.
+			auto = T("Auto")
+			if a.tr.target == "" && a.tr.resolved != "" {
+				auto = lang.Get(a.tr.resolved).Name
+			}
+			codes, names = langOptions(lang.Targets(), auto)
 			if langSelect(c.Key("target"), p, &a.tr.target, codes, names) {
 				a.retranslate()
 			}

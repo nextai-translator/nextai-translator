@@ -108,7 +108,6 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 	if look.fontSize >= 16 {
 		lh = 24 / look.fontSize
 	}
-	w, _ := c.Size()
 	sel := ui.SelectBase(c.Key(key), value)
 	t := sel.Trigger.Row()
 	fieldBox(t, p, t.Focused())
@@ -147,7 +146,10 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 			menuBg, hiBg, dim = ui.RGB(41, 41, 41), ui.RGB(31, 31, 31), ui.RGB(107, 107, 107)
 		}
 		panel.Background(menuBg).Radius(8).Clip().Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
-		ui.Scroll(c.Key("options")).MaxHeight(336).Width(max(w-50, 100)).Children(func() {
+		// As wide as the field, as Base Web's menu: a window-wide menu
+		// under a narrow field had to be pushed back from the window's
+		// edge, away from its field.
+		ui.Scroll(c.Key("options")).MaxHeight(336).Width(max(t.LayoutBounds().W, 100)).Children(func() {
 			ui.Column(c).Padding(8, 0).Children(func() {
 				for i, v := range values {
 					it := sel.Item(v).Padding(8, 16).Gap(8).AlignItems(ui.Center)

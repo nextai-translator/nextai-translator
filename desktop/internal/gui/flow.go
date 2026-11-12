@@ -77,7 +77,7 @@ func (a *App) Translate() {
 				close(hit)
 				return
 			}
-			a.tr.detected = src
+			a.tr.detected, a.tr.resolved = src, tgt
 			a.tr.ran = view
 			a.tr.nav.visit(view)
 			if r, ok := a.tr.cache.get(key); ok {
@@ -253,7 +253,7 @@ func (a *App) navigate(d int) {
 	} else if act, ok := a.Store.ActionByMode(e.actionMode); ok && e.actionMode != "" {
 		a.tr.actionID = act.ID
 	}
-	a.tr.source, a.tr.target, a.tr.detected = e.pickSource, e.pickTarget, e.source
+	a.tr.source, a.tr.target, a.tr.detected, a.tr.resolved = e.pickSource, e.pickTarget, e.source, e.target
 	a.tr.input, a.tr.lastSubmitted = e.text, e.text
 	a.tr.selectedWord, a.tr.highlight, a.tr.showWordbook = "", nil, false
 	a.tr.output, a.tr.err, a.tr.failWord, a.tr.notLogin, a.tr.stopped, a.tr.copied = e.translated, "", "", false, false, false

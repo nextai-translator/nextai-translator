@@ -257,6 +257,7 @@ type proxyTest struct {
 	ip      string
 	place   string // flag, country, city, organization
 	took    time.Duration
+	h       float32 // the notification's height, kept while a test runs
 }
 
 // proxyTester asks api.ip.sb through the proxy typed in the form, enabled
@@ -264,6 +265,11 @@ type proxyTest struct {
 func (a *App) proxyTester(c *ui.Context, p palette, d *settings.Settings) {
 	t := &a.set.proxyTest
 	ui.Column(c).Padding(10, 0).Children(func() {
+		if t.testing && t.h > 0 {
+			// The last result's room, so that the form, scrolled down to
+			// the button, does not shrink and scroll back up under it.
+			ui.Column(c.Key("result")).Margin(10, 0).Height(t.h)
+		}
 		if !t.testing && t.done {
 			// Base Web's inline notification: notificationPositive or
 			// notificationNegativeBackground (positive50 or negative50,
@@ -280,7 +286,9 @@ func (a *App) proxyTester(c *ui.Context, p palette, d *settings.Settings) {
 					bg = ui.RGB(0x5A, 0x0A, 0x00)
 				}
 			}
-			ui.Column(c).Margin(10, 0).Padding(16).Radius(8).Background(bg).TextColor(fg).Children(func() {
+			note := ui.Column(c.Key("result")).Margin(10, 0).Padding(16).Radius(8).Background(bg).TextColor(fg)
+			t.h = note.LayoutBounds().H
+			note.Children(func() {
 				line := func(s string) { ui.Text(c, s).FontSize(16).LineHeight(24.0 / 16).TextColor(fg).Wrap().Selectable() }
 				if t.ok {
 					line(T("Your proxy is working fine"))
@@ -347,7 +355,7 @@ func (a *App) testProxy(d settings.Settings) {
 		}()
 		took := time.Since(start)
 		a.post(func() {
-			*t = proxyTest{done: true, ok: err == nil, took: took}
+			*t = proxyTest{done: true, ok: err == nil, took: took, h: t.h}
 			if err != nil {
 				t.err = err.Error()
 				return

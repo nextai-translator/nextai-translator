@@ -9,8 +9,8 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// ErrUnsupported means the system has no OCR the app can use: Linux, where
-// the old app did no OCR either.
+// ErrUnsupported means the system has no OCR the app can use, as Linux
+// without the tesseract command.
 var ErrUnsupported = errors.New("sys: OCR is not supported on this system")
 
 // ocrIsCJK reports whether c is a Chinese or Japanese character, CJK

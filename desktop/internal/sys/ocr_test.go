@@ -94,6 +94,8 @@ func ocrTestFont(t *testing.T) (*gtfont.Face, bool) {
 		"/System/Library/Fonts/STHeiti Medium.ttc",
 		"/System/Library/Fonts/PingFang.ttc",
 		"/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+		"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+		"/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
 	} {
 		data, err := os.ReadFile(path)
 		if err != nil {

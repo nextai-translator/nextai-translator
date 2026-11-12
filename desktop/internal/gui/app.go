@@ -99,6 +99,7 @@ type translatorState struct {
 	menuOpen bool // the header's menu of more actions
 
 	detected string // the source of the last run
+	resolved string // the target of the last run, shown while target is Auto
 	output   string
 	err      string
 	running  bool
