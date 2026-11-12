@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/nextai-translator/nextai-translator/desktop/internal/analytics"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/engine"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/i18n"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/lang"
@@ -48,10 +49,25 @@ type App struct {
 	// OnUpdateFound runs when a check finds a new version, or finds none
 	// after one was found, as main shows it in the tray.
 	OnUpdateFound func(found bool)
+	// Analytics sends the usage events; nil sends none.
+	Analytics *analytics.Client
 	// onMain runs a function on the main thread; tests replace it.
 	onMain func(func())
+	// ReadSelection reads the text just selected for the selection icon;
+	// nil is sys.SelectionAt. Tests replace it.
+	ReadSelection func() (string, error)
+	// RememberForeground notes the app the user is in as the translator
+	// shows, and InsertText types a translation back into it; tests
+	// replace them.
+	RememberForeground func()
+	InsertText         func(text string) error
 
 	translator, settingsWin, actionsWin, historyWin, quickWin, ocrWin, updaterWin, writingWin *mygo.Window
+
+	// The selection icon and the compact lookup (thumb.go, inline.go).
+	thumbWin, inlineWin *mygo.Window
+	sel                 selectionState
+	inl                 inlineState
 
 	ch   choices
 	tr   translatorState
@@ -63,6 +79,8 @@ type App struct {
 	ocr  ocrState
 	upd  updaterState
 	wr   writingState
+
+	raiseGen int // the translator's last raise above the other windows
 	// quitting is set while a quit (the tray's Quit, a relaunch after an
 	// update, SIGTERM) closes the windows, which must not keep themselves
 	// open then.
@@ -91,11 +109,41 @@ type translatorState struct {
 	copied   bool
 	stopped  bool   // the last run was stopped
 	selected string // the words selected in the input
+	// inputPressed and inputFocused are the input's state the last frame,
+	// for taking the selected word when the pointer or the focus leaves.
+	inputPressed, inputFocused bool
+	// speakIn and speakOut are the bytes of the word being read in the
+	// input and the output, while their speakers read.
+	speakIn, speakOut spokenWord
+
+	// The translator's flow (flow.go): what the last run was of, the
+	// cache, the back and forward history and the toasts to show.
+	ran           navEntry
+	lastSubmitted string // the text of the last run, for the submit row
+	selectedWord  string // the word of the input a run explains
+	retry         int    // Retry's count, which keeps a retry out of the cache
+	failWord      string // the pill's word after a run failed
+	notLogin      bool   // the provider answered 401, 403 or 422
+	collected     bool   // the word translated is in the word book
+	highlight     []string
+	showWordbook  bool
+	cache         *resultCache[cachedResult]
+	nav           navStack
+	toasts        []ui.Toast
+	focusEditor   bool // the window got the focus: give it to the editor
+	// The image input, the word book, the hover card and the IP notice
+	// (imageinput.go, vocabulary.go, wordcard.go, ipnotice.go).
+	img   imageInputState
+	vocab vocabState
+	card  wordCardState
+	ip    ipNoticeState
 }
 
 // New makes the app; Open* show its windows.
 func New(st *settings.Store, data *store.Store) *App {
 	a := &App{Settings: st, Store: data, Run: translate.Run, Detect: lang.Detect, Voices: sys.Voices, Say: sys.Speak, ReadContext: sys.ReadAXContext, NewEngine: engine.New, Capture: sys.CaptureScreen, OCR: sys.RecognizeText, onMain: mygo.RunOnMain, ch: choices{}}
+	a.RememberForeground, a.InsertText = sys.RememberForeground, insertIntoForeground
+	a.tr.nav = newNavStack()
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnQuitCanceled(func() { a.quitting = false })
 	s := st.Get()
@@ -118,7 +166,7 @@ func (a *App) post(fn func()) {
 }
 
 func (a *App) redraw() {
-	for _, w := range []*mygo.Window{a.translator, a.settingsWin, a.actionsWin, a.historyWin, a.quickWin, a.updaterWin} {
+	for _, w := range []*mygo.Window{a.translator, a.settingsWin, a.actionsWin, a.historyWin, a.quickWin, a.updaterWin, a.inlineWin} {
 		if w != nil && !w.IsDestroyed() {
 			w.Invalidate()
 		}
@@ -155,95 +203,6 @@ func (a *App) currentAction() store.Action {
 	return acts[0]
 }
 
-// Translate runs the current action on the input, streaming the answer
-// into the output; a run already going is stopped.
-func (a *App) Translate() {
-	text := a.tr.input
-	if strings.TrimSpace(text) == "" {
-		return
-	}
-	a.Stop()
-	ctx, cancel := context.WithCancel(context.Background())
-	a.tr.gen++
-	gen := a.tr.gen
-	a.tr.cancel = cancel
-	a.tr.output, a.tr.err, a.tr.running, a.tr.done, a.tr.copied, a.tr.stopped = "", "", true, false, false, false
-	s := a.Settings.Get()
-	action := a.currentAction()
-	src, tgt := a.tr.source, a.tr.target
-	client := a.httpClient(s)
-	current := func() bool { return gen == a.tr.gen }
-	go func() {
-		defer cancel()
-		if src == "" {
-			src = a.Detect(ctx, client, s.LanguageDetection, text)
-		}
-		if tgt == "" {
-			tgt = lang.PickAutoTarget(src, s.DefaultTargetLanguage, s.WritingTargetLanguage)
-		}
-		a.post(func() {
-			if current() {
-				a.tr.detected = src
-			}
-		})
-		// Chunks come faster than frames: hand them over in batches.
-		var mu sync.Mutex
-		var pending strings.Builder
-		flush := func() {
-			mu.Lock()
-			chunk := pending.String()
-			pending.Reset()
-			mu.Unlock()
-			if chunk != "" {
-				a.post(func() {
-					if current() {
-						a.tr.output += chunk
-					}
-				})
-			}
-		}
-		stop := make(chan struct{})
-		go func() {
-			t := time.NewTicker(16 * time.Millisecond)
-			defer t.Stop()
-			for {
-				select {
-				case <-stop:
-					return
-				case <-t.C:
-					flush()
-				}
-			}
-		}()
-		res, err := a.Run(ctx, translate.Query{Text: text, Source: src, Target: tgt, Action: action}, s, client, func(t string) {
-			mu.Lock()
-			pending.WriteString(t)
-			mu.Unlock()
-		})
-		close(stop)
-		flush()
-		canceled := ctx.Err() != nil
-		a.post(func() {
-			if !current() {
-				return
-			}
-			a.tr.running, a.tr.done, a.tr.wordMode = false, true, res.WordMode
-			a.tr.cancel = nil
-			if err != nil && !canceled {
-				a.tr.err = err.Error()
-				return
-			}
-			if err == nil && strings.TrimSpace(a.tr.output) != "" {
-				_, _ = a.Store.RecordHistory(store.HistoryItem{
-					Text: text, TranslatedText: a.tr.output, SourceLang: src, TargetLang: tgt,
-					ActionID: action.ID, ActionName: action.Name, ActionMode: action.Mode,
-					Provider: res.Provider, EngineModel: res.Model, WordMode: res.WordMode,
-				})
-			}
-		})
-	}()
-}
-
 // Stop ends the run going, keeping what came so far.
 func (a *App) Stop() {
 	if a.tr.cancel != nil {
@@ -262,6 +221,7 @@ func (a *App) SetInput(text string, translateNow bool) {
 	a.Stop()
 	a.tr.input = text
 	a.tr.output, a.tr.err, a.tr.done, a.tr.detected = "", "", false, ""
+	a.tr.selectedWord, a.tr.highlight, a.tr.failWord, a.tr.notLogin = "", nil, "", false
 	if translateNow && strings.TrimSpace(text) != "" {
 		a.Translate()
 	}
@@ -273,11 +233,40 @@ func (a *App) Shown() bool { return a.translator != nil && a.translator.IsVisibl
 // ToggleTranslator shows the translator, or hides it when it shows.
 func (a *App) ToggleTranslator() {
 	if a.Shown() {
-		a.translator.Hide()
+		a.HideTranslator()
 		return
 	}
 	a.ShowTranslator(false)
 }
+
+// HideTranslator hides the translator. On macOS the app hides with it, as
+// the Tauri app did, so the keyboard goes back to the app the user came
+// from, unless another of its windows is still open.
+func (a *App) HideTranslator() {
+	if a.translator == nil || a.translator.IsDestroyed() {
+		return
+	}
+	if mygoGOOS == "darwin" && !a.otherWindowShown() {
+		mygo.App.Hide()
+	}
+	a.translator.Hide()
+}
+
+// otherWindowShown reports whether a window besides the translator is on
+// screen.
+func (a *App) otherWindowShown() bool {
+	for _, w := range []*mygo.Window{a.settingsWin, a.actionsWin, a.historyWin, a.updaterWin} {
+		if w != nil && !w.IsDestroyed() && w.IsVisible() {
+			return true
+		}
+	}
+	return false
+}
+
+// raiseFor is how long a shown translator floats above the other windows,
+// as the Tauri app's: an accessory app cannot always bring its window to
+// the front on macOS 14 and later.
+const raiseFor = 1500 * time.Millisecond
 
 // ShowTranslator brings the translator up, by the pointer unless it should
 // keep its place.
@@ -295,35 +284,85 @@ func (a *App) ShowTranslator(byPointer bool) {
 			TitleBarHeight: 30,
 			Hidden:         true,
 			AlwaysOnTop:    s.Pinned,
+			SkipTaskbar:    s.HideTheIconInTheDock,
 			StateKey:       "translator",
+			Transparent:    blurOn(s),
+			Vibrancy:       blurMaterial(s),
 		})
+		a.translator.SetVisibleOnAllWorkspaces(true)
+		a.translator.OnFocus(func() {
+			a.tr.focusEditor = true
+			a.translator.Invalidate()
+		})
+		a.watchBlur()
+		if missingKey(s) {
+			defer a.OpenSettings()
+		}
 		a.translator.OnClose(func(e *mygo.CloseEvent) {
 			if a.quitting {
 				return
 			}
 			e.PreventDefault()
 			a.Stop()
-			a.translator.Hide()
+			a.HideTranslator()
 		})
 		a.translator.OnBlur(func() {
 			if s := a.Settings.Get(); s.AutoHideWindowWhenOutOfFocus && !s.Pinned {
-				a.translator.Hide()
+				a.HideTranslator()
 			}
 		})
 	}
 	if byPointer && !s.RestorePreviousPosition {
 		a.placeByPointer(a.translator)
 	}
+	if !a.translator.IsVisible() {
+		a.rememberForeground()
+	}
+	if mygoGOOS == "darwin" && mygo.App.IsHidden() {
+		mygo.App.Show()
+	}
 	a.translator.Show()
+	if mygoGOOS == "darwin" {
+		mygo.App.Focus()
+	}
 	a.translator.Focus()
+	if !s.Pinned {
+		a.translator.SetAlwaysOnTop(true)
+		a.raiseGen++
+		gen, w := a.raiseGen, a.translator
+		time.AfterFunc(raiseFor, func() {
+			a.onMain(func() {
+				if gen == a.raiseGen && !a.Pinned() && !w.IsDestroyed() {
+					w.SetAlwaysOnTop(false)
+				}
+			})
+		})
+	}
 }
 
-// placeByPointer puts w below and right of the pointer, inside its display.
+// ApplyTaskbar shows the translator on the taskbar or hides it there
+// (Windows, Linux), as the setting says.
+func (a *App) ApplyTaskbar(s settings.Settings) {
+	if a.translator != nil && !a.translator.IsDestroyed() {
+		a.translator.SetSkipTaskbar(s.HideTheIconInTheDock)
+	}
+}
+
+// MinimizeTranslator minimizes the translator, as the Tauri app did at
+// launch without Accessibility, so the system's prompt stays in front.
+func (a *App) MinimizeTranslator() {
+	if a.translator != nil && !a.translator.IsDestroyed() {
+		a.translator.Minimize()
+	}
+}
+
+// placeByPointer puts w's corner at the pointer, as the Tauri app did,
+// moved back inside the pointer's display.
 func (a *App) placeByPointer(w *mygo.Window) {
 	p := mygo.Screen.CursorScreenPoint()
-	area := mygo.Screen.DisplayNearestPoint(p).WorkArea
+	area := mygo.Screen.DisplayNearestPoint(p).Bounds
 	width, height := w.Size()
-	x, y := p.X+8, p.Y+8
+	x, y := p.X, p.Y
 	if x+width > area.X+area.Width {
 		x = area.X + area.Width - width
 	}
@@ -337,6 +376,7 @@ func (a *App) placeByPointer(w *mygo.Window) {
 // SetPinned keeps the translator above other windows.
 func (a *App) SetPinned(on bool) {
 	_ = a.Settings.Update(func(s *settings.Settings) { s.Pinned = on })
+	a.raiseGen++
 	if a.translator != nil {
 		a.translator.SetAlwaysOnTop(on)
 	}

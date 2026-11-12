@@ -25,12 +25,24 @@ func linked(before, link, url, after string) *caption {
 }
 
 func formItem(c *ui.Context, p palette, label string, required bool, cap *caption, control func()) {
+	formItemBadge(c, p, label, nil, required, cap, control)
+}
+
+// formItemBadge is formItem with badge, when set, drawn 10 after the label.
+func formItemBadge(c *ui.Context, p palette, label string, badge func(), required bool, cap *caption, control func()) {
 	ui.Column(c).Margin(0, 0, 16, 0).Children(func() {
 		ui.Row(c).Height(24.4).AlignItems(ui.Center).Gap(4).Children(func() {
 			if required {
 				ui.Text(c, "*").FontSize(14).FontWeight(500).TextColor(p.text)
 			}
-			ui.Text(c, label).FontSize(16.8).FontWeight(600).TextColor(p.text).SingleLine()
+			if badge == nil {
+				ui.Text(c, label).FontSize(16.8).FontWeight(600).TextColor(p.text).SingleLine()
+				return
+			}
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, label).FontSize(16.8).FontWeight(600).TextColor(p.text).SingleLine()
+				badge()
+			})
 		})
 		ui.Column(c).Margin(8, 0, 0, 0).Children(control)
 		if cap != nil {
@@ -75,9 +87,11 @@ func formSelect(c *ui.Context, p palette, key string, value *string, values, lab
 // 36 tall with 14px text, its default ones 48 with 16px.
 type selectLook struct {
 	height, fontSize float32
-	chevron          bool   // a chevron for the caret
-	placeholder      string // shown while *value is ""
-	clearable        bool   // a clear button while *value is set
+	chevron          bool           // a chevron for the caret
+	placeholder      string         // shown while *value is ""
+	clearable        bool           // a clear button while *value is set
+	border           *ui.Color      // a border color kept with the focus too
+	after            func(v string) // draws after an option's label
 }
 
 func formSelectLook(c *ui.Context, p palette, key string, value *string, values, labels []string, icon func(v string), look selectLook) bool {
@@ -97,7 +111,11 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 	w, _ := c.Size()
 	sel := ui.SelectBase(c.Key(key), value)
 	t := sel.Trigger.Row()
-	fieldBox(t, p, t.Focused()).Height(look.height).Padding(0, 12).Gap(8).
+	fieldBox(t, p, t.Focused())
+	if look.border != nil {
+		t.BorderColor(*look.border)
+	}
+	t.Height(look.height).Padding(0, 12).Gap(8).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.text)
 	cleared := false
 	t.Children(func() {
@@ -145,7 +163,14 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 						if icon != nil {
 							icon(v)
 						}
-						ui.Text(c, labels[i]).FontSize(14).LineHeight(20.0 / 14).FontWeight(weight).TextColor(col).Wrap()
+						if look.after == nil {
+							ui.Text(c, labels[i]).FontSize(14).LineHeight(20.0 / 14).FontWeight(weight).TextColor(col).Wrap()
+							return
+						}
+						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, labels[i]).FontSize(14).LineHeight(20.0 / 14).FontWeight(weight).TextColor(col).Wrap()
+							look.after(v)
+						})
 					})
 				}
 			})
@@ -217,7 +242,16 @@ func formTextAreaHeight(c *ui.Context, p palette, key string, value *string, h f
 // formCheckbox is Base Web's check box: a 20px box with a thick border, a
 // filled one with a check mark when checked.
 func formCheckbox(c *ui.Context, p palette, key string, value *bool) bool {
+	return formCheckboxLabel(c, p, key, value, "", 0)
+}
+
+// formCheckboxLabel is a checkbox with its label at its right, 8 from the
+// box as Base Web sets it.
+func formCheckboxLabel(c *ui.Context, p palette, key string, value *bool, label string, size float32) bool {
 	cb := ui.CheckboxBase(c.Key(key), value).Height(24).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	if label != "" {
+		cb.Label(label)
+	}
 	cb.Children(func() {
 		box := ui.Row(c).Size(20, 20).Margin(2).Center()
 		if *value {
@@ -225,18 +259,32 @@ func formCheckbox(c *ui.Context, p palette, key string, value *bool) bool {
 		} else {
 			box.Border(3, p.tertiary).Background(p.bg)
 		}
+		if label != "" {
+			ui.Text(c, label).Margin(0, 0, 0, 8).FontSize(size).TextColor(p.text).Wrap()
+		}
 	})
 	return cb.Changed()
 }
 
-// formNumber is a number input with steppers at its right.
+// formNumber is a number input with steppers at its right, Base Web's
+// default size: 16/24 text between 10 of padding, 48 tall.
 func formNumber(c *ui.Context, p palette, key string, value *float64, lo, hi float64, text *string) {
+	formNumberSize(c, p, key, value, lo, hi, text, false)
+}
+
+// formNumberSize is formNumber, or with compact its compact size: 14/20
+// text between 6 of padding, 36 tall.
+func formNumberSize(c *ui.Context, p palette, key string, value *float64, lo, hi float64, text *string, compact bool) {
 	if *text == "" || parseNum(*text) != *value {
 		*text = strconv.FormatFloat(*value, 'f', -1, 64)
 	}
-	row := ui.Row(c.Key(key)).Height(48).AlignItems(ui.Center)
+	h, size, lh, pad := float32(48), float32(16), float32(24), float32(10)
+	if compact {
+		h, size, lh, pad = 36, 14, 20, 6
+	}
+	row := ui.Row(c.Key(key)).Height(h).AlignItems(ui.Center)
 	fieldBox(row, p, row.FocusWithin()).Children(func() {
-		in := ui.TextInputBase(c.Key("in"), text).Grow(1).Padding(0, 14).FontSize(16).TextColor(p.text)
+		in := ui.TextInputBase(c.Key("in"), text).Grow(1).Padding(pad, 14).FontSize(size).LineHeight(lh / size).TextColor(p.text)
 		if in.Changed() {
 			if v := parseNum(*text); v >= lo && v <= hi {
 				*value = v

@@ -97,6 +97,10 @@ type data struct {
 	TauriImport int64         `json:"tauriImport,omitempty"`
 	Actions     []Action      `json:"actions"`
 	History     []HistoryItem `json:"history"`
+	// Vocabulary is the word book, in the order the words were first put.
+	Vocabulary []VocabularyItem `json:"vocabulary,omitempty"`
+	// Local is the Tauri app's localStorage keys the app keeps (local.go).
+	Local map[string]string `json:"localStorage,omitempty"`
 }
 
 // Store is safe for concurrent use.

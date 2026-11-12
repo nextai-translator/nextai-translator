@@ -34,6 +34,7 @@ type quickState struct {
 	running    bool
 	trErr      string
 	wide       bool
+	shown      int // bumps on every show, so the panel comes in afresh
 	gen        int // bumps on every pick, so late answers are dropped
 	trGen      int
 	cancel     context.CancelFunc
@@ -56,8 +57,8 @@ func (a *App) ShowQuickTranslator() {
 			Frameless:    true,
 			Panel:        true,
 			Transparent:  true,
-			Vibrancy:     mygo.VibrancyPopover,
-			CornerRadius: 12,
+			Vibrancy:     mygo.VibrancyHUD,
+			CornerRadius: 14,
 			SkipTaskbar:  true,
 			Hidden:       true,
 		})
@@ -69,17 +70,21 @@ func (a *App) ShowQuickTranslator() {
 			a.HideQuickTranslator()
 		})
 	}
-	// The bottom middle of the display under the pointer, 96 above its edge.
-	area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
+	// The bottom middle of the display under the pointer, 96 above its edge
+	// (of the whole display, as the Tauri app measures it).
+	area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).Bounds
 	w, h := a.quickWin.Size()
 	x := area.X + (area.Width-w)/2
 	y := area.Y + area.Height - h - 96
 	a.quickWin.SetPosition(max(x, area.X), max(y, area.Y))
 	a.quickWin.SetAlwaysOnTop(true)
-	// Shown without the focus: the app in front is the one read. The panel
-	// takes the keyboard (for esc) once the screen has been read.
+	// Shown without the focus, and never given it (windows.rs builds the
+	// panel unfocused and never focuses it): the app in front stays in
+	// front. esc closes it once the user has clicked into it.
 	a.quickWin.ShowInactive()
-	a.qt.wide = false
+	// Each show starts over, as the Tauri app remounts the panel.
+	a.qt.wide, a.qt.ctx = false, sys.AXContext{}
+	a.qt.shown++
 	a.pickCandidates(false)
 }
 
@@ -95,6 +100,7 @@ func (a *App) HideQuickTranslator() {
 	}
 	a.qt.picking, a.qt.running = false, false
 	if a.quickWin != nil && !a.quickWin.IsDestroyed() {
+		a.quickWin.SetAlwaysOnTop(false)
 		a.quickWin.Hide()
 	}
 }
@@ -131,13 +137,13 @@ func clipText(s string, n int) string {
 func summarizeContext(c sys.AXContext) string {
 	var parts []string
 	if strings.TrimSpace(c.SelectedText) != "" {
-		parts = append(parts, fmt.Sprintf("USER_SELECTED: %q", clipText(c.SelectedText, 200)))
+		parts = append(parts, `USER_SELECTED: "`+clipText(c.SelectedText, 200)+`"`)
 	}
 	if strings.TrimSpace(c.HoveredText) != "" {
-		parts = append(parts, fmt.Sprintf("UNDER_CURSOR: %q", clipText(c.HoveredText, 220)))
+		parts = append(parts, `UNDER_CURSOR: "`+clipText(c.HoveredText, 220)+`"`)
 	}
 	if strings.TrimSpace(c.FocusedText) != "" {
-		parts = append(parts, fmt.Sprintf("FOCUSED_ELEMENT: %q", clipText(c.FocusedText, 600)))
+		parts = append(parts, `FOCUSED_ELEMENT: "`+clipText(c.FocusedText, 600)+`"`)
 	}
 	if len(c.Paragraphs) > 0 {
 		ps := make([]string, len(c.Paragraphs))
@@ -175,7 +181,7 @@ func summarizeHistory(items []store.HistoryItem, now time.Time) string {
 			older++
 		}
 		t := strings.TrimSpace(it.Text)
-		n := len(strings.Fields(t))
+		n := max(len(strings.Fields(t)), 1) // "".split(/\s+/) is one word in JS
 		words += n
 		if len(recent) < 12 {
 			recent = append(recent, t)
@@ -200,10 +206,13 @@ func summarizeHistory(items []store.HistoryItem, now time.Time) string {
 
 func pickerPrompts(c sys.AXContext, history, target string) engine.Request {
 	role := `You assist an English learner. The user can read but sometimes wants to look up a word, phrase, or sentence that appears in the screen reader text in front of them. Their typical lookup history reveals their level. Pick at most 4 candidates that they are most likely to want translated next. Prefer the rarest/most novel content over common words they would already know.
+
 Target language for translation is ` + target + `.
+
 Output format — exactly one candidate per line, no preamble, no JSON, no markdown:
 TYPE :: TEXT :: REASON
 Where TYPE is one of word, phrase, sentence. TEXT is the exact span as it appears on screen (do not paraphrase). REASON is one short clause explaining why this candidate matters to this user.
+
 Order candidates from most likely to least likely. Output 1–4 lines.`
 	cmd := "User lookup history fingerprint:\n" + history + "\n\nScreen context:\n" + summarizeContext(c) + "\n\nReturn candidates now."
 	return engine.Request{RolePrompt: role, CommandPrompt: cmd}
@@ -239,9 +248,6 @@ func (a *App) pickCandidates(wide bool) {
 		a.post(func() {
 			if current() {
 				a.qt.ctx = axc
-				if a.quickWin != nil && a.quickWin.IsVisible() {
-					a.quickWin.Focus()
-				}
 			}
 		})
 		if strings.TrimSpace(axc.FocusedText+axc.HoveredText+axc.SelectedText) == "" && len(axc.Paragraphs) == 0 {
@@ -340,6 +346,17 @@ func (a *App) translateCandidate(i int) {
 	}()
 }
 
+// cssEase is CSS's ease, the curve of the panel's hover transitions.
+var cssEase = ui.CubicBezier(.25, .1, .25, 1)
+
+// quickPanelIn is the panel coming in on every show: 220ms, from 6 below
+// at 98.5% and transparent.
+var quickPanelIn = ui.ElementTransition{
+	Duration: 220 * time.Millisecond,
+	Ease:     ui.CubicBezier(.16, 1, .3, 1),
+	Enter:    &ui.Motion{Y: 6, Scale: .985},
+}
+
 // quickColors are the panel's hairlines and fills, by theme.
 func quickColors(dark bool) (hairline, subtle, hover, active ui.Color) {
 	if dark {
@@ -360,121 +377,141 @@ func (a *App) quickView(c *ui.Context) {
 	if !c.Vibrancy() {
 		root.Background(p.bg)
 	}
+	// The content comes in afresh on every show (key), as the Tauri panel's
+	// panelIn animation plays on every remount.
 	root.Children(func() {
-		// Header: the dot, the title and the app read, and close.
-		ui.Row(c).Padding(11, 14, 9, 14).Gap(10).AlignItems(ui.Center).DragWindow().TextColor(p.secondary).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).LinearGradient(ui.LinearGradient{
-					Angle: 135,
-					Stops: []ui.GradientStop{{Color: ui.RGB(255, 138, 76), At: 0}, {Color: ui.RGB(193, 79, 203), At: .6}, {Color: ui.RGB(93, 108, 255), At: 1}},
-				}).Shadow(0, 0, 8, 0, ui.RGBA(125, 90, 255, .35))
-				ui.Text(c, strings.ToUpper(T("Quick Translator"))).FontSize(10.5).FontWeight(600).LetterSpacing(.95).SingleLine()
-				if host := a.qt.ctx.AppName; host != "" {
-					ui.Text(c, "·").FontSize(10.5).Opacity(.4).Margin(0, 2)
-					ui.Text(c, host).FontSize(11).FontWeight(500).TextColor(p.tertiary).SingleLine().Tooltip(host)
+		ui.Column(c.Key(quickShow(a.qt.shown))).Grow(1).MinHeight(0).Transition(quickPanelIn).Children(func() {
+			// Header: the dot, the title and the app read, and close.
+			ui.Row(c).Padding(11, 14, 9, 14).Gap(10).AlignItems(ui.Center).DragWindow().TextColor(p.secondary).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+					ui.Box(c).Size(6, 6).Radius(3).LinearGradient(ui.LinearGradient{
+						Angle: 135,
+						Stops: []ui.GradientStop{{Color: ui.RGB(255, 138, 76), At: 0}, {Color: ui.RGB(193, 79, 203), At: .6}, {Color: ui.RGB(93, 108, 255), At: 1}},
+					}).Shadow(0, 0, 8, 0, ui.RGBA(125, 90, 255, .35))
+					ui.Text(c, strings.ToUpper(T("Quick Translator"))).FontSize(10.5).FontWeight(600).LetterSpacing(.95).SingleLine()
+					if host := a.qt.ctx.AppName; host != "" {
+						ui.Text(c, "·").FontSize(13).Opacity(.4).Margin(0, 2)
+						ui.Text(c, host).FontSize(11).FontWeight(500).TextColor(p.tertiary).SingleLine().Tooltip(host)
+					}
+				})
+				b := ui.Row(c.Key("close")).Size(22, 22).Radius(11).Center().Cursor(ui.CursorPointer).
+					Role(ui.RoleButton).Label(T("Close")).Tooltip(T("Close"))
+				// 150ms with CSS's ease, to 1.05 on hover and .95 pressed.
+				scale, opacity, bg := float32(1), float32(.55), ui.RGBA(0, 0, 0, 0)
+				if b.Hovered() {
+					scale, opacity, bg = 1.05, 1, hover
+				}
+				if b.Pressed() {
+					scale = .95
+				}
+				ease := ui.Animation{Duration: 150 * time.Millisecond, Ease: cssEase}
+				scale = b.AnimateTo("scale", scale, ease)
+				b.Scale(scale, scale).Opacity(b.AnimateTo("opacity", opacity, ease)).Background(b.AnimateColor("bg", bg, ease))
+				b.Children(func() { ui.Icon(c, riRxCross2).Size(13, 13) })
+				if b.Clicked() {
+					a.HideQuickTranslator()
 				}
 			})
-			b := ui.Row(c.Key("close")).Size(22, 22).Radius(11).Center().Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(T("Close")).Tooltip(T("Close"))
-			if b.Hovered() {
-				b.Background(hover)
-			} else {
-				b.Opacity(.55)
-			}
-			b.Children(func() { ui.Icon(c, riRxCross2).Size(13, 13) })
-			if b.Clicked() {
-				a.HideQuickTranslator()
-			}
-		})
-		// The candidates.
-		ui.Row(c).Wrap().Gap(6).Padding(0, 14, 12, 14).Children(func() {
-			switch {
-			case a.qt.picking && len(a.qt.candidates) == 0:
-				ui.Row(c).Gap(8).Padding(4, 0).AlignItems(ui.Center).TextColor(p.tertiary).Children(func() {
-					ui.Spinner(c).Size(12, 12)
-					ui.Text(c, T("Detecting what you are reading…")).FontSize(12)
-				})
-			case !a.qt.picking && a.qt.pickErr != "" && len(a.qt.candidates) == 0:
-				ui.Text(c, a.qt.pickErr).FontSize(12).TextColor(p.tertiary).Padding(4, 0).Wrap()
-			}
-			for i, cd := range a.qt.candidates {
-				chip := ui.Row(c.Key(i)).Padding(5, 10, 5, 8).Gap(6).Radius(999).AlignItems(ui.Baseline).
-					Border(1, hairline).Background(subtle).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(cd.reason)
+			// The candidates.
+			ui.Row(c).Wrap().Gap(6).Padding(0, 14, 12, 14).Children(func() {
 				switch {
-				case i == a.qt.active:
-					border := ui.RGBA(0, 0, 0, .14)
-					if p.dark {
-						border = ui.RGBA(255, 255, 255, .22)
-					}
-					chip.Background(activeFill).BorderColor(border)
-				case chip.Hovered():
-					chip.Background(hover)
-				}
-				chip.Children(func() {
-					ui.Text(c, strings.ToUpper(cd.kind)).FontSize(9).FontWeight(600).LetterSpacing(.63).TextColor(p.tertiary)
-					ui.Text(c, cd.text).FontSize(12.5).FontWeight(500).LineHeight(1.25).MaxWidth(320).SingleLine()
-				})
-				if chip.Clicked() {
-					a.translateCandidate(i)
-				}
-			}
-		})
-		if len(a.qt.candidates) > 0 || a.qt.running || a.qt.output != "" || a.qt.trErr != "" {
-			ui.Box(c).Height(1).Margin(0, 14).Background(hairline)
-		}
-		// The translation.
-		fs := float32(s.FontSize)
-		ui.Scroll(c.Key("out")).Grow(1).Children(func() {
-			ui.Column(c).Padding(14, 16, 12, 16).Selectable().Children(func() {
-				if a.qt.trErr != "" {
-					ui.Text(c, a.qt.trErr).FontSize(12.5).TextColor(p.errText).Wrap()
-				}
-				if a.qt.output == "" && a.qt.running {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).TextColor(p.tertiary).Children(func() {
+				case a.qt.picking && len(a.qt.candidates) == 0:
+					ui.Row(c).Gap(8).Padding(4, 0).AlignItems(ui.Center).TextColor(p.tertiary).Children(func() {
 						ui.Spinner(c).Size(12, 12)
-						label := T("Translating…")
-						if a.qt.active < len(a.qt.candidates) {
-							label = strings.ReplaceAll(T("Translating “{{text}}”…"), "{{text}}", a.qt.candidates[a.qt.active].text)
-						}
-						ui.Text(c, label).FontSize(12.5).Wrap()
+						ui.Text(c, T("Detecting what you are reading…")).FontSize(12)
 					})
+				case !a.qt.picking && a.qt.pickErr != "" && len(a.qt.candidates) == 0:
+					ui.Text(c, a.qt.pickErr).FontSize(12).TextColor(p.tertiary).Padding(4, 0).Wrap()
 				}
-				if a.qt.output != "" {
-					th := markdown.DefaultTheme(c.Theme())
-					th.FontSize, th.LineHeight, th.Text = fs, 1.65, p.text
-					o := &markdown.Options{Theme: th}
-					if a.qt.running {
-						markdown.Stream(c, a.qt.output, o)
-					} else {
-						markdown.View(c, a.qt.output, o)
+				for i, cd := range a.qt.candidates {
+					chip := ui.Row(c.Key(i)).Padding(5, 10, 5, 8).Gap(6).Radius(999).AlignItems(ui.Baseline).
+						Border(1, hairline).Background(subtle).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(cd.reason)
+					switch {
+					case i == a.qt.active:
+						border := ui.RGBA(0, 0, 0, .14)
+						if p.dark {
+							border = ui.RGBA(255, 255, 255, .22)
+						}
+						inset := ui.RGBA(255, 255, 255, .7)
+						if p.dark {
+							inset = ui.RGBA(255, 255, 255, .04)
+						}
+						chip.Background(activeFill).BorderColor(border).InsetShadow(0, 0, 0, 1, inset)
+					case chip.Hovered():
+						chip.Background(hover)
+					}
+					if chip.Pressed() {
+						chip.Scale(.98, .98)
+					}
+					chip.Children(func() {
+						ui.Text(c, strings.ToUpper(cd.kind)).FontSize(9).FontWeight(600).LetterSpacing(.63).TextColor(p.tertiary).Translate(0, -1)
+						ui.Text(c, cd.text).FontSize(12.5).FontWeight(500).LineHeight(1.25).MaxWidth(320).SingleLine()
+					})
+					if chip.Clicked() {
+						a.translateCandidate(i)
 					}
 				}
 			})
-		})
-		// Footer: esc closes; wider context; re-detect.
-		ui.Row(c).Padding(8, 14, 10, 14).Gap(10).AlignItems(ui.Center).TextColor(p.tertiary).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Opacity(.85).Grow(1).Children(func() {
-				ui.Row(c).Height(16).MinWidth(16).Padding(0, 4).Radius(4).Center().Border(1, hairline).Background(subtle).
-					TextColor(p.secondary).Children(func() { ui.Text(c, "esc").FontSize(10).FontWeight(600) })
-				ui.Text(c, T("close")).FontSize(11)
-				if a.qt.ctx.Truncated {
-					ui.Text(c, "·").FontSize(11).Opacity(.4).Margin(0, 4)
-					ui.Text(c, T("context truncated")).FontSize(11)
+			if len(a.qt.candidates) > 0 || a.qt.running || a.qt.output != "" || a.qt.trErr != "" {
+				ui.Box(c).Height(1).Margin(0, 14).Background(hairline)
+			}
+			// The translation.
+			fs := float32(s.FontSize)
+			ui.Scroll(c.Key("out")).Grow(1).Children(func() {
+				ui.Column(c).Padding(14, 16, 12, 16).Selectable().Children(func() {
+					if a.qt.trErr != "" {
+						ui.Text(c, a.qt.trErr).FontSize(12.5).TextColor(p.errText).Wrap()
+					}
+					if a.qt.output == "" && a.qt.running {
+						ui.Row(c).Gap(8).AlignItems(ui.Center).TextColor(p.tertiary).Children(func() {
+							ui.Spinner(c).Size(12, 12)
+							label := T("Translating…")
+							if a.qt.active < len(a.qt.candidates) {
+								label = strings.ReplaceAll(T("Translating “{{text}}”…"), "{{text}}", a.qt.candidates[a.qt.active].text)
+							}
+							ui.Text(c, label).FontSize(12.5).Wrap()
+						})
+					}
+					if a.qt.output != "" {
+						th := markdown.DefaultTheme(c.Theme())
+						th.FontSize, th.LineHeight, th.Text = fs, 1.65, p.text
+						o := &markdown.Options{Theme: th}
+						if a.qt.running {
+							markdown.Stream(c, a.qt.output, o)
+						} else {
+							markdown.View(c, a.qt.output, o)
+						}
+					}
+				})
+			})
+			// Footer: esc closes; wider context; re-detect.
+			ui.Row(c).Padding(8, 14, 10, 14).Gap(10).AlignItems(ui.Center).TextColor(p.tertiary).Children(func() {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Opacity(.85).Grow(1).Children(func() {
+					ui.Row(c).Height(16).MinWidth(16).Padding(0, 4).Radius(4).Center().Border(1, hairline).Background(subtle).
+						TextColor(p.secondary).Children(func() { ui.Text(c, "esc").FontSize(10).FontWeight(600) })
+					ui.Text(c, T("close")).FontSize(11)
+					if a.qt.ctx.Truncated {
+						ui.Text(c, "·").FontSize(11).Opacity(.4).Margin(0, 4)
+						ui.Text(c, T("context truncated")).FontSize(11)
+					}
+				})
+				wideLabel := T("use wider context")
+				if a.qt.wide {
+					wideLabel = T("wider context")
+				}
+				if quickAction(c, p, "wide", wideLabel, hover, a.qt.picking || a.qt.wide) {
+					a.pickCandidates(true)
+				}
+				if quickAction(c, p, "redetect", T("re-detect"), hover, a.qt.picking) {
+					a.pickCandidates(a.qt.wide)
 				}
 			})
-			wideLabel := T("use wider context")
-			if a.qt.wide {
-				wideLabel = T("wider context")
-			}
-			if quickAction(c, p, "wide", wideLabel, hover, a.qt.picking || a.qt.wide) {
-				a.pickCandidates(true)
-			}
-			if quickAction(c, p, "redetect", T("re-detect"), hover, a.qt.picking) {
-				a.pickCandidates(a.qt.wide)
-			}
 		})
 	})
 }
+
+// quickShow keys the panel's content by the show it is in.
+type quickShow int
 
 func quickAction(c *ui.Context, p palette, key, label string, hover ui.Color, disabled bool) bool {
 	b := ui.Row(c.Key(key)).Padding(3, 8).Radius(6).TextColor(p.secondary).Role(ui.RoleButton)

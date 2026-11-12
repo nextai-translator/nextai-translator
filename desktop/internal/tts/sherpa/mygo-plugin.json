@@ -1,0 +1,64 @@
+{
+  "libraries": [
+    {
+      "name": "onnxruntime",
+      "files": {
+        "darwin-arm64": {
+          "name": "libonnxruntime.1.27.0.dylib",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-macos/v1.13.4/lib/aarch64-apple-darwin/libonnxruntime.1.27.0.dylib",
+          "sha256": "c6883a2e072261d55e5bca9791a564f058c8e31c167be6e66f4dd842da0cf43e"
+        },
+        "darwin-amd64": {
+          "name": "libonnxruntime.1.27.0.dylib",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-macos/v1.13.4/lib/x86_64-apple-darwin/libonnxruntime.1.27.0.dylib",
+          "sha256": "1731661cae26063b25f54a78866b7d98d79807894fc446466f38cada297285d5"
+        },
+        "linux-amd64": {
+          "name": "libonnxruntime.so",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-linux/v1.13.4/lib/x86_64-unknown-linux-gnu/libonnxruntime.so",
+          "sha256": "026c7d5c609323fb16506dbc3cce801bcdffdd7566fdba49a50727e2e1e881ca"
+        },
+        "linux-arm64": {
+          "name": "libonnxruntime.so",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-linux/v1.13.4/lib/aarch64-unknown-linux-gnu/libonnxruntime.so",
+          "sha256": "17e6abdb3cac548fed3d351e08465d491b4baf84622d070dc449c26ea571a0ea"
+        },
+        "windows-amd64": {
+          "name": "onnxruntime.dll",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-windows/v1.13.4/lib/x86_64-pc-windows-gnu/onnxruntime.dll",
+          "sha256": "daa77083a45bf525da0dde9e87f85d8eb146f58f9c9aa7124ca84545e1c0f148"
+        }
+      }
+    },
+    {
+      "name": "sherpa-onnx-c-api",
+      "files": {
+        "darwin-arm64": {
+          "name": "libsherpa-onnx-c-api.dylib",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-macos/v1.13.4/lib/aarch64-apple-darwin/libsherpa-onnx-c-api.dylib",
+          "sha256": "444d48d329254a1839ac304cc38475041076b70fa35f1aaf8540e5614fa09e33"
+        },
+        "darwin-amd64": {
+          "name": "libsherpa-onnx-c-api.dylib",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-macos/v1.13.4/lib/x86_64-apple-darwin/libsherpa-onnx-c-api.dylib",
+          "sha256": "f6f7a1965120b79e1bc7e2c30794551621ecca058b74f29e4b470754fd708b2c"
+        },
+        "linux-amd64": {
+          "name": "libsherpa-onnx-c-api.so",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-linux/v1.13.4/lib/x86_64-unknown-linux-gnu/libsherpa-onnx-c-api.so",
+          "sha256": "ba31dcaa4e94c58322f02ec486b3fe90798b016698b78bef6fc4bbb6bf3a2c32"
+        },
+        "linux-arm64": {
+          "name": "libsherpa-onnx-c-api.so",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-linux/v1.13.4/lib/aarch64-unknown-linux-gnu/libsherpa-onnx-c-api.so",
+          "sha256": "fb25b1286597198f9ccc94ec883fcf26dca4480f7cddd683f7305d2b4b8095ff"
+        },
+        "windows-amd64": {
+          "name": "sherpa-onnx-c-api.dll",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx-go-windows/v1.13.4/lib/x86_64-pc-windows-gnu/sherpa-onnx-c-api.dll",
+          "sha256": "614878147c05121aeb1514ec4fb3e48b89751591532eca9208235b9ab868306a"
+        }
+      }
+    }
+  ]
+}

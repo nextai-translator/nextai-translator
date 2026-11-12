@@ -19,6 +19,16 @@ type tauriExport struct {
 	ExportedAt int64         `json:"exportedAt"`
 	Actions    []tauriAction `json:"actions"`
 	History    []tauriItem   `json:"history"`
+	Vocabulary []tauriWord   `json:"vocabulary"`
+}
+
+// tauriWord is a row of the Tauri app's vocabulary table.
+type tauriWord struct {
+	Word        string      `json:"word"`
+	ReviewCount looseInt    `json:"reviewCount"`
+	Description string      `json:"description"`
+	UpdatedAt   looseString `json:"updatedAt"`
+	CreatedAt   looseString `json:"createdAt"`
 }
 
 // looseString takes a JSON string or number; Dexie rows were written by
@@ -93,7 +103,8 @@ type tauriItem struct {
 
 // ImportTauri merges the Tauri app's export at path into the store, once per
 // export: built-in actions keep their IDs and take the old provider and
-// model, custom actions and history entries are added unless already here.
+// model, custom actions, history entries and collected words are added
+// unless already here.
 // It reports whether anything was imported; a missing file is not an error.
 func (s *Store) ImportTauri(path string) (bool, error) {
 	raw, err := os.ReadFile(path)
@@ -183,6 +194,21 @@ func (s *Store) ImportTauri(path string) (bool, error) {
 	}
 	sort.SliceStable(s.d.History, func(i, j int) bool { return s.d.History[i].UpdatedAt < s.d.History[j].UpdatedAt })
 	s.trim()
+	words := make([]VocabularyItem, 0, len(ex.Vocabulary))
+	for _, t := range ex.Vocabulary {
+		w := VocabularyItem{
+			Word: t.Word, ReviewCount: int(t.ReviewCount), Description: t.Description,
+			UpdatedAt: string(t.UpdatedAt), CreatedAt: string(t.CreatedAt),
+		}
+		if w.CreatedAt == "" {
+			w.CreatedAt = s.stamp()
+		}
+		if w.UpdatedAt == "" {
+			w.UpdatedAt = w.CreatedAt
+		}
+		words = append(words, w)
+	}
+	s.mergeWords(words)
 	s.d.TauriImport = max(ex.ExportedAt, 1)
 	return true, s.commit()
 }

@@ -72,6 +72,17 @@ func SelectedTextAX() (string, bool) {
 	return normalizeNewlines(text), true
 }
 
+// FocusedTextAX returns the whole text of the focused input as the
+// accessibility API reports it, without touching the clipboard or sending
+// keys, and false when it is empty or the platform cannot tell.
+func FocusedTextAX() (string, bool) {
+	text, ok := axFocusedText()
+	if !ok || strings.TrimSpace(text) == "" {
+		return "", false
+	}
+	return normalizeNewlines(text), true
+}
+
 // SelectAll selects all the text of the focused input: on macOS through
 // the accessibility API where the input takes it, otherwise with the
 // select-all shortcut (Cmd+A, Ctrl+A). Call it off the main thread.

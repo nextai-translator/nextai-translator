@@ -41,6 +41,8 @@ func (a *App) OpenHistory() {
 		TitleBarHeight: 30,
 		StateKey:       "history",
 	})
+	// As HistoryWindow, once for each window made.
+	a.track("screen_view", map[string]any{"name": "History"})
 }
 
 func (a *App) historyView(c *ui.Context) {
@@ -327,6 +329,10 @@ func (a *App) loadHistory(h store.HistoryItem) {
 	} else if act, ok := a.Store.ActionByMode(h.ActionMode); ok {
 		a.tr.actionID = act.ID
 	}
+	// The pill and the submit row speak of the entry, not the last run.
+	a.tr.ran = navEntry{text: h.Text, translated: h.TranslatedText, wordMode: h.WordMode, source: h.SourceLang,
+		target: h.TargetLang, actionID: a.tr.actionID, actionMode: a.currentAction().Mode, pickTarget: a.tr.target}
+	a.tr.lastSubmitted, a.tr.selectedWord, a.tr.highlight = h.Text, "", nil
 	a.ShowTranslator(false)
 }
 

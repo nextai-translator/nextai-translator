@@ -80,6 +80,7 @@ func (a *App) OpenUpdater() {
 		a.updaterWin.Show()
 		a.updaterWin.Focus()
 	}
+	a.track("screen_view", map[string]any{"name": "Updater"})
 	if a.upd.downloading || a.upd.checking {
 		return
 	}

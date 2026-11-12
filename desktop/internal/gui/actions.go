@@ -46,7 +46,10 @@ func (a *App) OpenActions() {
 		TitleBarStyle:  mygo.TitleBarHidden,
 		TitleBarHeight: 30,
 		StateKey:       "actions",
+		SkipTaskbar:    true,
 	})
+	a.actionsWin.SetVisibleOnAllWorkspaces(true)
+	a.track("screen_view", map[string]any{"name": "ActionManager"})
 }
 
 // editAction opens the form on act, or on a new action when act is nil.
@@ -272,6 +275,23 @@ func (a *App) actionForm(c *ui.Context, p palette) {
 			formItem(c, p, T("Action Model")+" (Optional)", false, nil, func() {
 				formInput(c, p, "model", &d.APIModel, false, nil, "e.g. claude-sonnet-4-20250514")
 			})
+		}
+		if d.Provider == engine.Claude {
+			on := d.Thinking != nil && *d.Thinking
+			formItem(c, p, T("Enable Extended Thinking"), false, nil, func() {
+				if formCheckboxLabel(c, p, "thinking", &on, T("Enable"), 13) {
+					d.Thinking = &on
+				}
+			})
+			if on {
+				if d.ThinkingLevel == "" {
+					d.ThinkingLevel = "medium"
+				}
+				formItem(c, p, T("Thinking Level"), false, nil, func() {
+					formSelect(c, p, "thinking-level", &d.ThinkingLevel, []string{"low", "medium", "high"},
+						[]string{T("Low"), T("Medium"), T("High")}, nil, false)
+				})
+			}
 		}
 		if a.act.err != "" {
 			ui.Text(c, a.act.err).Margin(0, 0, 12, 0).FontSize(14).TextColor(p.errText).Wrap()

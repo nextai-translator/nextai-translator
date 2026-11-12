@@ -32,8 +32,15 @@ type settingsState struct {
 
 	reveal   map[string]bool // passwords shown
 	fontText string          // the font size as typed
+	uiText   string          // the UI font size as typed
+	azText   string          // Azure's max tokens as typed
 	coffee   bool            // the Buy me a coffee dialog
 	pinned   bool
+
+	perAction  perActionState
+	proxyTest  proxyTest
+	disclaimer *promoItem // the promotion whose disclaimer is open
+	agreeLink  string     // where agreeing goes
 }
 
 // OpenSettings shows the settings window.
@@ -54,7 +61,11 @@ func (a *App) OpenSettings() {
 		TitleBarStyle:  mygo.TitleBarHidden,
 		TitleBarHeight: 30,
 		StateKey:       "settings",
+		SkipTaskbar:    true,
 	})
+	a.settingsWin.SetVisibleOnAllWorkspaces(true)
+	a.track("screen_view", map[string]any{"name": "Settings"})
+	a.watchPromotions(a.settingsWin)
 }
 
 // resetSettings starts the settings form from the saved settings.
@@ -251,6 +262,8 @@ func (a *App) settingsView(c *ui.Context) {
 	ui.Column(c).Fill().Background(p.bg).TextColor(p.text).Children(func() {
 		a.settingsNav(c, p, w)
 		ui.Scroll(c.Key("settings-body")).Grow(1).Children(func() {
+			a.promotionEffects(d.Provider)
+			a.headerPromotion(c, p, d.I18n)
 			ui.Column(c).Padding(27.6, 25, 62, 25).Children(func() {
 				switch a.set.tab {
 				case 0:
@@ -270,6 +283,8 @@ func (a *App) settingsView(c *ui.Context) {
 	})
 	a.settingsPin(c, p)
 	a.coffeeDialog(c, p)
+	a.disclaimerDialog(c, p, d.I18n)
+	a.ttsNotifier(c, p)
 }
 
 func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
@@ -298,6 +313,7 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 			})
 			if b.Clicked() {
 				a.set.coffee = true
+				a.track("buy_me_a_coffee_clicked", nil)
 			}
 		})
 		ui.Row(c).ZIndex(1).Height(48).Padding(0, 36).Children(func() {
@@ -405,6 +421,7 @@ func (a *App) saveSettings() {
 		a.set.hotkeyErrs = a.OnSettingsSaved(s)
 	}
 	a.set.saved, a.set.saveErr = true, ""
+	a.track("save_settings", nil)
 	a.redraw()
 }
 
@@ -431,9 +448,27 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 	if d.Provider == engine.Ollama {
 		provCap = linked(T("Go to the"), "Ollama Homepage", "https://github.com/ollama/ollama#ollama", T("to learn how to install and setup."))
 	}
-	formItem(c, p, T("Default service provider"), true, provCap, func() {
-		if formSelect(c, p, "provider", &d.Provider, engine.Providers, providerLabels(),
-			func(v string) { providerIcon(c, p, v) }, false) {
+	// A new OpenAI promotion puts a warning300 dot by the label and by
+	// the OpenAI option, and colors the select's border, until OpenAI is
+	// chosen.
+	_, promo := a.openAIPromo()
+	var dot func()
+	look := selectLook{height: 36, fontSize: 14}
+	if promo {
+		dot = func() { promoDot(c) }
+	}
+	if promo && d.Provider != engine.OpenAI {
+		warn := ui.RGB(0xFF, 0xCF, 0x70)
+		look.border = &warn
+		look.after = func(v string) {
+			if v == engine.OpenAI {
+				promoDot(c)
+			}
+		}
+	}
+	formItemBadge(c, p, T("Default service provider"), dot, true, provCap, func() {
+		if formSelectLook(c, p, "provider", &d.Provider, engine.Providers, providerLabels(),
+			func(v string) { providerIcon(c, p, v) }, look) {
 			a.set.models, a.set.modelsErr = nil, ""
 		}
 	})
@@ -446,6 +481,7 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 		formSelect(c, p, "mode", &d.DefaultTranslateMode, modes,
 			[]string{T("Translate"), T("Polishing"), T("Summarize"), T("Analyze"), T("Explain Code")}, nil, false)
 	})
+	a.perActionModel(c, p, d)
 	tc, tn := langOptions(lang.Targets(), "")
 	formItem(c, p, T("Default target language"), false, nil, func() {
 		formSelect(c, p, "target", &d.DefaultTargetLanguage, tc[1:], tn[1:], nil, false)
@@ -458,19 +494,41 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 		formSelect(c, p, "theme", &d.ThemeType, []string{"followTheSystem", "light", "dark"},
 			[]string{T("Follow the System"), T("Light"), T("Dark")}, nil, false)
 	})
-	formItem(c, p, T("Font size"), false, plain(T("Controls the font size of the input box and the translation text.")), func() {
-		formNumber(c, p, "font", &d.FontSize, 10, 32, &a.set.fontText)
+	formItem(c, p, T("Window background blur"), false, plain(T("If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.")), func() {
+		formCheckbox(c, p, "blur", &d.EnableBackgroundBlur)
 	})
+	formItem(c, p, T("Font size"), false, plain(T("Controls the font size of the input box and the translation text.")), func() {
+		formNumber(c, p, "font", &d.FontSize, 8, 40, &a.set.fontText)
+	})
+	formItem(c, p, T("UI font size"), false, plain(T("Controls the font size of the app interface (toolbar, menus, labels).")), func() {
+		formNumber(c, p, "ui-font", &d.UIFontSize, 8, 24, &a.set.uiText)
+	})
+	formItem(c, p, T("Show icon when text is selected"), false,
+		linked(T("It is highly recommended to disable this feature and use the Clip Extension"), T("Clip Extension"),
+			"https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md", ""),
+		func() { formCheckbox(c, p, "icons", &d.AlwaysShowIcons) })
+	formItem(c, p, T("Auto Translate"), false, nil, func() { formCheckbox(c, p, "auto-translate", &d.AutoTranslate) })
 	formItem(c, p, T("Fixed Position"), false, nil, func() { formCheckbox(c, p, "fixed", &d.RestorePreviousPosition) })
+	formItem(c, p, T("Word selection in input"), false, nil, func() {
+		formCheckbox(c, p, "select-input", &d.SelectInputElementsText)
+	})
 	formItem(c, p, T("Run at startup"), false, nil, func() { formCheckbox(c, p, "startup", &d.RunAtStartup) })
+	dock := T("Hide the icon in the taskbar")
 	if mygoGOOS == "darwin" {
-		formItem(c, p, T("Hide the icon in the Dock bar"), false, nil, func() { formCheckbox(c, p, "dock", &d.HideTheIconInTheDock) })
+		dock = T("Hide the icon in the Dock bar")
 	}
+	formItem(c, p, dock, false, nil, func() { formCheckbox(c, p, "dock", &d.HideTheIconInTheDock) })
 	formItem(c, p, T("Auto hide window when out of focus"), false, nil, func() {
 		formCheckbox(c, p, "autohide", &d.AutoHideWindowWhenOutOfFocus)
 	})
+	formItem(c, p, T("Compact inline lookup mode"), false,
+		plain(T("When enabled, text selection translation shows a compact popup with only the translated result")),
+		func() { formCheckbox(c, p, "compact", &d.UseCompactLookup) })
 	formItem(c, p, T("Automatic check for updates"), false, nil, func() {
 		formCheckbox(c, p, "updates", &d.AutomaticCheckForUpdates)
+	})
+	formItem(c, p, T("disable collecting statistics"), false, nil, func() {
+		formCheckbox(c, p, "no-stats", &d.DisableCollectingStatistics)
 	})
 }
 
@@ -519,6 +577,16 @@ func (a *App) providerSettings(c *ui.Context, p palette, d *settings.Settings) {
 			case itemModel:
 				a.modelSelect(c, p, key, d, it.value, hasCustom(items))
 			}
+		})
+		if it.kind == itemSecret && d.Provider == engine.OpenAI {
+			a.openAIPromotion(c, p, d.I18n)
+		}
+	}
+	if d.Provider == engine.Azure {
+		formItem(c, p, "Max Tokens", true, nil, func() {
+			v := float64(d.AzMaxWords)
+			formNumberSize(c, p, "az-max", &v, 0, 1<<31-1, &a.set.azText, true)
+			d.AzMaxWords = int(v)
 		})
 	}
 }
@@ -686,4 +754,5 @@ func (a *App) proxySettings(c *ui.Context, p palette, d *settings.Settings) {
 		a.set.reveal["proxy-pass"] = reveal
 	})
 	formItem(c, p, T("No proxy"), false, nil, func() { formTextArea(c, p, "noproxy", &d.Proxy.NoProxy) })
+	a.proxyTester(c, p, d)
 }

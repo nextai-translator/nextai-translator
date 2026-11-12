@@ -2,15 +2,20 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/permissionflow"
+	"github.com/nextai-translator/nextai-translator/desktop/internal/analytics"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/engine"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/gui"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/i18n"
@@ -22,10 +27,21 @@ import (
 //go:embed resources/tray.png
 var trayIcon []byte
 
+// stats sends the app's usage events to Aptabase, as the Tauri app's
+// plugin did, unless the user turned collecting statistics off.
+var stats *analytics.Client
+
 func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
-		return // the running app shows its window
+		return // the running app tells the user it is running
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			stats.Track("panic", map[string]any{"info": fmt.Sprint(r)})
+			flushStats()
+			panic(r)
+		}
+	}()
 	mygo.App.WhenReady(start)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -53,10 +69,18 @@ func start() {
 			log.Printf("save tokens: %v", err)
 		}
 	}
+	stats = analytics.New(mygo.App.Version(), mygo.App.Locale(),
+		func() bool { return !cfg.Get().DisableCollectingStatistics }, nil)
+	stats.Track("app_started", nil)
+	mygo.App.OnQuit(func() {
+		stats.Track("app_exited", nil)
+		flushStats()
+	})
 	s := cfg.Get()
 	gui.ApplyAppearance(s)
 	applyDock(s)
 	app := gui.New(cfg, data)
+	app.Analytics = stats
 
 	var hotkeys sys.Hotkeys
 	actions := map[string]func(){
@@ -85,27 +109,29 @@ func start() {
 	migrateLoginItem(s.RunAtStartup)
 	app.OnSettingsSaved = func(s settings.Settings) map[string]error {
 		applyDock(s)
+		app.ApplyTaskbar(s)
 		if s.RunAtStartup != startup {
 			if err := mygo.App.SetOpenAtLogin(s.RunAtStartup); err == nil {
 				startup = s.RunAtStartup
 			}
 		}
 		makeTray(app)
+		app.WatchSelection()
 		return bind(s)
 	}
+	app.WatchSelection()
 
 	app.OnUpdateFound = func(bool) { makeTray(app) }
 	makeTray(app)
 	app.CheckForUpdates()
 	if _, err := sys.ServeIPC(func(text string) {
-		mygo.RunOnMain(func() {
-			app.SetInput(text, true)
-			app.ShowTranslator(true)
-		})
+		mygo.RunOnMain(func() { app.Lookup(text) })
 	}); err != nil {
 		log.Printf("ipc: %v", err)
 	}
-	mygo.App.OnSecondInstance(func([]string, string) { app.ShowTranslator(false) })
+	mygo.App.OnSecondInstance(func([]string, string) {
+		notify("This app is already running!", "You can find it in the tray menu.")
+	})
 	mygo.App.OnWindowAllClosed(func() {}) // the tray keeps the app running
 	mygo.App.OnActivate(func(visible bool) {
 		if !visible {
@@ -115,6 +141,38 @@ func start() {
 	if !mygo.App.WasOpenedAtLogin() {
 		app.ShowTranslator(false)
 	}
+	if !accessibilityTrusted() {
+		app.MinimizeTranslator()
+		notify("Accessibility permissions", "Please grant accessibility permissions to the app")
+	}
+}
+
+// accessibilityTrusted asks macOS for Accessibility with its own prompt
+// when the app lacks it, as the Tauri app did at launch. Other systems
+// don't gate reading the selection.
+func accessibilityTrusted() bool {
+	if runtime.GOOS != "darwin" {
+		return true
+	}
+	st, err := permissionflow.Request(context.Background(), permissionflow.Accessibility)
+	return err != nil || st == permissionflow.Granted
+}
+
+// notify shows a system notification, in the Tauri app's English.
+func notify(title, body string) {
+	n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body})
+	go func() {
+		if err := n.Show(); err != nil {
+			log.Printf("notification %q: %v", title, err)
+		}
+	}()
+}
+
+// flushStats sends the queued events before the process ends.
+func flushStats() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stats.Flush(ctx)
 }
 
 func applyDock(s settings.Settings) {
@@ -131,8 +189,12 @@ func applyDock(s settings.Settings) {
 var tray *mygo.Tray
 
 // makeTray builds the tray icon's menu, again whenever its labels change.
+// It keeps the Tauri app's items and order, then adds the Action Manager
+// and History. As there, a left click shows the translator and a right
+// click opens the menu; Linux panels open the menu on any click.
 func makeTray(app *gui.App) {
 	T := i18n.T
+	s := app.Settings.Get()
 	pin := T("Pin")
 	if app.Pinned() {
 		pin = T("Unpin")
@@ -143,39 +205,58 @@ func makeTray(app *gui.App) {
 	}
 	items := []*mygo.MenuItem{
 		{Label: update, Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenUpdater() }},
+		{Label: T("Settings"), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenSettings() }},
 	}
 	if runtime.GOOS != "linux" {
-		items = append(items, &mygo.MenuItem{Label: "OCR", Click: func(*mygo.MenuItem, *mygo.Window) { app.StartOCR() }})
+		items = append(items, &mygo.MenuItem{Label: "OCR", Accelerator: s.OCRHotkey, Click: func(*mygo.MenuItem, *mygo.Window) { app.StartOCR() }})
 	}
 	menu := mygo.NewMenu(append(items, []*mygo.MenuItem{
-		{Label: T("Show"), Click: func(*mygo.MenuItem, *mygo.Window) { app.ShowTranslator(false) }},
-		{Label: T("Hide"), Click: func(*mygo.MenuItem, *mygo.Window) {
-			if app.Shown() {
-				app.ToggleTranslator()
-			}
-		}},
+		{Label: T("Show"), Accelerator: s.DisplayWindowHotkey, Click: func(*mygo.MenuItem, *mygo.Window) { app.ShowTranslator(false) }},
+		{Label: T("Hide"), Click: func(*mygo.MenuItem, *mygo.Window) { app.HideTranslator() }},
 		{Label: pin, Click: func(*mygo.MenuItem, *mygo.Window) {
 			app.SetPinned(!app.Pinned())
 			makeTray(app)
 		}},
 		mygo.Separator(),
-		{Label: T("Settings"), Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenSettings() }},
 		{Label: T("Action Manager"), Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenActions() }},
 		{Label: T("History"), Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenHistory() }},
 		mygo.Separator(),
 		{Label: T("Quit"), Role: mygo.RoleQuit},
 	}...))
+	trayMenu = menu
 	if tray != nil {
-		tray.SetMenu(menu)
+		if runtime.GOOS != "darwin" {
+			tray.SetMenu(menu)
+		}
 		return
 	}
-	t, err := mygo.NewTray(mygo.TrayOptions{ID: "main", Icon: trayIcon, ToolTip: "NextAI Translator", Menu: menu})
+	opts := mygo.TrayOptions{ID: "main", Icon: trayIcon, ToolTip: "NextAI Translator"}
+	if runtime.GOOS != "darwin" {
+		// Windows opens an attached menu on a right click only.
+		opts.Menu = menu
+	}
+	t, err := mygo.NewTray(opts)
 	if err != nil {
 		log.Printf("tray: %v", err)
 		return
 	}
 	tray = t
+	if runtime.GOOS == "linux" {
+		return
+	}
+	t.OnClick(func() { app.ShowTranslator(false) })
+	if runtime.GOOS == "darwin" {
+		// A menu attached to a macOS status item opens on every click, so
+		// it is attached only while the right click shows it.
+		t.OnRightClick(func() {
+			t.SetMenu(trayMenu)
+			t.PopUpMenu()
+			t.SetMenu(nil)
+		})
+	}
 }
+
+var trayMenu *mygo.Menu
 
 // translateSelection reads the text selected in the app in front, then
 // shows the translator by the pointer and translates it.
