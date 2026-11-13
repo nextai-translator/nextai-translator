@@ -53,6 +53,10 @@ func (e *compat) ListModels(ctx context.Context, apiKey string) ([]Model, error)
 	if e.list == nil {
 		return nil, nil
 	}
+	if apiKey == "" && e.key != nil {
+		// The settings ask with the keys the engine was built from.
+		apiKey = e.key()
+	}
 	return e.list(ctx, apiKey)
 }
 

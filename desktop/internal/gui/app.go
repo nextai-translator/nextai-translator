@@ -231,9 +231,11 @@ func (a *App) SetInput(text string, translateNow bool) {
 // Shown reports whether the translator is on screen.
 func (a *App) Shown() bool { return a.translator != nil && a.translator.IsVisible() }
 
-// ToggleTranslator shows the translator, or hides it when it shows.
+// ToggleTranslator shows the translator, or hides it when it is in front.
+// One open behind another app's window comes forward instead, as the Tauri
+// app's hotkey brings it: hiding it would take a second press to see it.
 func (a *App) ToggleTranslator() {
-	if a.Shown() {
+	if a.Shown() && a.translator.IsFocused() {
 		a.HideTranslator()
 		return
 	}
@@ -316,9 +318,11 @@ func (a *App) ShowTranslator(byPointer bool) {
 	if byPointer && !s.RestorePreviousPosition {
 		a.placeByPointer(a.translator)
 	}
-	if !a.translator.IsVisible() {
-		a.rememberForeground()
-	}
+	// Every time, not only when the translator was hidden: open behind
+	// the app the user selected text in, it would insert into whichever
+	// app was in front when it first showed. The app's own windows are
+	// never remembered.
+	a.rememberForeground()
 	if mygoGOOS == "darwin" && mygo.App.IsHidden() {
 		mygo.App.Show()
 	}

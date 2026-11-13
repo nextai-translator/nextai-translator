@@ -1,6 +1,7 @@
 package sys
 
 import (
+	"image"
 	"strings"
 	"testing"
 )
@@ -29,5 +30,28 @@ func TestOCREnglishFirstEngineListStillReadsChinese(t *testing.T) {
 	}
 	if !strings.Contains(content, "He") || !strings.Contains(content, "你好世界") {
 		t.Errorf("unexpected content: %q", content)
+	}
+}
+
+// A selection of the screen drawn tight around a line gives glyphs that
+// touch the edges, in which the engines read nothing without a margin.
+func TestOCRReadsTightCrop(t *testing.T) {
+	f, _ := ocrTestFont(t)
+	img := ocrTestImage(t, f, "Hello World")
+	ink := image.Rectangle{}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if r, _, _, _ := img.At(x, y).RGBA(); r < 0x8000 {
+				ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	text, err := RecognizeText(img.SubImage(ink))
+	if err != nil {
+		t.Skip(err)
+	}
+	if !strings.Contains(text, "World") {
+		t.Errorf("tight crop %v read %q", ink, text)
 	}
 }

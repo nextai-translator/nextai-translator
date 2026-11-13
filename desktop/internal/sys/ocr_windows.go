@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"runtime"
 	"strconv"
 	"strings"
@@ -328,10 +329,19 @@ func ocrEnginesFor(statics *ocrObj, tags []string) ([]*ocrObj, error) {
 	return engines, nil
 }
 
+// ocrMargin is the margin ocrBitmap puts around the image: the engines
+// read nothing in a line whose glyphs touch the edges, as a tight
+// selection of the screen gives.
+const ocrMargin = 16
+
 // ocrBitmap returns a SoftwareBitmap of img in BGRA8, scaled down to fit
-// in maxDim, the largest image the engines take.
+// in maxDim, the largest image the engines take, with ocrMargin pixels of
+// its top-left corner's colour around it.
 func ocrBitmap(img image.Image, maxDim int) (*ocrObj, error) {
-	rgba := ocrOpaque(img, maxDim)
+	if maxDim > 0 {
+		maxDim = max(1, maxDim-2*ocrMargin)
+	}
+	rgba := ocrPad(ocrOpaque(img, maxDim), ocrMargin)
 	w, h := rgba.Rect.Dx(), rgba.Rect.Dy()
 	pix := make([]byte, len(rgba.Pix))
 	for i := 0; i < len(pix); i += 4 {
@@ -357,6 +367,16 @@ func ocrBitmap(img image.Image, maxDim int) (*ocrObj, error) {
 		return nil, fmt.Errorf("sys: create bitmap: %w", err)
 	}
 	return bitmap, nil
+}
+
+// ocrPad returns img with m pixels around it of its top-left pixel's
+// colour, the background of a line of text.
+func ocrPad(img *image.RGBA, m int) *image.RGBA {
+	b := img.Bounds()
+	dst := image.NewRGBA(image.Rect(0, 0, b.Dx()+2*m, b.Dy()+2*m))
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(img.At(b.Min.X, b.Min.Y)), image.Point{}, draw.Src)
+	draw.Draw(dst, b.Sub(b.Min).Add(image.Pt(m, m)), img, b.Min, draw.Src)
+	return dst
 }
 
 // ocrRecognizeBitmap returns the lines one engine reads in bitmap.

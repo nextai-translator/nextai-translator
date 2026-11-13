@@ -342,6 +342,9 @@ func (a *App) testProxy(d settings.Settings) {
 			if err != nil {
 				return err
 			}
+			// api.ip.sb refuses Go's default agent (403); the Tauri app's
+			// fetch sends none.
+			req.Header.Set("User-Agent", "")
 			resp, err := client.Do(req)
 			if err != nil {
 				return err

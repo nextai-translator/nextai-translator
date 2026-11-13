@@ -176,6 +176,7 @@ func (a *App) showThumb(x, y float64, text string) {
 			Hidden:        true,
 		})
 		a.thumbWin.SetVisibleOnAllWorkspaces(true)
+		sys.DropCaption(a.thumbWin.NativeHandle())
 	}
 	r := mygo.Rectangle{X: int(x) + thumbOffset, Y: int(y) + thumbOffset, Width: thumbSize, Height: thumbSize}
 	a.thumbWin.SetBounds(r)

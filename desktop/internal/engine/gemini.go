@@ -39,6 +39,9 @@ var geminiThinking struct {
 
 func (e *gemini) ListModels(ctx context.Context, apiKey string) ([]Model, error) {
 	if apiKey == "" {
+		apiKey = e.key
+	}
+	if apiKey == "" {
 		return nil, nil
 	}
 	u := joinURL(e.url, "/v1beta/models") + "?" + url.Values{"key": {apiKey}, "pageSize": {"1000"}}.Encode()

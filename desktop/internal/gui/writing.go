@@ -238,9 +238,12 @@ func (a *App) writingView(c *ui.Context) {
 	// The HUD's inner highlight on top and shade at the bottom.
 	panel := ui.Row(c).Fill().Radius(14).Padding(0, 14).AlignItems(ui.Center).TextColor(ui.RGBA(255, 255, 255, .92)).
 		InsetShadow(0, .5, 0, 0, ui.RGBA(255, 255, 255, .10)).InsetShadow(0, -.5, 0, 0, ui.RGBA(0, 0, 0, .20))
-	if runtime.GOOS == "linux" {
-		// Linux has no HUD material to draw behind the white content: a
-		// dark panel of its own, or it shows white on white.
+	if runtime.GOOS != "darwin" {
+		// Only macOS has the dark HUD material behind the white content.
+		// Linux has none, and Windows' Acrylic stands in for it in the
+		// system's light theme too, and as a flat light colour while the
+		// window is inactive, which this one always is: a dark panel of
+		// its own, or it shows white on white.
 		panel.Background(ui.RGBA(30, 30, 32, .9))
 	}
 	panel.Children(func() {

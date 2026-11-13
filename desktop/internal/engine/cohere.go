@@ -25,6 +25,9 @@ func (e *cohere) SupportsCustomModel() bool { return false }
 
 func (e *cohere) ListModels(ctx context.Context, apiKey string) ([]Model, error) {
 	if apiKey == "" {
+		apiKey = e.key
+	}
+	if apiKey == "" {
 		return nil, nil
 	}
 	var out struct {
