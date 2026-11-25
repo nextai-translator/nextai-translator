@@ -74,6 +74,10 @@ func (a *App) StartOCR() {
 					a.closeOCR()
 				})
 			}
+			// macOS keeps a titled window below the menu bar, which put the
+			// frozen display a menu bar too low. It stays at the floating
+			// level: over the menu bar's, it gets no secondary clicks.
+			sys.CoverMenuBar(a.ocrWin.NativeHandle())
 			a.ocrWin.SetBounds(b)
 			a.ocrWin.Show()
 			a.ocrWin.Focus()

@@ -5,7 +5,6 @@ import (
 	"math"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -143,9 +142,11 @@ func inlineWidth(c *ui.Context, text, errText string, fs float32) int {
 			if line = strings.TrimSpace(line); line == "" {
 				continue
 			}
+			// The result's markdown draws without letter-spacing, so the
+			// line is measured as drawn, with a point for rounding: a
+			// narrower popup wraps its last word.
 			lw, _ := c.MeasureText(0, ui.Span{Text: line, Size: size})
-			lw -= .01 * size * float32(utf8.RuneCountInString(line)) // letter-spacing -0.01em
-			w = max(w, lw+32)
+			w = max(w, lw+32+1)
 		}
 	}
 	widest(text, fs)

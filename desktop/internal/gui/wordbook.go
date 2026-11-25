@@ -180,6 +180,9 @@ func (a *App) exportVocabulary() {
 	go func() {
 		dir, err := mygo.App.Path(mygo.PathDesktop)
 		if err == nil {
+			err = os.MkdirAll(dir, 0o755)
+		}
+		if err == nil {
 			err = os.WriteFile(filepath.Join(dir, csvName(time.Now())), []byte(store.VocabularyCSV(words)), 0o644)
 		}
 		a.post(func() {
