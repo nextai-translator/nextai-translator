@@ -93,9 +93,13 @@ func (a *App) OpenUpdater() {
 		u, err := mygo.Updater.Check(context.Background())
 		a.post(func() {
 			a.upd.checking, a.upd.checked = false, true
-			if err != nil && !errors.Is(err, mygo.ErrUpdatesDisabled) {
-				a.upd.err = err.Error()
-				return
+			// A failed check reads as no new version, as in the Tauri app,
+			// which shows nothing for it.
+			if err != nil {
+				if !errors.Is(err, mygo.ErrUpdatesDisabled) {
+					log.Printf("check for updates: %v", err)
+				}
+				u = nil
 			}
 			had := a.upd.update != nil
 			a.upd.update = u

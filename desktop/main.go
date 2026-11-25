@@ -85,7 +85,7 @@ func start() {
 	var hotkeys sys.Hotkeys
 	actions := map[string]func(){
 		"hotkey":                func() { translateSelection(app) },
-		"displayWindowHotkey":   app.ToggleTranslator,
+		"displayWindowHotkey":   func() { app.ShowTranslator(false) },
 		"ocrHotkey":             app.StartOCR,
 		"quickTranslatorHotkey": app.ShowQuickTranslator,
 		"writingHotkey":         app.StartWriting,

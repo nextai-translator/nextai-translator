@@ -231,17 +231,6 @@ func (a *App) SetInput(text string, translateNow bool) {
 // Shown reports whether the translator is on screen.
 func (a *App) Shown() bool { return a.translator != nil && a.translator.IsVisible() }
 
-// ToggleTranslator shows the translator, or hides it when it is in front.
-// One open behind another app's window comes forward instead, as the Tauri
-// app's hotkey brings it: hiding it would take a second press to see it.
-func (a *App) ToggleTranslator() {
-	if a.Shown() && a.translator.IsFocused() {
-		a.HideTranslator()
-		return
-	}
-	a.ShowTranslator(false)
-}
-
 // HideTranslator hides the translator. On macOS the app hides with it, as
 // the Tauri app did, so the keyboard goes back to the app the user came
 // from, unless another of its windows is still open.
