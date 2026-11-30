@@ -69,7 +69,7 @@ func (a *App) OpenSettings() {
 		MinWidth:    660,
 		MinHeight:   600,
 		SkipTaskbar: true,
-		Transparent: pageSeeThrough,
+		Transparent: pageWindowClear,
 	}, 30))
 	a.settingsWin.Center()
 	a.settingsWin.SetVisibleOnAllWorkspaces(true)
@@ -477,17 +477,8 @@ func (a *App) saveButton(c *ui.Context, p palette, inline bool) ui.Element {
 
 // settingsPin keeps the settings window above the others.
 func (a *App) settingsPin(c *ui.Context, p palette) {
-	label, icon := T("Pin"), iconUnpinned
-	if a.set.pinned {
-		label, icon = T("Unpin"), iconPinned
-	}
-	b := ui.Row(c.Key("pin")).Absolute().Top(0).Right(c.TitleBar().Right).Size(30, 30).Center().
-		Cursor(ui.CursorPointer).Label(label).Tooltip(label).TextColor(ui.RGB(0, 0, 0)) // over the beams in both themes
-	if !a.set.pinned && !b.Hovered() {
-		b.Opacity(.5)
-	}
-	b.Children(func() { ui.Icon(c, icon).Size(14, 14) })
-	if b.Clicked() {
+	// SettingsWindow asks for the plain pin.
+	if titlebarPin(c, p, a.set.pinned, true) {
 		a.set.pinned = !a.set.pinned
 		if a.settingsWin != nil {
 			a.settingsWin.SetAlwaysOnTop(a.set.pinned)
@@ -547,9 +538,10 @@ func (a *App) saveSettings(inline bool) {
 	a.redraw()
 }
 
-// ApplyAppearance follows the theme and language settings. Where the
-// title bars are the system's, they and the menus keep the system's
-// appearance, as the Tauri app's do, and only the pages take the setting.
+// ApplyAppearance follows the theme and language settings. The windows,
+// their title bars and buttons, and the menus keep the system's
+// appearance, as the Tauri app's do, which never sets its windows' theme,
+// and only the pages take the setting.
 func ApplyAppearance(s settings.Settings) {
 	i18n.Set(s.I18n)
 	source := mygo.ThemeSystem
@@ -558,10 +550,6 @@ func ApplyAppearance(s settings.Settings) {
 		source = mygo.ThemeLight
 	case "dark":
 		source = mygo.ThemeDark
-	}
-	if overlayTitleBar {
-		mygo.Theme.SetSource(source)
-		return
 	}
 	pageTheme.Store(string(source))
 	mygo.Theme.SetSource(mygo.ThemeSystem)
@@ -858,9 +846,16 @@ func (a *App) hotkeySettings(c *ui.Context, p palette, d *settings.Settings) {
 func (a *App) hotkeyItem(c *ui.Context, p palette, label, name string, v *string, caption string) {
 	// 16.8 under it, as the Tauri app measures at 2.5x: its hint div's line
 	// box comes out a little taller than 1.5.
-	ui.Column(c.Key(name)).Margin(0, 0, 16.8, 0).Children(func() {
-		ui.Row(c).Height(24.4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(16.8).FontWeight(600).TextColor(p.text).SingleLine()
+	// On macOS the stylesheet's own: the hint's 17.6 line, 16 under it,
+	// and the label in the page's letter spacing.
+	// WebKit keeps the lines in 64ths of a pixel: 24.375 and 17.59375.
+	after, labelH, hintLH, spacing := float32(16.8), float32(24.4), float32(1.5), float32(0)
+	if mygoGOOS == "darwin" {
+		after, labelH, hintLH, spacing = 16, 24.375, 17.59375/11, pageSpacing
+	}
+	ui.Column(c.Key(name)).Margin(0, 0, after, 0).Children(func() {
+		ui.Row(c).Height(labelH).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, label).FontSize(16.8).FontWeight(600).LetterSpacing(spacing).TextColor(p.text).SingleLine()
 		})
 		recording := false
 		ui.Column(c).Margin(8, 0, 0, 0).Children(func() { recording = hotkeyRecorder(c, p, &a.set.recorder, name, v) })
@@ -869,7 +864,7 @@ func (a *App) hotkeyItem(c *ui.Context, p palette, label, name string, v *string
 			hint = T("Please press the hotkey you want to set.")
 		}
 		// A page div there, in the page's line height.
-		plainText(ui.Text(c, hint)).Margin(4, 0, 0, 0).FontSize(11).LineHeight(1.5).TextColor(p.tertiary)
+		plainText(ui.Text(c, hint)).Margin(4, 0, 0, 0).FontSize(11).LineHeight(hintLH).TextColor(p.tertiary)
 		if caption != "" {
 			captionText(c, p, plain(caption), 8)
 		}

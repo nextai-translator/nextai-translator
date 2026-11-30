@@ -76,7 +76,7 @@ func (a *App) OpenUpdater() {
 			MinWidth:    200,
 			MinHeight:   200,
 			SkipTaskbar: true,
-			Transparent: pageSeeThrough,
+			Transparent: pageWindowClear,
 		}, 90))
 	} else {
 		a.updaterWin.Show()

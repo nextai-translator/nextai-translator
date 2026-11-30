@@ -321,8 +321,8 @@ func (a *App) speakerIcon(c *ui.Context, key string, size float32) {
 	}
 }
 
-// speakerButton is the round speaker of the Tauri app: it reads text, and
-// spins while it loads; a second click stops it.
+// speakerButton is the Tauri app's SpeakerIcon in an action button: it
+// reads text, and spins while it loads; a second click stops it.
 func (a *App) speakerButton(c *ui.Context, p palette, key, text, l string, size float32) {
 	a.speakerButtonWords(c, p, key, text, l, size, nil)
 }
@@ -330,13 +330,7 @@ func (a *App) speakerButton(c *ui.Context, p palette, key, text, l string, size 
 // speakerButtonWords is speakerButton calling onWord as each word sounds,
 // as speakWords.
 func (a *App) speakerButtonWords(c *ui.Context, p palette, key, text, l string, size float32, onWord func(start, end int)) {
-	label := T("Speak")
-	b := ui.Row(c.Key("speak-"+key)).Size(size+12, size+12).Center().Radius((size + 12) / 2).
-		Cursor(ui.CursorPointer).TextColor(p.text).Role(ui.RoleButton).Label(label)
-	bwTip(c, p, b, label, tipBottom)
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
+	b := actionIconButton(c, p, "speak-"+key, nil, size, T("Speak"))
 	b.Children(func() {
 		ui.Box(c).Size(size, size).Center().Children(func() { a.speakerIcon(c, key, size) })
 	})
@@ -371,10 +365,16 @@ func (a *App) ttsSettings(c *ui.Context, p palette, d *settings.Settings) {
 	formItem(c, p, T("Read the selected words in input"), false, nil, func() {
 		formCheckbox(c, p, "read-selected", &d.ReadSelectedWordsFromInputElementsText)
 	})
+	// On macOS the measures are the stylesheet's, which WebKit keeps: the
+	// labels' 22.4 lines, 20 under the heading.
+	top, lh, voiceGap := float32(13), float32(1.5), float32(0.8)
+	if mygoGOOS == "darwin" {
+		top, lh, voiceGap = 12, 1.6, 0
+	}
 	formItem(c, p, T("TTS"), false, nil, func() {
-		ui.Column(c).Gap(20).Margin(13, 0, 0, 0).Children(func() {
+		ui.Column(c).Gap(20).Margin(top, 0, 0, 0).Children(func() {
 			ui.Column(c).Gap(10).Children(func() {
-				plainText(ui.Text(c, T("Provider"))).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
+				plainText(ui.Text(c, T("Provider"))).FontSize(14).LineHeight(lh).FontWeight(500).TextColor(p.text)
 				// The labels are not translated in the Tauri app either.
 				if formSelect(c, p, "provider", &provider, []string{providerLocal, providerSystem},
 					[]string{"Local TTS (MeloTTS / Kokoro)", "System Default"}, nil, false) {
@@ -385,7 +385,7 @@ func (a *App) ttsSettings(c *ui.Context, p palette, d *settings.Settings) {
 			ttsSlider(c, p, "volume", T("Volume"), &d.TTS.Volume, 100, 0, 100, T("Quiet"), T("Loud"))
 			ui.Column(c).Gap(10).Children(func() {
 				// 0.8 more under it, as the Tauri app's label measures.
-				plainText(ui.Text(c, T("Voice"))).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text).Margin(0, 0, 0.8, 0)
+				plainText(ui.Text(c, T("Voice"))).FontSize(14).LineHeight(lh).FontWeight(500).TextColor(p.text).Margin(0, 0, voiceGap, 0)
 				a.voiceRows(c, p, d, provider)
 			})
 		})
@@ -397,12 +397,18 @@ func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def
 	if *value != nil {
 		v = **value
 	}
-	// Spaced as Base Web's slider measures in the Tauri app's settings.
-	ui.Column(c).Margin(0, 0, 1.3, 0).Children(func() {
-		plainText(ui.Text(c, label)).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
+	// Spaced as Base Web's slider measures in the Tauri app's settings:
+	// on macOS, the label's and the ends' 22.4 lines, the thumb 15 under
+	// the label in its 34 high track, the rail 11 under the thumb's top.
+	lh, above, below, after, trackY := float32(1.5), float32(14.8), float32(6.7), float32(1.3), float32(12)
+	if mygoGOOS == "darwin" {
+		lh, above, below, after, trackY = 1.6, 15, 5, 0, 11
+	}
+	ui.Column(c).Margin(0, 0, after, 0).Children(func() {
+		plainText(ui.Text(c, label)).FontSize(14).LineHeight(lh).FontWeight(500).TextColor(p.text)
 		// Its track is 2 high in 16 of padding, primary up to the thumb
 		// and borderOpaque after; the thumb is sliderHandleFill, primaryA.
-		s := ui.SliderBase(c.Key(key), &v, lo, hi).Step(1).Height(24).PaddingX(16).Margin(14.8, 0, 0, 0)
+		s := ui.SliderBase(c.Key(key), &v, lo, hi).Step(1).Height(24).PaddingX(16).Margin(above, 0, 0, 0)
 		frac := float32((v - lo) / (hi - lo))
 		track, fill, thumb := ui.RGB(238, 238, 238), p.text, ui.RGB(0, 0, 0)
 		if p.dark {
@@ -410,8 +416,8 @@ func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def
 		}
 		s.Draw(func(pt *ui.Painter, r ui.Rect) {
 			w := r.W - 32
-			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + 12, W: w, H: 2}, track, 1)
-			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + 12, W: w * frac, H: 2}, fill, 1)
+			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + trackY, W: w, H: 2}, track, 1)
+			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + trackY, W: w * frac, H: 2}, fill, 1)
 			knob := ui.Rect{X: r.X + 16 + w*frac - 12, Y: r.Y, W: 24, H: 24}
 			pt.Shadow(knob, 12, 0, 1, 4, 0, ui.RGBA(0, 0, 0, .12))
 			pt.Fill(knob, thumb, 12)
@@ -420,10 +426,10 @@ func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def
 			nv := v
 			*value = &nv
 		}
-		plainText(ui.Row(c)).Padding(0, 16).Margin(6.7, 0, 0, 0).Children(func() {
-			ui.Text(c, left).FontSize(14).LineHeight(1.5).TextColor(p.text)
+		plainText(ui.Row(c)).Padding(0, 16).Margin(below, 0, 0, 0).Children(func() {
+			ui.Text(c, left).FontSize(14).LineHeight(lh).TextColor(p.text)
 			ui.Spacer(c)
-			ui.Text(c, right).FontSize(14).LineHeight(1.5).TextColor(p.text)
+			ui.Text(c, right).FontSize(14).LineHeight(lh).TextColor(p.text)
 		})
 	})
 }

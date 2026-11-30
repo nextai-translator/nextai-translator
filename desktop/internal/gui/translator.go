@@ -2,6 +2,7 @@ package gui
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -154,7 +155,7 @@ func (a *App) header(c *ui.Context, p palette, w float32) {
 				a.tr.source = code
 				a.retranslate()
 			}
-			swap := ghostButton(c, p, riTbArrowsExchange, "Exchange", 24, 14, 8).TextColor(p.tertiary)
+			swap := ghostButton(c, p, riTbArrowsExchange, "Exchange", 24, 14, 8, 1.1, p.tertiary)
 			bwTip(c, p, swap, "Exchange", tipTop)
 			if swap.Clicked() {
 				a.swap()
@@ -173,10 +174,7 @@ func (a *App) header(c *ui.Context, p palette, w float32) {
 				}
 			}
 		})
-		more := ghostButton(c, p, riGrMoreVertical, T("More"), 24, 14, 8).Margin(0, 0, 0, 5)
-		if a.tr.menuOpen {
-			more.Background(p.hover)
-		}
+		more := ghostButton(c, p, riGrMoreVertical, T("More"), 24, 14, 8, 1.05, p.text).Margin(0, 0, 0, 5)
 		// Tauri's menu is a hover popover: it opens 200ms after the pointer
 		// comes onto the button and closes 200ms after it leaves both.
 		if hot := more.Hovered() || (a.tr.menuOpen && a.tr.menuOnPanel); hot != a.tr.menuHot {
@@ -198,11 +196,19 @@ func (a *App) header(c *ui.Context, p palette, w float32) {
 		ui.PopoverBase(c, more, &a.tr.menuOpen, func(panel ui.Element) {
 			a.tr.menuOnPanel = panel.Hovered()
 			fill, hi, dim := menuColors(p)
-			panel.AttachTo(more, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(14, 0, 0, 0).
-				Background(fill).Radius(8).Padding(8, 0).MinWidth(150).
-				Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16)).Children(func() {
-				// Base Web's arrow, pointing at the button's middle.
-				ui.Row(c).Absolute().Top(-6).Right(6).Width(12).Height(6).TextColor(fill).Children(func() {
+			// Popper centers the menu under the button and pushes it back
+			// into the window, flush with its right edge, the header's
+			// 16 right of the button.
+			panel.AttachTo(more, ui.AnchorBottomEnd, ui.AnchorTopEnd).AttachEdgeMargin(0).Margin(13, -16, 0, 0).
+				Background(fill).Radius(8).Padding(8, 0).MinWidth(150)
+			bwMenuShadow(panel).Children(func() {
+				// Base Web's arrow, pointing at the button's middle, in the
+				// popover body's backgroundTertiary, which the list covers.
+				arrow := ui.RGB(238, 238, 238)
+				if p.dark {
+					arrow = ui.RGB(51, 51, 51)
+				}
+				ui.Row(c).Absolute().Top(-6).Right(22).Width(12).Height(6).TextColor(arrow).Children(func() {
 					ui.Icon(c, tipArrowUp).Size(12, 6)
 				})
 				item := func(icon *ui.SVG, size float32, label string, weight int) bool {
@@ -248,16 +254,18 @@ func (a *App) actionButton(c *ui.Context, p palette, act store.Action, active bo
 		Focusable().Role(ui.RoleButton).Label(label)
 	bwRing(b)
 	bwTip(c, p, b, label, tipBottom)
+	// Base Web's button: its hover fill in 200ms, linear.
+	b.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
 	switch {
 	case active:
 		b.Background(p.primaryBg).TextColor(p.primaryFg)
 		if b.Hovered() {
-			b.Background(p.primaryBg.Mix(p.primaryFg, .2))
+			b.Background(primaryHover(p))
 		}
 	default:
 		b.Background(p.secondaryBtn).TextColor(p.text)
 		if b.Hovered() {
-			b.Background(p.secondaryBtn.Mix(p.text, .05))
+			b.Background(actionSecondaryHover(p))
 		}
 	}
 	b.Children(func() {
@@ -267,6 +275,15 @@ func (a *App) actionButton(c *ui.Context, p palette, act store.Action, active bo
 		}
 	})
 	return b
+}
+
+// actionSecondaryHover is the hover fill of a mini secondary Button, as
+// the Tauri app's stylesheet has it.
+func actionSecondaryHover(p palette) ui.Color {
+	if p.dark {
+		return ui.RGB(84, 84, 84)
+	}
+	return secondaryHover(p)
 }
 
 // bwRing is Base Web's ring of a button focused from the keyboard: 3px of
@@ -330,15 +347,29 @@ func langSelect(c *ui.Context, p palette, value *string, codes, names []string) 
 	})
 	sel.Popup(func(panel ui.Element) {
 		fill, hi, dim := menuColors(p)
-		panel.Margin(1, 0, 0, 0).Background(fill).Radius(8).Clip().
-			Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
-		ui.Scroll(c.Key("options")).MaxHeight(295).Width(110).Children(func() {
+		// WKWebView lays the list right under the field, 296 high.
+		gap, high := float32(1), float32(295)
+		if mygoGOOS == "darwin" {
+			gap, high = 0, 296
+		}
+		bwMenuShadow(panel.Margin(gap, 0, 0, 0).Background(fill).Radius(8).Clip())
+		list := ui.Scroll(c.Key("options")).MaxHeight(high).Width(110)
+		// Base Web centers the choice in the list as it opens.
+		centered := ui.Local(list, "centered", func() bool { return false })
+		list.Children(func() {
 			ui.Column(c).Padding(8, 0).Children(func() {
 				for i, code := range codes {
 					it := sel.Item(code).Padding(8, 16)
+					if code == *value && !*centered {
+						*centered = true
+						it.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+					}
 					col, weight := dim, 400
 					if code == *value {
 						col, weight = p.text, 600
+						if mygoGOOS == "darwin" {
+							weight = 700 // the option's bold
+						}
 					}
 					if it.Highlighted() || code == *value {
 						it.Background(hi)
@@ -399,15 +430,22 @@ func actionIconButton(c *ui.Context, p palette, key string, icon *ui.SVG, size f
 // fill and 1.08 under the pointer, .92 pressed, all eased over 200ms by
 // cubic-bezier(.4, 0, .2, 1).
 func actionMotion(b ui.Element, p palette) {
-	scale, bg, fg := float32(1), ui.RGBA(0, 0, 0, 0), p.secondary
+	hoverMotion(b, p, 1.08, .92, p.secondary)
+}
+
+// hoverMotion is the states of the Tauri app's small icon buttons:
+// contentPrimary on a faint fill and grow under the pointer, shrink
+// pressed, all eased over 200ms by cubic-bezier(.4, 0, .2, 1).
+func hoverMotion(b ui.Element, p palette, grow, shrink float32, rest ui.Color) {
+	scale, bg, fg := float32(1), ui.RGBA(0, 0, 0, 0), rest
 	if b.Hovered() {
-		scale, bg, fg = 1.08, ui.RGBA(0, 0, 0, .05), p.text
+		scale, bg, fg = grow, ui.RGBA(0, 0, 0, .05), p.text
 		if p.dark {
 			bg = ui.RGBA(255, 255, 255, .08)
 		}
 	}
 	if b.Pressed() {
-		scale = .92
+		scale = shrink
 	}
 	ease := ui.Animation{Duration: 200 * time.Millisecond, Ease: wiFadeEase}
 	scale = b.AnimateTo("scale", scale, ease)
@@ -574,9 +612,18 @@ func (a *App) editorGrip(c *ui.Context, p palette, height float32) {
 	if p.dark {
 		col = ui.RGB(110, 110, 110)
 	}
+	icon, in := iconGrip, float32(0)
+	if mygoGOOS == "darwin" {
+		// WebKit's resizer: larger dots, a pixel further in.
+		icon, in = iconGripWebKit, 1.1
+		col = ui.RGB(200, 200, 200)
+		if p.dark {
+			col = ui.RGB(100, 100, 100)
+		}
+	}
 	g := ui.Row(c.Key("grip")).Absolute().Right(0).Bottom(0).Size(15, 15).Justify(ui.End).AlignItems(ui.End).
 		Cursor(ui.CursorResizeNS).TextColor(col)
-	g.Children(func() { ui.Icon(c, iconGrip).Size(10, 10) })
+	g.Children(func() { ui.Icon(c, icon).Size(10, 10).Margin(0, in, in, 0) })
 	if _, dy, ok := g.Dragged(); ok && dy != 0 {
 		a.tr.editorH = max(height+dy, editorHeight(1))
 	}
@@ -623,7 +670,7 @@ func (a *App) submitRow(c *ui.Context, p palette, s settings.Settings) {
 		Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ease,
 			Enter: &ui.Motion{Opacity: 0, Collapse: true}, ExitDuration: 150 * time.Millisecond, ExitEase: ease,
 			Exit: &ui.Motion{Opacity: 0, Collapse: true}}).Children(func() {
-		ui.Text(c, " "+strconv.Itoa(countTokens(a.tr.input))+" ").FontSize(12).Font(webMono).
+		ui.Text(c, strconv.Itoa(countTokens(a.tr.input))).FontSize(12).Font(webMono).
 			TextColor(p.tertiary).Opacity(.7).SingleLine()
 		ui.Spacer(c)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -730,10 +777,10 @@ func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 	})
 }
 
-// copyButton is the Tauri CopyButton: it copies text and says so in a
-// toast.
+// copyButton is the Tauri CopyButton: a 13px icon that copies text and
+// says so in a toast.
 func (a *App) copyButton(c *ui.Context, p palette, key, text string) {
-	if actionIconButton(c, p, key, riRxCopy, 15, T("Copy to clipboard")).Clicked() {
+	if actionIconButton(c, p, key, riRxCopy, 13, T("Copy to clipboard")).Clicked() {
 		c.WriteClipboardThen(text, func(err error) {
 			if err == nil {
 				a.toast(T("Copy to clipboard"), "👏", 3*time.Second)
@@ -828,8 +875,9 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings, w float32) {
 					return
 				}
 				// The writing hand: a 10px box it overflows, 3 after the gap,
-				// whose margins go to -3 and back every 1.3s, as Tauri's
-				// keyframes move it, left and, centered, half that down.
+				// where it moves 3 left and back every 1.3s, as Tauri's
+				// keyframes move the inline ::after, whose bottom margin
+				// moves nothing.
 				k := float32(0)
 				if !c.Preferences().ReduceMotion {
 					if t := float32(c.Now().UnixMilli()%1300) / 650; t <= 1 {
@@ -839,8 +887,8 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings, w float32) {
 					}
 					c.After(time.Second / 60)
 				}
-				ui.Box(c).Width(10).Margin(0, 0, 0, 3-6*k).Translate(0, 1.5*k).Children(func() {
-					ui.Text(c, emoji).FontSize(10).LineHeight(1.6).SingleLine()
+				ui.Box(c).Width(10).Margin(0, 0, 0, 3).Children(func() {
+					ui.Text(c, emoji).FontSize(10).LineHeight(1.6).Translate(-3*k, 0).SingleLine()
 				})
 			})
 		})
@@ -925,7 +973,8 @@ func (a *App) output(c *ui.Context, p palette, s settings.Settings) {
 // line draws as a bar, as tall as the Tauri span's border, the page
 // font's ascent and descent.
 func caretSpan(fs float32) ui.Span {
-	return ui.Span{Text: "\uFFFC", ObjectWidth: 7, ObjectHeight: fs * 1.1, ObjectDescent: fs * .2}
+	m := ui.Font{Size: fs}.Metrics()
+	return ui.Span{Text: "\uFFFC", ObjectWidth: 7, ObjectHeight: m.Ascent, ObjectDescent: m.Descent}
 }
 
 // caretEase is the Tauri caret's blink, ease-in-out between #888 and
@@ -981,7 +1030,11 @@ func (a *App) outputLines(c *ui.Context, p palette, s settings.Settings) {
 				}
 				ui.RichText(c.Key(key), spans...).FontSize(fs).LineHeight(24 / fs).Wrap().
 					DrawObjects(func(pt *ui.Painter, at int, r ui.Rect) {
-						pt.Fill(ui.Rect{X: r.X + 4, Y: r.Y, W: fs * .2, H: r.H}, ui.RGBA(136, 136, 136, alpha), 0)
+						// WebKit snaps a border's edges to whole pixels.
+						sc := pt.Scale()
+						snap := func(y float32) float32 { return float32(math.Round(float64(y*sc))) / sc }
+						top, bottom := snap(r.Y), snap(r.Y+r.H)
+						pt.Fill(ui.Rect{X: r.X + 4, Y: top, W: fs * .2, H: bottom - top}, ui.RGBA(136, 136, 136, alpha), 0)
 					})
 				continue
 			}
@@ -1281,11 +1334,23 @@ func footerButton(c *ui.Context, p palette, icon *ui.SVG, label string, side tip
 		Focusable().Role(ui.RoleButton).Label(label)
 	bwRing(b)
 	bwTip(c, p, b, label, side)
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
+	tertiaryHover(b, p)
 	b.Children(func() { ui.Icon(c, icon).Size(15, 15) })
 	return b
+}
+
+// tertiaryHover is a tertiary Button's fill under the pointer, faded in
+// 200ms, linear, as Base Web's stylesheet has it.
+func tertiaryHover(b ui.Element, p palette) {
+	b.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
+	if b.Hovered() {
+		// Base Web's tertiary button, as the Tauri stylesheet has it.
+		if p.dark {
+			b.Background(ui.RGB(51, 51, 51))
+		} else {
+			b.Background(ui.RGB(246, 246, 246))
+		}
+	}
 }
 
 // goBackButton is the footer's button while the settings show in place of
@@ -1297,9 +1362,7 @@ func goBackButton(c *ui.Context, p palette) ui.Element {
 		b.Font(uiFont)
 	}
 	bwTip(c, p, b, T("Go to Translator"), tipRight)
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
+	tertiaryHover(b, p)
 	b.Children(func() {
 		ui.Icon(c, riTiArrowBack).Size(15, 15)
 		ui.Text(c, T("Go back")).FontSize(11).SingleLine()
@@ -1328,17 +1391,8 @@ func (a *App) poweredBy(s settings.Settings) (string, string) {
 
 // pinButton is the title bar's pin at the window's top right.
 func (a *App) pinButton(c *ui.Context, p palette) {
-	label, icon := T("Pin"), iconUnpinned
-	if a.Pinned() {
-		label, icon = T("Unpin"), iconPinned
-	}
-	b := ui.Row(c.Key("pin")).Absolute().Top(0).Right(c.TitleBar().Right).Size(30, 30).Center().Radius(8).
-		Cursor(ui.CursorPointer).Label(label).TextColor(p.text)
-	if !a.Pinned() && !b.Hovered() {
-		b.Opacity(.5)
-	}
-	b.Children(func() { ui.Icon(c, icon).Size(14, 14) })
-	if b.Clicked() {
+	// The window asks for the plain pin while its settings show.
+	if titlebarPin(c, p, a.Pinned(), a.tr.settings) {
 		a.SetPinned(!a.Pinned())
 	}
 }

@@ -164,6 +164,18 @@ func New(st *settings.Store, data *store.Store) *App {
 	a := &App{Settings: st, Store: data, Run: translate.Run, Detect: lang.Detect, Voices: sys.Voices, Say: sys.Speak, ReadContext: sys.ReadAXContext, NewEngine: engine.New, Capture: sys.CaptureScreen, OCR: sys.RecognizeText, Languages: mygo.App.PreferredLanguages, onMain: mygo.RunOnMain, ch: choices{}}
 	a.RememberForeground, a.InsertText = sys.RememberForeground, insertIntoForeground
 	a.tr.nav = newNavStack()
+	if mygoGOOS == "darwin" {
+		// The Tauri app's pages are styled -webkit-font-smoothing:
+		// antialiased, which draws light text on dark thinner than AppKit.
+		ui.SetFontSmoothing(false)
+		// Its border-radius corners are circular arcs, not AppKit's, and
+		// WebKit puts each baseline on the nearest pixel.
+		ui.SetContinuousCorners(false)
+		ui.SetRoundBaselines(true)
+		// Its pages are lang="en", which keeps “ ” and · narrow on a Mac
+		// whose first language is Chinese or Japanese.
+		ui.SetSystemFontLanguage("en")
+	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnQuitCanceled(func() { a.quitting = false })
 	s := st.Get()
@@ -350,7 +362,7 @@ func (a *App) ShowTranslator(byPointer bool) {
 			AlwaysOnTop: s.Pinned,
 			SkipTaskbar: s.HideTheIconInTheDock,
 			StateKey:    "translator",
-			Transparent: blurOn(s) || pageSeeThrough,
+			Transparent: blurOn(s) || pageWindowClear,
 			Vibrancy:    blurMaterial(s),
 		}, 30))
 		a.translator.SetVisibleOnAllWorkspaces(true)

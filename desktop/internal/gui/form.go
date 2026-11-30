@@ -123,9 +123,10 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 		t.BorderColor(*look.border)
 	}
 	// Base Web's value container is 12 from the border, as are its icons,
-	// as the Tauri app draws it; a searchable select's is 10.
+	// as the Tauri app draws it; a searchable select's is 10 in WebView2,
+	// and 12 as well in WebKit.
 	left := float32(12)
-	if look.searchable {
+	if look.searchable && mygoGOOS != "darwin" {
 		left = 10
 	}
 	t.Height(look.height).Padding(0, 12, 0, left).Gap(8).
@@ -162,7 +163,7 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 	}
 	sel.Popup(func(panel ui.Element) {
 		menuBg, hiBg, dim := menuColors(p)
-		panel.Background(menuBg).Radius(8).Clip().Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
+		bwMenuShadow(panel.Background(menuBg).Radius(8).Clip())
 		// As wide as the field, as Base Web's menu: a window-wide menu
 		// under a narrow field had to be pushed back from the window's
 		// edge, away from its field.
@@ -268,6 +269,28 @@ var (
 // Chromium's, in its light look whatever the theme: a light box with two
 // gray triangles, shown while the input is hovered or focused.
 func spinButtons(c *ui.Context, p palette, show bool, w, h, icon float32, step func(by int)) {
+	if mygoGOOS == "darwin" {
+		// WebKit draws its stepper in the light appearance whatever the
+		// theme: a rounded box, 14 by 16 by 14px text, a line across its
+		// middle, and black chevrons at half strength, always shown.
+		bw, bh := icon+4, icon+6
+		box := ui.Column(c.Key("spin")).Margin(0, 14.5, 0, 0).Size(bw, bh).Radius(3).
+			Background(ui.RGBA(0, 0, 0, .05)).TextColor(ui.RGBA(0, 0, 0, .5))
+		box.Children(func() {
+			ui.Box(c).Absolute().Left(2).Right(2).Top(bh/2 - 1).Height(2).Background(ui.RGBA(0, 0, 0, .05))
+			for _, d := range []struct {
+				icon *ui.SVG
+				by   int
+			}{{iconUp, 1}, {iconDown, -1}} {
+				b := ui.Row(c.Key(d.by)).Size(bw, bh/2).Center().Cursor(ui.CursorPointer)
+				b.Children(func() { ui.Icon(c, d.icon).Size(icon, icon) })
+				if b.Clicked() {
+					step(d.by)
+				}
+			}
+		})
+		return
+	}
 	if mygoGOOS != "windows" {
 		ui.Column(c).Margin(0, 14, 0, 0).Width(w).TextColor(p.text).Children(func() {
 			for _, d := range []struct {

@@ -136,7 +136,7 @@ func (a *App) OpenActions() {
 		MinWidth:    660,
 		MinHeight:   600,
 		SkipTaskbar: true,
-		Transparent: pageSeeThrough,
+		Transparent: pageWindowClear,
 	}, 30))
 	a.actionsWin.Center()
 	a.actionsWin.SetVisibleOnAllWorkspaces(true)

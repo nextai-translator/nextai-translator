@@ -59,14 +59,14 @@ var buttonFont = func() string {
 }()
 
 // webMono is the family the Tauri app's webview draws CSS monospace in:
-// Consolas in WebView2, Courier in WebKit on macOS; fontconfig's
+// Consolas in WebView2, Menlo in WebKit on macOS; fontconfig's
 // monospace, as MyGo's, in WebKitGTK.
 var webMono = func() string {
 	switch runtime.GOOS {
 	case "windows":
 		return "Consolas"
 	case "darwin":
-		return "Courier"
+		return "Menlo"
 	}
 	return "monospace"
 }()
@@ -224,6 +224,12 @@ var (
 // background only up to the gutter, as pageBackdrop.
 const pageSeeThrough = mygoGOOS == "windows"
 
+// pageWindowClear is whether a page window is Transparent: where its page
+// shows through (pageSeeThrough), and on macOS, where the system rounds
+// the corners of the Tauri app's transparent windows a little tighter
+// than an opaque window's.
+const pageWindowClear = pageSeeThrough || mygoGOOS == "darwin"
+
 // pageBackdrop paints a page's background, bg, but under its gutter g,
 // into a parent that fills the window, in place of the root's, which
 // would paint the theme's under the gutter too.
@@ -361,6 +367,12 @@ func primaryHover(p palette) ui.Color {
 	return ui.RGB(51, 51, 51)
 }
 
+// bwMenuShadow is the shadow of a Base Web menu in its popover: the
+// popover's body and the list in it each cast the same one.
+func bwMenuShadow(e ui.Element) ui.Element {
+	return e.Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16)).Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
+}
+
 // menuColors are a Base Web menu's fill, highlighted item and item text.
 // Its dark menu sits a step lighter than its highlighted item.
 func menuColors(p palette) (fill, highlight, text ui.Color) {
@@ -385,11 +397,14 @@ var (
 	// Base Web's TriangleDown, the selects' caret.
 	// iconGrip is the dots of Chromium's textarea resizer, measured on
 	// WebView2 from the bottom right corner.
-	iconGrip  = svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" fill="currentColor"><rect x="5.4" y="0.2" width="1.2" height="1.2"/><rect x="2.8" y="2.8" width="1.2" height="1.2"/><rect x="5.4" y="2.8" width="1.2" height="1.2"/><rect x="0.2" y="5.4" width="1.2" height="1.2"/><rect x="2.8" y="5.4" width="1.2" height="1.2"/><rect x="5.4" y="5.4" width="1.2" height="1.2"/></svg>`)
-	iconCaret = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M12.7071 15.2929L17.1464 10.8536C17.4614 10.5386 17.2383 10 16.7929 10L7.20711 10C6.76165 10 6.53857 10.5386 6.85355 10.8536L11.2929 15.2929C11.6834 15.6834 12.3166 15.6834 12.7071 15.2929Z"/></svg>`)
+	iconGrip = svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" fill="currentColor"><rect x="5.4" y="0.2" width="1.2" height="1.2"/><rect x="2.8" y="2.8" width="1.2" height="1.2"/><rect x="5.4" y="2.8" width="1.2" height="1.2"/><rect x="0.2" y="5.4" width="1.2" height="1.2"/><rect x="2.8" y="5.4" width="1.2" height="1.2"/><rect x="5.4" y="5.4" width="1.2" height="1.2"/></svg>`)
+	// iconGripWebKit is the dots of WebKit's textarea resizer on a Mac,
+	// measured on WKWebView.
+	iconGripWebKit = svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" fill="currentColor"><rect x="6" width="2" height="2"/><rect x="3" y="3" width="2" height="2"/><rect x="6" y="3" width="2" height="2"/><rect y="6" width="2" height="2"/><rect x="3" y="6" width="2" height="2"/><rect x="6" y="6" width="2" height="2"/></svg>`)
+	iconCaret      = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M12.7071 15.2929L17.1464 10.8536C17.4614 10.5386 17.2383 10 16.7929 10L7.20711 10C6.76165 10 6.53857 10.5386 6.85355 10.8536L11.2929 15.2929C11.6834 15.6834 12.3166 15.6834 12.7071 15.2929Z"/></svg>`)
 	// The title bar's pin, as the Tauri window draws it.
-	iconPinned   = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1l1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>`)
-	iconUnpinned = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M14 4v5c0 1.12.37 2.16 1 3H9c.65-.86 1-1.9 1-3V4h4m3-2H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1l1-1v-7H19v-2c-1.66 0-3-1.34-3-3V4h1c.55 0 1-.45 1-1s-.45-1-1-1z"/></svg>`)
+	iconPinned   = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1l1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>`)
+	iconUnpinned = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path fill="currentColor" d="M14 4v5c0 1.12.37 2.16 1 3H9c.65-.86 1-1.9 1-3V4h4m3-2H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1l1-1v-7H19v-2c-1.66 0-3-1.34-3-3V4h1c.55 0 1-.45 1-1s-.45-1-1-1z"/></svg>`)
 )
 
 // actionIcons are the icons the built-in modes name, drawn without
@@ -426,12 +441,12 @@ func actionIcon(name string) *ui.SVG {
 }
 
 // ghostButton is a borderless icon button: size the box, pad the icon,
-// round the corners, and light up on hover.
-func ghostButton(c *ui.Context, p palette, icon *ui.SVG, label string, box, iconSize, radius float32) ui.Element {
+// round the corners, and, as the header's buttons do, grow by grow on a
+// faint fill under the pointer, shrink to 2-grow pressed, and turn fg to
+// contentPrimary.
+func ghostButton(c *ui.Context, p palette, icon *ui.SVG, label string, box, iconSize, radius, grow float32, fg ui.Color) ui.Element {
 	b := ui.Row(c).Size(box, box).Center().Radius(radius).Cursor(ui.CursorPointer).Label(label)
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
+	hoverMotion(b, p, grow, 2-grow, fg)
 	b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize) })
 	return b
 }
@@ -467,21 +482,31 @@ func bwTip(c *ui.Context, p palette, anchor ui.Element, label string, side tipSi
 		bg, fg = ui.RGB(175, 175, 175), ui.RGB(0, 0, 0) // measured in the Tauri app
 	}
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
+		// Popper rounds a tooltip half a pixel off up and left, where
+		// painting would round it down and right: e is the hair that
+		// tips it the same way.
+		const e = .02
 		switch side {
 		case tipTop:
-			tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
+			tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, e, 6+e, 0)
 		case tipRight:
-			tip.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).Margin(0, 0, 0, 6)
+			tip.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).Margin(0, 0, e, 6-e)
 		case tipLeft:
-			tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, 6, 0, 0)
+			tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, 6+e, e, 0)
 		default:
-			tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0)
+			tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6-e, e, 0, 0)
 		}
 		at, _ := tip.AttachedAnchors()
 		tip.Padding(8, 16).Radius(8).Background(bg).TextColor(fg).
 			Shadow(0, 2, 4, 0, ui.RGBA(0, 0, 0, .16))
 		tip.Children(func() {
-			ui.Text(c, label).FontSize(12).LineHeight(16.0 / 12).SingleLine()
+			// Its text is weight 500, which Segoe UI has not and WebView2
+			// draws regular; a Mac's system font has it.
+			weight := 400
+			if mygoGOOS == "darwin" {
+				weight = 500
+			}
+			ui.Text(c, label).FontSize(12).FontWeight(weight).LineHeight(16.0 / 12).SingleLine()
 			switch at {
 			case ui.AnchorTop:
 				ui.Row(c).Absolute().Left(0).Right(0).Bottom(-6).Height(6).Center().TextColor(bg).

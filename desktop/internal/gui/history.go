@@ -44,7 +44,7 @@ func (a *App) OpenHistory() {
 		MinHeight:   600,
 		StateKey:    "history",
 		SkipTaskbar: true,
-		Transparent: pageSeeThrough,
+		Transparent: pageWindowClear,
 	}, 30))
 	// As HistoryWindow, once for each window made.
 	a.track("screen_view", map[string]any{"name": "History"})
@@ -314,23 +314,49 @@ func (a *App) historyFooter(c *ui.Context, p palette, has bool) {
 // windowPin is the pin at the top right of a window without a title bar,
 // which keeps the window above the others.
 func windowPin(c *ui.Context, p palette, pinned *bool, win *mygo.Window) {
-	label, icon := T("Pin"), iconUnpinned
-	if *pinned {
-		label, icon = T("Unpin"), iconPinned
-	}
-	b := ui.Row(c.Key("pin")).Absolute().Top(0).Right(c.TitleBar().Right).Size(30, 30).Center().
-		Cursor(ui.CursorPointer).Label(label).TextColor(p.secondary)
-	if !*pinned && !b.Hovered() {
-		b.Opacity(.5)
-	}
-	b.Children(func() { ui.Icon(c, icon).Size(14, 14) })
-	if b.Clicked() {
+	if titlebarPin(c, p, *pinned, false) {
 		*pinned = !*pinned
 		if win != nil {
 			win.SetAlwaysOnTop(*pinned)
 		}
 	}
 }
+
+// titlebarPin is Window.tsx's pin, 30 square at the top right: its icon
+// 14 square in a 28 box, half opaque whether pinned or not, and whole on
+// a tint and 1.08 times as large under the pointer, .92 times and .8
+// opaque pressed, over 200ms. It is in the page's secondary color, or
+// #555 on the light tint in both themes where the window asks
+// (windowsTitlebarDisableDarkMode). It reports a click.
+func titlebarPin(c *ui.Context, p palette, pinned, plain bool) bool {
+	label, icon := T("Pin"), iconUnpinned
+	if pinned {
+		label, icon = T("Unpin"), iconPinned
+	}
+	color, tint := p.secondary, ui.RGBA(0, 0, 0, .06)
+	if plain {
+		color = ui.RGB(85, 85, 85)
+	} else if p.dark {
+		tint = ui.RGBA(255, 255, 255, .1)
+	}
+	b := ui.Row(c.Key("pin")).Absolute().Top(0).Right(c.TitleBar().Right).Size(30, 30).Center().Radius(8).
+		Cursor(ui.CursorPointer).Label(label).TextColor(color)
+	scale, opacity, bg := float32(1), float32(.5), ui.RGBA(0, 0, 0, 0)
+	if b.Hovered() {
+		scale, opacity, bg = 1.08, 1, tint
+	}
+	if b.Pressed() {
+		scale, opacity = .92, .8
+	}
+	ease := ui.Animation{Duration: 200 * time.Millisecond, Ease: pinEase}
+	scale = b.AnimateTo("scale", scale, ease)
+	b.Scale(scale, scale).Opacity(b.AnimateTo("opacity", opacity, ease)).Background(b.AnimateColor("bg", bg, ease))
+	b.Children(func() { ui.Icon(c, icon).Size(14, 14) })
+	return b.Clicked()
+}
+
+// pinEase is Window.tsx's cubic-bezier(0.4, 0, 0.2, 1).
+var pinEase = ui.CubicBezier(.4, 0, .2, 1)
 
 // loadHistory puts an entry back in the translator.
 func (a *App) loadHistory(h store.HistoryItem) {
