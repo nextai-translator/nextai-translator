@@ -21,6 +21,12 @@ const connection = {
     passphrase: 'sync passphrase',
 }
 
+function expectBasicAuth(headers: Headers) {
+    const authorization = headers.get('Authorization') ?? ''
+    expect(authorization).toMatch(/^Basic [A-Za-z0-9+/=]+$/)
+    expect(atob(authorization.slice('Basic '.length))).toBe(`${connection.username}:${connection.password}`)
+}
+
 function createServer(formatETag = (revision: number) => `"${revision}"`) {
     let body: string | undefined
     let revision = 0
@@ -141,7 +147,7 @@ describe('WebDAV settings sync', () => {
         expect(JSON.stringify(baseline)).not.toMatch(/test-api-key|"Custom"|sync passphrase/)
         expect(baseline?.fingerprints.apiKeys).toMatch(/^[\w+/]{43}=$/)
         expect(server.body).not.toMatch(/test-api-key|dav-password|sync passphrase|apiKeys|actionSettings/)
-        expect(server.fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Basic YWxpY2U6ZGF2LXBhc3N3b3Jk' })
+        expectBasicAuth(new Headers(server.fetch.mock.calls[0][1].headers))
         const second = device(server, withActions())
         await second.sync()
         expect(second.local).toEqual(settings)
@@ -366,7 +372,7 @@ describe('WebDAV settings sync', () => {
             const headers = new Headers(options.headers)
             requests.push([method, url, headers.get('If-Match') ?? headers.get('If-None-Match')])
             if (method === 'MKCOL') {
-                expect(headers.get('Authorization')).toBe('Basic YWxpY2U6ZGF2LXBhc3N3b3Jk')
+                expectBasicAuth(headers)
                 directoryExists = true
                 return new Response(null, { status: 201 })
             }
