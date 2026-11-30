@@ -6,7 +6,11 @@ import { v4 as uuidv4 } from 'uuid'
 import { listen, Event, emit } from '@tauri-apps/api/event'
 import { parse as bestEffortJSONParse } from 'best-effort-json-parser'
 import { commands } from '@/tauri/bindings'
-import { OPENAI_CHAT_COMPLETIONS_API_PATH, OPENAI_PREFERRED_DEFAULT_MODEL } from './openai-api-path'
+import {
+    OPENAI_CHAT_COMPLETIONS_API_PATH,
+    OPENAI_PREFERRED_DEFAULT_MODEL,
+    OPENAI_RETIRED_DEFAULT_MODEL,
+} from './openai-api-path'
 import { FetchStreamTimings, markPerf, recordPerfServerTimings } from './perf'
 import { settingKeys } from './settings-schema'
 
@@ -59,6 +63,16 @@ export async function getSettings(): Promise<ISettings> {
         settings.apiURLPath = defaultAPIURLPath
     }
     if (!settings.apiModel) {
+        settings.apiModel = defaultAPIModel
+    }
+    if (
+        settings.apiModel === OPENAI_RETIRED_DEFAULT_MODEL &&
+        (settings.provider ?? defaultProvider) === 'OpenAI' &&
+        settings.apiURL.replace(/\/+$/, '') === defaultAPIURL
+    ) {
+        // Most people on gpt-5-nano never picked it: it was the default, and
+        // OpenAI shuts it down on 2026-12-11. A proxy at another URL may keep
+        // serving the name, so leave those alone (#1963).
         settings.apiModel = defaultAPIModel
     }
     if (!settings.provider) {

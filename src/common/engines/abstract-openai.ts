@@ -56,32 +56,15 @@ export abstract class AbstractOpenAI extends AbstractEngine {
         const settings = await getSettings()
         if (settings.noModelsAPISupport) {
             return [
+                { name: 'gpt-6-luna (recommended)', id: 'gpt-6-luna' },
+                { name: 'gpt-6.1-terra', id: 'gpt-6.1-terra' },
+                { name: 'gpt-6.2-sol', id: 'gpt-6.2-sol' },
                 { name: 'gpt-5.6', id: 'gpt-5.6' },
                 { name: 'gpt-5.1', id: 'gpt-5.1' },
-                { name: 'gpt-5', id: 'gpt-5' },
-                { name: 'gpt-5-mini (recommended)', id: 'gpt-5-mini' },
-                { name: 'gpt-5-nano', id: 'gpt-5-nano' },
                 { name: 'gpt-4.1', id: 'gpt-4.1' },
                 { name: 'gpt-4.1-mini', id: 'gpt-4.1-mini' },
-                { name: 'gpt-4o-mini', id: 'gpt-4o-mini' },
-                { name: 'gpt-3.5-turbo-1106', id: 'gpt-3.5-turbo-1106' },
-                { name: 'gpt-3.5-turbo', id: 'gpt-3.5-turbo' },
-                { name: 'gpt-3.5-turbo-0613', id: 'gpt-3.5-turbo-0613' },
-                { name: 'gpt-3.5-turbo-0301', id: 'gpt-3.5-turbo-0301' },
-                { name: 'gpt-3.5-turbo-16k', id: 'gpt-3.5-turbo-16k' },
-                { name: 'gpt-3.5-turbo-16k-0613', id: 'gpt-3.5-turbo-16k-0613' },
-                { name: 'gpt-4', id: 'gpt-4' },
                 { name: 'gpt-4o', id: 'gpt-4o' },
-                { name: 'gpt-4-turbo', id: 'gpt-4-turbo' },
-                { name: 'gpt-4-turbo-2024-04-09', id: 'gpt-4-turbo-2024-04-09' },
-                { name: 'gpt-4-turbo-preview', id: 'gpt-4-turbo-preview' },
-                { name: 'gpt-4-0125-preview ', id: 'gpt-4-0125-preview' },
-                { name: 'gpt-4-1106-preview', id: 'gpt-4-1106-preview' },
-                { name: 'gpt-4-0314', id: 'gpt-4-0314' },
-                { name: 'gpt-4-0613', id: 'gpt-4-0613' },
-                { name: 'gpt-4-32k', id: 'gpt-4-32k' },
-                { name: 'gpt-4-32k-0314', id: 'gpt-4-32k-0314' },
-                { name: 'gpt-4-32k-0613', id: 'gpt-4-32k-0613' },
+                { name: 'gpt-4o-mini', id: 'gpt-4o-mini' },
             ]
         }
         const apiKey_ = apiKey.split(',')[0]
@@ -191,13 +174,13 @@ export abstract class AbstractOpenAI extends AbstractEngine {
     }
 
     // Whether `reasoning_effort: 'none'` may be sent for the given model to disable thinking.
-    // `none` is only a valid value for OpenAI's GPT-5.1+ reasoning models, and strict providers
+    // `none` is only a valid value for OpenAI's GPT-5.1+ and GPT-6 reasoning models, and strict providers
     // (e.g. DeepSeek) reject it outright (#1879), so the conservative default only allows it for
     // GPT-5.1+. AbstractOpenAI is the shared base class for many OpenAI-compatible providers;
     // lenient or local servers that tolerate the param for any model and honor it for hybrid
     // reasoning models (e.g. Ollama / LM Studio with Qwen3) override this to return true (#1881).
     protected supportsReasoningEffortNone(model: string): boolean {
-        return /^gpt-5\.[1-9]/.test(model.toLowerCase())
+        return /^gpt-(?:5\.[1-9]|[6-9](?:$|[.-]))/.test(model.toLowerCase())
     }
 
     async sendMessage(req: IMessageRequest): Promise<void> {
