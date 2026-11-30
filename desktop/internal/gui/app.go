@@ -46,6 +46,9 @@ type App struct {
 	// replace them.
 	Capture func(x, y, w, h int) (*image.RGBA, error)
 	OCR     func(img image.Image) (string, error)
+	// Languages are the languages of the system's display, most preferred
+	// first; tests replace it, as it asks the main loop.
+	Languages func() []string
 	// OnUpdateFound runs when a check finds a new version, or finds none
 	// after one was found, as main shows it in the tray.
 	OnUpdateFound func(found bool)
@@ -97,19 +100,34 @@ type translatorState struct {
 	target   string // "" picks it from the source
 	actionID int64
 	menuOpen bool // the header's menu of more actions
+	// settings is whether the window shows the settings in place of the
+	// translator, as the footer's gear and Ctrl+, toggle them.
+	settings bool
+	// bodyScroll and setScroll are where the translator's page and the
+	// settings in its place are scrolled.
+	bodyScroll, setScroll ui.ScrollState
+	// inScroll is where the input is scrolled.
+	inScroll ui.ScrollState
+	// menuHot is whether the pointer is on the menu or its button, since
+	// menuSince: Base Web's hover popover opens and closes 200ms after.
+	menuHot, menuOnPanel bool
+	menuSince            time.Time
 
 	detected string // the source of the last run
 	resolved string // the target of the last run, shown while target is Auto
-	output   string
-	err      string
-	running  bool
-	done     bool
-	wordMode bool
-	cancel   context.CancelFunc
-	gen      int
-	copied   bool
-	stopped  bool   // the last run was stopped
-	selected string // the words selected in the input
+
+	sourceSel, targetSel shownLang
+	editorH              float32 // the input's height dragged by its grip, 0 for its rows
+	output               string
+	err                  string
+	running              bool
+	done                 bool
+	wordMode             bool
+	cancel               context.CancelFunc
+	gen                  int
+	copied               bool
+	stopped              bool   // the last run was stopped
+	selected             string // the words selected in the input
 	// inputPressed and inputFocused are the input's state the last frame,
 	// for taking the selected word when the pointer or the focus leaves.
 	inputPressed, inputFocused bool
@@ -142,7 +160,7 @@ type translatorState struct {
 
 // New makes the app; Open* show its windows.
 func New(st *settings.Store, data *store.Store) *App {
-	a := &App{Settings: st, Store: data, Run: translate.Run, Detect: lang.Detect, Voices: sys.Voices, Say: sys.Speak, ReadContext: sys.ReadAXContext, NewEngine: engine.New, Capture: sys.CaptureScreen, OCR: sys.RecognizeText, onMain: mygo.RunOnMain, ch: choices{}}
+	a := &App{Settings: st, Store: data, Run: translate.Run, Detect: lang.Detect, Voices: sys.Voices, Say: sys.Speak, ReadContext: sys.ReadAXContext, NewEngine: engine.New, Capture: sys.CaptureScreen, OCR: sys.RecognizeText, Languages: mygo.App.PreferredLanguages, onMain: mygo.RunOnMain, ch: choices{}}
 	a.RememberForeground, a.InsertText = sys.RememberForeground, insertIntoForeground
 	a.tr.nav = newNavStack()
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
@@ -220,13 +238,38 @@ func (a *App) Stop() {
 // off, translates it.
 func (a *App) SetInput(text string, translateNow bool) {
 	a.Stop()
-	a.tr.input = text
+	if text != "" {
+		a.tr.settings = false // the Tauri window's change-text
+	}
+	a.tr.input, a.tr.lastSubmitted = text, text // translateDeps.text, as getTranslateDeps sets it
 	a.tr.output, a.tr.err, a.tr.done, a.tr.detected = "", "", false, ""
+	a.tr.source = "" // detected again, as getTranslateDeps does
 	a.tr.selectedWord, a.tr.highlight, a.tr.failWord, a.tr.notLogin = "", nil, "", false
 	if translateNow && strings.TrimSpace(text) != "" {
 		a.Translate()
 	}
 }
+
+// toggleSettings shows the settings in the translator window, or the
+// translator again, as the Tauri footer's gear and Ctrl+, do. The form
+// starts from the saved settings each time, as InnerSettings mounts anew,
+// unless the settings window is open with the same form.
+func (a *App) toggleSettings() {
+	a.tr.settings = !a.tr.settings
+	if !a.tr.settings {
+		return
+	}
+	if a.settingsWin == nil || a.settingsWin.IsDestroyed() {
+		a.resetSettings()
+	}
+	a.tr.setScroll = ui.ScrollState{}
+	a.tr.menuOpen = false
+	a.track("screen_view", map[string]any{"name": "Settings"})
+}
+
+// LeaveSettings shows the translator in place of the settings, as the
+// Tauri window does when the hotkey shows it.
+func (a *App) LeaveSettings() { a.tr.settings = false }
 
 // Shown reports whether the translator is on screen.
 func (a *App) Shown() bool { return a.translator != nil && a.translator.IsVisible() }
@@ -260,27 +303,42 @@ func (a *App) otherWindowShown() bool {
 // the front on macOS 14 and later.
 const raiseFor = 1500 * time.Millisecond
 
+// overlayTitleBar is whether windows draw under the title bar, which then
+// has no title, as Tauri's build_window makes them on macOS. Elsewhere they
+// keep the system's title bar, and the pins are macOS's only (Window.tsx).
+const overlayTitleBar = mygoGOOS == "darwin"
+
+// framed gives a window Tauri's frame (build_window): on macOS a hidden
+// title bar titleBar high over the page; elsewhere the system's title bar,
+// with the sizes the page's, as Tauri's inner sizes are.
+func framed(o mygo.WindowOptions, titleBar int) mygo.WindowOptions {
+	if overlayTitleBar {
+		o.TitleBarStyle, o.TitleBarHeight = mygo.TitleBarHidden, titleBar
+	} else {
+		o.UseContentSize = true
+	}
+	return o
+}
+
 // ShowTranslator brings the translator up, by the pointer unless it should
 // keep its place.
 func (a *App) ShowTranslator(byPointer bool) {
 	s := a.Settings.Get()
 	if a.translator == nil || a.translator.IsDestroyed() {
-		a.translator = mygo.NewWindow(mygo.WindowOptions{
-			Title:          "NextAI Translator",
-			Content:        ui.View(a.translatorView),
-			Width:          620,
-			Height:         700,
-			MinWidth:       540,
-			MinHeight:      600,
-			TitleBarStyle:  mygo.TitleBarHidden,
-			TitleBarHeight: 30,
-			Hidden:         true,
-			AlwaysOnTop:    s.Pinned,
-			SkipTaskbar:    s.HideTheIconInTheDock,
-			StateKey:       "translator",
-			Transparent:    blurOn(s),
-			Vibrancy:       blurMaterial(s),
-		})
+		a.translator = mygo.NewWindow(framed(mygo.WindowOptions{
+			Title:       "NextAI Translator",
+			Content:     ui.View(themed(a.translatorView, uiFont)),
+			Width:       620,
+			Height:      700,
+			MinWidth:    540,
+			MinHeight:   600,
+			Hidden:      true,
+			AlwaysOnTop: s.Pinned,
+			SkipTaskbar: s.HideTheIconInTheDock,
+			StateKey:    "translator",
+			Transparent: blurOn(s) || pageSeeThrough,
+			Vibrancy:    blurMaterial(s),
+		}, 30))
 		a.translator.SetVisibleOnAllWorkspaces(true)
 		a.translator.OnFocus(func() {
 			a.tr.focusEditor = true
@@ -288,7 +346,7 @@ func (a *App) ShowTranslator(byPointer bool) {
 		})
 		a.watchBlur()
 		if missingKey(s) {
-			defer a.OpenSettings()
+			a.toggleSettings() // Translator's defaultShowSettings
 		}
 		a.translator.OnClose(func(e *mygo.CloseEvent) {
 			if a.quitting {
@@ -398,7 +456,7 @@ func (a *App) openWindow(w **mygo.Window, title string, view func(c *ui.Context)
 	}
 	*w = mygo.NewWindow(mygo.WindowOptions{
 		Title:     title,
-		Content:   ui.View(view),
+		Content:   ui.View(themed(view, uiFont)),
 		Width:     width,
 		Height:    height,
 		MinWidth:  480,

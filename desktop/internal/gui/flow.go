@@ -65,7 +65,9 @@ func (a *App) Translate() {
 		if src == "" {
 			src = a.Detect(ctx, client, s.LanguageDetection, text)
 		}
-		if tgt == "" {
+		// A target picked holds, as Tauri's stopAutomaticallyChangeTargetLang,
+		// until a translation is of the text's own language.
+		if tgt == "" || action.Mode == "translate" && tgt == src {
 			tgt = lang.PickAutoTarget(src, s.DefaultTargetLanguage, s.WritingTargetLanguage)
 		}
 		view := navEntry{text: text, source: src, target: tgt, actionID: action.ID, actionMode: action.Mode,
@@ -78,6 +80,9 @@ func (a *App) Translate() {
 				return
 			}
 			a.tr.detected, a.tr.resolved = src, tgt
+			if a.tr.target != "" {
+				a.tr.target = tgt
+			}
 			a.tr.ran = view
 			a.tr.nav.visit(view)
 			if r, ok := a.tr.cache.get(key); ok {

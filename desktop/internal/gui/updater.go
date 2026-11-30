@@ -65,17 +65,15 @@ func (a *App) UpdateAvailable() bool { return a.upd.update != nil }
 // OpenUpdater shows the updater and checks for a new version.
 func (a *App) OpenUpdater() {
 	if a.updaterWin == nil || a.updaterWin.IsDestroyed() {
-		a.updaterWin = mygo.NewWindow(mygo.WindowOptions{
-			Title:          "NextAI Translator Updater",
-			Content:        ui.View(a.updaterView),
-			Width:          500,
-			Height:         500,
-			MinWidth:       200,
-			MinHeight:      200,
-			TitleBarStyle:  mygo.TitleBarHidden,
-			TitleBarHeight: 90,
-			SkipTaskbar:    true,
-		})
+		a.updaterWin = mygo.NewWindow(framed(mygo.WindowOptions{
+			Title:       "NextAI Translator Updater",
+			Content:     ui.View(themed(a.updaterView, uiFont)),
+			Width:       500,
+			Height:      500,
+			MinWidth:    200,
+			MinHeight:   200,
+			SkipTaskbar: true,
+		}, 90))
 	} else {
 		a.updaterWin.Show()
 		focusWindow(a.updaterWin)
@@ -167,7 +165,7 @@ func (a *App) updaterView(c *ui.Context) {
 	if p.dark {
 		bar, positive = ui.RGBA(31, 31, 31, .5), ui.RGB(6, 193, 103)
 	}
-	ui.Column(c).Fill().Background(p.bg).TextColor(p.text).Children(func() {
+	ui.Column(c).Fill().Background(p.bg).TextColor(p.text).CaretColor(p.text).Children(func() {
 		header := ui.Row(c).Height(90).Gap(10).Background(bar).BorderWidth(0, 0, 1, 0).BorderColor(p.line).DragWindow()
 		if mygoGOOS == "darwin" {
 			header.Center()

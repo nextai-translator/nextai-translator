@@ -28,6 +28,7 @@ func newApp(t *testing.T) (*App, chan func()) {
 	a := New(st, data)
 	main := make(chan func(), 64)
 	a.onMain = func(fn func()) { main <- fn }
+	a.Languages = func() []string { return []string{"en-US"} }
 	a.Detect = func(context.Context, *http.Client, string, string) string { return "en" }
 	return a, main
 }

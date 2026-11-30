@@ -27,8 +27,11 @@ type settingsState struct {
 	loading    bool
 	autoLoaded map[string]bool // providers whose models were asked for on their own
 	hotkeyErrs map[string]error
-	saved      bool
 	saveErr    string
+	toasts     []ui.Toast     // Saved, for the window's toaster
+	scroll     ui.ScrollState // the window's page
+	keyFocused string         // the provider whose API key input took the focus
+	recorder   recorder       // the hotkey recorder recording
 
 	reveal   map[string]bool // passwords shown
 	fontText string          // the font size as typed
@@ -45,24 +48,30 @@ type settingsState struct {
 
 // OpenSettings shows the settings window.
 func (a *App) OpenSettings() {
+	// The Tauri app centered the window each time it showed it and
+	// kept no size or position for it.
 	if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
+		a.settingsWin.Center()
 		a.settingsWin.Show()
 		focusWindow(a.settingsWin)
 		return
 	}
-	a.resetSettings()
-	a.settingsWin = mygo.NewWindow(mygo.WindowOptions{
-		Title:          T("Settings"),
-		Content:        ui.View(a.settingsView),
-		Width:          660,
-		Height:         800,
-		MinWidth:       560,
-		MinHeight:      480,
-		TitleBarStyle:  mygo.TitleBarHidden,
-		TitleBarHeight: 30,
-		StateKey:       "settings",
-		SkipTaskbar:    true,
-	})
+	if !a.tr.settings { // the translator's form, when it shows its settings
+		a.resetSettings()
+	} else {
+		a.set.scroll = ui.ScrollState{}
+	}
+	a.settingsWin = mygo.NewWindow(framed(mygo.WindowOptions{
+		Title:       "NextAI Translator Settings",
+		Content:     ui.View(themed(a.settingsView, uiFont)),
+		Width:       660,
+		Height:      800,
+		MinWidth:    660,
+		MinHeight:   600,
+		SkipTaskbar: true,
+		Transparent: pageSeeThrough,
+	}, 30))
+	a.settingsWin.Center()
 	a.settingsWin.SetVisibleOnAllWorkspaces(true)
 	a.track("screen_view", map[string]any{"name": "Settings"})
 	a.watchPromotions(a.settingsWin)
@@ -254,17 +263,47 @@ func appVersion() string {
 // tabs, the form, and a translucent bar with Save over the bottom.
 func (a *App) settingsView(c *ui.Context) {
 	p := pal(c)
-	d := &a.set.draft
 	if c.Shortcut(ui.Cmd, ui.KeyS) {
-		a.saveSettings()
+		a.saveSettings(false)
 	}
+	ui.Column(c).Fill().TextColor(p.text).CaretColor(p.text).Children(func() {
+		// The page leaves its scroll bar's gutter see-through, as the
+		// Tauri window, transparent, does on Windows.
+		pageBackdrop(c, p.bg, pageGutter(&a.set.scroll))
+		a.settingsPage(c, p, &a.set.scroll)
+		a.settingsFooter(c, p, pageGutter(&a.set.scroll))
+	})
+	if overlayTitleBar {
+		a.settingsPin(c, p)
+	}
+	a.settingsDialogs(c, p)
+	toastViewport(c, &a.set.toasts)
+}
+
+// settingsDialogs are what the settings page opens over itself.
+func (a *App) settingsDialogs(c *ui.Context, p palette) {
+	a.coffeeDialog(c, p)
+	a.disclaimerDialog(c, p, a.set.draft.I18n)
+	a.ttsNotifier(c, p)
+}
+
+// settingsPage is InnerSettings: the header with the tabs and the form
+// under it, in the settings window or in place of the translator. The
+// page gives its scroll bar's gutter up as the Tauri page does, the
+// header with it.
+func (a *App) settingsPage(c *ui.Context, p palette, s *ui.ScrollState) {
+	d := &a.set.draft
 	w, _ := c.Size()
-	ui.Column(c).Fill().Background(p.bg).TextColor(p.text).Children(func() {
-		a.settingsNav(c, p, w)
-		ui.Scroll(c.Key("settings-body")).Grow(1).Children(func() {
+	g := pageGutter(s)
+	ui.Column(c).Padding(0, g, 0, 0).Children(func() {
+		a.settingsNav(c, p, w-g)
+	})
+	sc := pageScroll(ui.Scroll(c.Key("settings-body")).Grow(1), s)
+	sc.Children(func() {
+		ui.Column(c).Padding(0, g, 0, 0).Children(func() {
 			a.promotionEffects(d.Provider)
 			a.headerPromotion(c, p, d.I18n)
-			ui.Column(c).Padding(27.6, 25, 62, 25).Children(func() {
+			ui.Column(c).Padding(27.6, 25, 32, 25).Children(func() {
 				switch a.set.tab {
 				case 0:
 					a.generalSettings(c, p, d)
@@ -279,12 +318,8 @@ func (a *App) settingsView(c *ui.Context) {
 				}
 			})
 		})
-		a.settingsFooter(c, p)
 	})
-	a.settingsPin(c, p)
-	a.coffeeDialog(c, p)
-	a.disclaimerDialog(c, p, d.I18n)
-	a.ttsNotifier(c, p)
+	pageArrows(c, sc, s)
 }
 
 func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
@@ -316,12 +351,24 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 				a.track("buy_me_a_coffee_clicked", nil)
 			}
 		})
+		labels := make([]string, len(tabs))
+		for i, t := range tabs {
+			labels[i] = t.label
+		}
+		widths := settingsTabWidths(c, w-72, labels)
 		ui.Row(c).ZIndex(1).Height(48).Padding(0, 36).Children(func() {
 			for i, t := range tabs {
-				tab := ui.Row(c.Key(i)).Height(48).Basis(0).Grow(1).Gap(8).Center().Cursor(ui.CursorPointer).
-					TextColor(ui.RGB(0, 0, 0)).Role(ui.RoleTab).AccessSelected(a.set.tab == i)
-				if a.set.tab == i {
+				tab := ui.Row(c.Key(i)).Height(48).Width(widths[i]).Gap(8).Center().Cursor(ui.CursorPointer).
+					TextColor(ui.RGB(0, 0, 0)).Role(ui.RoleTab).AccessSelected(a.set.tab == i).
+					// Base Web's tab: its background in 200ms, linear.
+					Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
+				switch {
+				case tab.Pressed():
+					tab.Background(ui.RGBA(255, 255, 255, .45))
+				case tab.Hovered():
 					tab.Background(ui.RGBA(255, 255, 255, .35))
+				default:
+					tab.Background(ui.RGBA(255, 255, 255, 0))
 				}
 				tab.Children(func() {
 					ui.Icon(c, t.icon).Size(14, 14)
@@ -336,37 +383,92 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 		if p.dark {
 			bar, line = ui.RGB(51, 51, 51), ui.RGB(226, 226, 226)
 		}
-		tabW := (w - 72) / float32(len(tabs))
+		var x float32 = 36
+		for _, tw := range widths[:a.set.tab] {
+			x += tw
+		}
 		ui.Box(c).ZIndex(1).Height(5).Background(bar).Children(func() {
-			ui.Box(c).Absolute().Top(0).Left(36+tabW*float32(a.set.tab)).Size(tabW, 5).Background(line)
+			// Base Web's highlight slides to the tab picked in 400ms on its
+			// easeInOutQuintic: the Tauri app's, kept over the shorter
+			// motion the rest of the app uses.
+			ui.Box(c.Key("highlight")).Absolute().Top(0).Left(x).Size(widths[a.set.tab], 5).Background(line).
+				Transition(ui.ElementTransition{Duration: 400 * time.Millisecond, Ease: ui.CubicBezier(.86, 0, .07, 1),
+					Position: true, Size: true})
 		})
 	})
 }
 
-func (a *App) settingsFooter(c *ui.Context, p palette) {
-	bg := ui.RGBA(255, 255, 255, .65)
-	if p.dark {
-		bg = ui.RGBA(31, 31, 31, .65)
+// settingsTabWidths lays the tabs out in width as Base Web's fill='fixed'
+// does: each grows from nothing to an equal share, but no tab is narrower
+// than its icon and label in 16 of padding, and those that would be keep
+// that width while the rest share what is left.
+func settingsTabWidths(c *ui.Context, width float32, labels []string) []float32 {
+	var least []float32
+	for _, l := range labels {
+		tw, _ := c.MeasureText(0, ui.Span{Text: l, Size: 14, Weight: 500})
+		least = append(least, 16+14+8+tw+16)
 	}
-	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(42).Padding(0, 25).Gap(10).AlignItems(ui.Center).
+	widths := make([]float32, len(least))
+	frozen := make([]bool, len(least))
+	for {
+		left, n := width, 0
+		for i, f := range frozen {
+			if f {
+				left -= widths[i]
+			} else {
+				n++
+			}
+		}
+		if n == 0 {
+			return widths
+		}
+		share, again := left/float32(n), false
+		for i := range least {
+			if frozen[i] {
+				continue
+			}
+			widths[i] = share
+			if least[i] > share {
+				widths[i], frozen[i], again = least[i], true, true
+			}
+		}
+		if !again {
+			return widths
+		}
+	}
+}
+
+func (a *App) settingsFooter(c *ui.Context, p palette, gutter float32) {
+	// rgba(255,255,255,.65) or rgba(31,31,31,.65) over the page, with a
+	// 20px backdrop blur that leaves little of the form under it to see:
+	// MyGo has no backdrop filter, so the bar takes the color it makes
+	// over the page and hides the form under it.
+	bg := ui.RGB(255, 255, 255)
+	if p.dark {
+		bg = ui.RGB(27, 27, 27)
+	}
+	ui.Row(c).Absolute().Left(0).Right(gutter).Bottom(0).Height(42).Padding(0, 25).Gap(10).AlignItems(ui.Center).
 		Background(bg).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
 		ui.Spacer(c)
-		switch {
-		case a.set.saveErr != "":
+		if a.set.saveErr != "" {
 			ui.Text(c, a.set.saveErr).FontSize(12).TextColor(p.errText).SingleLine()
-		case a.set.saved:
-			ui.Text(c, T("Saved")).FontSize(12).TextColor(p.secondary)
 		}
-		b := ui.Row(c.Key("save")).Height(28).Padding(6, 8).Gap(12).Radius(4).AlignItems(ui.Center).
-			Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Save"))
-		b.Children(func() {
-			ui.Icon(c, riIoIosSave).Size(12, 12)
-			ui.Text(c, T("Save")).FontSize(12).FontWeight(500)
-		})
-		if b.Clicked() {
-			a.saveSettings()
-		}
+		a.saveButton(c, p, false)
 	})
+}
+
+// saveButton is the settings form's Save, Base Web's mini primary button.
+func (a *App) saveButton(c *ui.Context, p palette, inline bool) ui.Element {
+	b := ui.Row(c.Key("save")).Height(28).Padding(6, 8).Gap(12).Radius(4).AlignItems(ui.Center).
+		Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Save"))
+	b.Children(func() {
+		ui.Icon(c, riIoIosSave).Size(12, 12)
+		ui.Text(c, T("Save")).FontSize(12).FontWeight(500)
+	})
+	if b.Clicked() {
+		a.saveSettings(inline)
+	}
+	return b
 }
 
 // settingsPin keeps the settings window above the others.
@@ -407,10 +509,17 @@ func (a *App) coffeeDialog(c *ui.Context, p palette) {
 	})
 }
 
-func (a *App) saveSettings() {
+// saveSettings saves the form, and says so with a toast in the settings
+// window, as the Tauri form's toast does. The Tauri translator window
+// shows no toast for its settings (its toaster never draws there), so the
+// inline form only tells of an error.
+func (a *App) saveSettings(inline bool) {
 	keepRenewedTokens(&a.set.draft, a.set.base, a.Settings.Get())
 	if err := a.Settings.Save(a.set.draft); err != nil {
-		a.set.saved, a.set.saveErr = false, err.Error()
+		a.set.saveErr = err.Error()
+		if inline {
+			a.toast(err.Error(), "❌", 3*time.Second)
+		}
 		a.redraw()
 		return
 	}
@@ -420,22 +529,32 @@ func (a *App) saveSettings() {
 	if a.OnSettingsSaved != nil {
 		a.set.hotkeyErrs = a.OnSettingsSaved(s)
 	}
-	a.set.saved, a.set.saveErr = true, ""
+	a.set.saveErr = ""
+	if !inline {
+		a.set.toasts = append(a.set.toasts, ui.Toast{ID: "saved", Title: T("Saved"), Timeout: 3 * time.Second, Data: "👍"})
+	}
 	a.track("save_settings", nil)
 	a.redraw()
 }
 
-// ApplyAppearance follows the theme and language settings.
+// ApplyAppearance follows the theme and language settings. Where the
+// title bars are the system's, they and the menus keep the system's
+// appearance, as the Tauri app's do, and only the pages take the setting.
 func ApplyAppearance(s settings.Settings) {
 	i18n.Set(s.I18n)
+	source := mygo.ThemeSystem
 	switch s.ThemeType {
 	case "light":
-		mygo.Theme.SetSource(mygo.ThemeLight)
+		source = mygo.ThemeLight
 	case "dark":
-		mygo.Theme.SetSource(mygo.ThemeDark)
-	default:
-		mygo.Theme.SetSource(mygo.ThemeSystem)
+		source = mygo.ThemeDark
 	}
+	if overlayTitleBar {
+		mygo.Theme.SetSource(source)
+		return
+	}
+	pageTheme.Store(string(source))
+	mygo.Theme.SetSource(mygo.ThemeSystem)
 }
 
 func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
@@ -570,7 +689,11 @@ func (a *App) providerSettings(c *ui.Context, p palette, d *settings.Settings) {
 				formInput(c, p, key, it.value, false, nil, it.hint)
 			case itemSecret:
 				reveal := a.set.reveal[key]
-				formInput(c, p, key, it.value, true, &reveal, "")
+				in := formInput(c, p, key, it.value, true, &reveal, "")
+				if a.set.keyFocused != d.Provider { // the Tauri key inputs' autoFocus, as they mount
+					a.set.keyFocused = d.Provider
+					in.Focus()
+				}
 				a.set.reveal[key] = reveal
 			case itemCheck:
 				formCheckbox(c, p, key, it.check)
@@ -715,17 +838,20 @@ func (a *App) hotkeySettings(c *ui.Context, p palette, d *settings.Settings) {
 // hotkeyItem is a form item with the hotkey recorder, its hint, an
 // optional caption, and the error registering it gave.
 func (a *App) hotkeyItem(c *ui.Context, p palette, label, name string, v *string, caption string) {
-	ui.Column(c.Key(name)).Margin(0, 0, 16, 0).Children(func() {
+	// 16.8 under it, as the Tauri app measures at 2.5x: its hint div's line
+	// box comes out a little taller than 1.5.
+	ui.Column(c.Key(name)).Margin(0, 0, 16.8, 0).Children(func() {
 		ui.Row(c).Height(24.4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).FontSize(16.8).FontWeight(600).TextColor(p.text).SingleLine()
 		})
 		recording := false
-		ui.Column(c).Margin(8, 0, 0, 0).Children(func() { recording = hotkeyRecorder(c, p, name, v) })
+		ui.Column(c).Margin(8, 0, 0, 0).Children(func() { recording = hotkeyRecorder(c, p, &a.set.recorder, name, v) })
 		hint := T("Click above to set hotkeys.")
 		if recording {
 			hint = T("Please press the hotkey you want to set.")
 		}
-		ui.Text(c, hint).Margin(4, 0, 0, 0).FontSize(11).TextColor(p.tertiary)
+		// A page div there, in the page's line height.
+		plainText(ui.Text(c, hint)).Margin(4, 0, 0, 0).FontSize(11).LineHeight(1.5).TextColor(p.tertiary)
 		if caption != "" {
 			captionText(c, p, plain(caption), 8)
 		}

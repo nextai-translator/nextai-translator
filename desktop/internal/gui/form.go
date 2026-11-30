@@ -33,14 +33,16 @@ func formItemBadge(c *ui.Context, p palette, label string, badge func(), require
 	ui.Column(c).Margin(0, 0, 16, 0).Children(func() {
 		ui.Row(c).Height(24.4).AlignItems(ui.Center).Gap(4).Children(func() {
 			if required {
-				ui.Text(c, "*").FontSize(14).FontWeight(500).TextColor(p.text)
+				ui.Text(c, "*").FontSize(14).FontWeight(500).LetterSpacing(pageSpacing).TextColor(p.text)
 			}
+			// Base Web's label and caption take the page's letter spacing,
+			// as its select's value does: only form controls reset it.
 			if badge == nil {
-				ui.Text(c, label).FontSize(16.8).FontWeight(600).TextColor(p.text).SingleLine()
+				ui.Text(c, label).FontSize(16.8).FontWeight(600).LetterSpacing(pageSpacing).TextColor(p.text).SingleLine()
 				return
 			}
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, label).FontSize(16.8).FontWeight(600).TextColor(p.text).SingleLine()
+				ui.Text(c, label).FontSize(16.8).FontWeight(600).LetterSpacing(pageSpacing).TextColor(p.text).SingleLine()
 				badge()
 			})
 		})
@@ -52,7 +54,7 @@ func formItemBadge(c *ui.Context, p palette, label string, badge func(), require
 }
 
 func captionText(c *ui.Context, p palette, cap *caption, top float32) {
-	ui.RichText(c).Margin(top, 0, 0, 0).FontSize(12).LineHeight(20.0 / 12).TextColor(p.secondary).Wrap().Children(func() {
+	ui.RichText(c).Margin(top, 0, 0, 0).FontSize(12).LineHeight(20.0 / 12).LetterSpacing(pageSpacing).TextColor(p.secondary).Wrap().Children(func() {
 		if cap.link == "" {
 			ui.Text(c, cap.text)
 			return
@@ -114,7 +116,8 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 	if look.border != nil {
 		t.BorderColor(*look.border)
 	}
-	t.Height(look.height).Padding(0, 12).Gap(8).
+	// Base Web's value container is 10 from the border, its icons 12.
+	t.Height(look.height).Padding(0, 12, 0, 10).Gap(8).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.text)
 	cleared := false
 	t.Children(func() {
@@ -122,9 +125,9 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 			icon(*value)
 		}
 		if cur == "" && look.placeholder != "" {
-			ui.Text(c, look.placeholder).FontSize(look.fontSize).LineHeight(lh).TextColor(p.tertiary).SingleLine().Grow(1)
+			ui.Text(c, look.placeholder).FontSize(look.fontSize).LineHeight(lh).LetterSpacing(pageSpacing).TextColor(p.placeholder).SingleLine().Grow(1)
 		} else {
-			ui.Text(c, cur).FontSize(look.fontSize).LineHeight(lh).SingleLine().Grow(1)
+			ui.Text(c, cur).FontSize(look.fontSize).LineHeight(lh).LetterSpacing(pageSpacing).SingleLine().Grow(1)
 		}
 		if look.clearable && *value != "" {
 			b := ui.Row(c.Key("clear")).Size(16, 16).Center().Cursor(ui.CursorPointer).Label(T("Clear"))
@@ -140,11 +143,7 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 		}
 	})
 	sel.Popup(func(panel ui.Element) {
-		// Base Web's dark select menu sits a step lighter than its options.
-		menuBg, hiBg, dim := p.menu, p.menuHover, p.secondary
-		if p.dark {
-			menuBg, hiBg, dim = ui.RGB(41, 41, 41), ui.RGB(31, 31, 31), ui.RGB(107, 107, 107)
-		}
+		menuBg, hiBg, dim := menuColors(p)
 		panel.Background(menuBg).Radius(8).Clip().Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
 		// As wide as the field, as Base Web's menu: a window-wide menu
 		// under a narrow field had to be pushed back from the window's
@@ -183,11 +182,12 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 
 // formInput is a text input; a secret one hides its text behind dots until
 // its eye is clicked, which reveal keeps.
-func formInput(c *ui.Context, p palette, key string, value *string, secret bool, reveal *bool, placeholder string) {
+func formInput(c *ui.Context, p palette, key string, value *string, secret bool, reveal *bool, placeholder string) ui.Element {
+	var in ui.Element
 	row := ui.Row(c.Key(key)).Height(36).AlignItems(ui.Center)
 	fieldBox(row, p, row.FocusWithin()).Children(func() {
-		in := ui.TextInputBase(c.Key("in"), value).Grow(1).Padding(6, 14).FontSize(14).LineHeight(20.0 / 14).LetterSpacing(-.14).
-			TextColor(p.text).Placeholder(placeholder).PlaceholderColor(p.tertiary)
+		in = ui.TextInputBase(c.Key("in"), value).Grow(1).Padding(6, 14).FontSize(14).LineHeight(20.0 / 14).
+			TextColor(p.text).Placeholder(placeholder).PlaceholderColor(p.placeholder)
 		if secret && (reveal == nil || !*reveal) {
 			in.Password()
 		}
@@ -203,6 +203,7 @@ func formInput(c *ui.Context, p palette, key string, value *string, secret bool,
 			}
 		}
 	})
+	return in
 }
 
 // formPort is a number input as the browser draws one: its steppers in a
@@ -211,23 +212,57 @@ func formPort(c *ui.Context, p palette, key string, value *string) {
 	row := ui.Row(c.Key(key)).Height(36).AlignItems(ui.Center)
 	fieldBox(row, p, row.FocusWithin()).Children(func() {
 		ui.TextInputBase(c.Key("in"), value).Grow(1).Padding(6, 14).FontSize(14).LineHeight(20.0 / 14).
-			LetterSpacing(-.14).TextColor(p.text)
-		ui.Column(c).Margin(0, 14, 0, 0).TextColor(p.text).Children(func() {
+			TextColor(p.text)
+		spinButtons(c, p, row.Hovered() || row.FocusWithin(), 15, 9, 10, func(by int) {
+			n, err := strconv.Atoi(strings.TrimSpace(*value))
+			if err != nil {
+				n = 0
+			}
+			*value = strconv.Itoa(min(max(n+by, 0), 65535))
+		})
+	})
+}
+
+var (
+	spinUp   = svg(`<svg viewBox="0 0 8 5.6" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" stroke="currentColor" stroke-width=".8" stroke-linejoin="round" d="M4 .4 7.6 5.2H.4z"/></svg>`)
+	spinDown = svg(`<svg viewBox="0 0 8 5.6" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" stroke="currentColor" stroke-width=".8" stroke-linejoin="round" d="M.4 .4h7.2L4 5.2z"/></svg>`)
+)
+
+// spinButtons are a number input's steppers, w by h each. WebView2 draws
+// Chromium's, in its light look whatever the theme: a light box with two
+// gray triangles, shown while the input is hovered or focused.
+func spinButtons(c *ui.Context, p palette, show bool, w, h, icon float32, step func(by int)) {
+	if mygoGOOS != "windows" {
+		ui.Column(c).Margin(0, 14, 0, 0).Width(w).TextColor(p.text).Children(func() {
 			for _, d := range []struct {
 				icon *ui.SVG
 				by   int
 			}{{iconUp, 1}, {iconDown, -1}} {
-				b := ui.Row(c.Key(d.by)).Size(15, 9).Center().Cursor(ui.CursorPointer)
-				b.Children(func() { ui.Icon(c, d.icon).Size(10, 10) })
+				b := ui.Row(c.Key(d.by)).Size(w, h).Center().Cursor(ui.CursorPointer)
+				b.Children(func() { ui.Icon(c, d.icon).Size(icon, icon) })
 				if b.Clicked() {
-					n, err := strconv.Atoi(strings.TrimSpace(*value))
-					if err != nil {
-						n = 0
-					}
-					*value = strconv.Itoa(min(max(n+d.by, 0), 65535))
+					step(d.by)
 				}
 			}
 		})
+		return
+	}
+	box := ui.Column(c.Key("spin")).Margin(0, 14, 0, 0).Size(15.2, 20)
+	if !show {
+		return
+	}
+	box.Background(ui.RGB(252, 252, 252)).TextColor(ui.RGB(139, 139, 139)).Children(func() {
+		for _, d := range []struct {
+			icon *ui.SVG
+			by   int
+			top  float32
+		}{{spinUp, 1, 1}, {spinDown, -1, 3}} {
+			b := ui.Column(c.Key(d.by)).Size(15.2, 10).AlignItems(ui.Center).Padding(d.top, 0, 0, 0)
+			b.Children(func() { ui.Icon(c, d.icon).Size(8, 5.6) })
+			if b.Clicked() {
+				step(d.by)
+			}
+		}
 	})
 }
 
@@ -241,6 +276,44 @@ func formTextAreaHeight(c *ui.Context, p palette, key string, value *string, h f
 	fieldBox(ta, p, ta.Focused())
 }
 
+// formTextAreaResizable is a textarea the user can make taller or
+// shorter, as Base Web's with resize vertical: by the browser's grip at
+// its bottom right, a triangle of six dots, which keeps the height it was
+// dragged to in textAreaHeights while the form shows.
+func formTextAreaResizable(c *ui.Context, p palette, key string, value *string, h float32) {
+	if got, ok := textAreaHeights[key]; ok {
+		h = got
+	}
+	ui.Column(c.Key(key + "-box")).Children(func() {
+		ta := ui.TextAreaBase(c.Key(key), value).Height(h).Padding(6, 14).FontSize(14).LineHeight(20.0 / 14).TextColor(p.text)
+		fieldBox(ta, p, ta.Focused())
+		// The grip is the bar's width square in the corner inside the
+		// border, its dots 1.2 in from the corner of that.
+		g := ui.Box(c.Key("grip")).Absolute().Right(2).Bottom(2).Size(browserBarWidth, browserBarWidth).Cursor(ui.CursorResizeNS)
+		g.Children(func() {
+			ui.Icon(c, textAreaGrip).Absolute().Right(1.2).Bottom(1.2).Size(6.4, 6.4).TextColor(gripColor(p))
+		})
+		if _, dy, ok := g.Dragged(); ok && dy != 0 {
+			// Chromium resizes down to 15 at least.
+			textAreaHeights[key] = max(h+dy, 15)
+		}
+	})
+}
+
+// textAreaHeights are the heights the textareas of the open form were
+// dragged to, by key.
+var textAreaHeights = map[string]float32{}
+
+var textAreaGrip = svg(`<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M12 0h4v4h-4zM6 6h4v4H6zM12 6h4v4h-4zM0 12h4v4H0zM6 12h4v4H6zM12 12h4v4h-4z"/></svg>`)
+
+// gripColor is the color of the dots of WebView2's textarea grip.
+func gripColor(p palette) ui.Color {
+	if p.dark {
+		return ui.RGB(158, 158, 158)
+	}
+	return ui.RGB(158, 158, 158)
+}
+
 // formCheckbox is Base Web's check box: a 20px box with a thick border, a
 // filled one with a check mark when checked.
 func formCheckbox(c *ui.Context, p palette, key string, value *bool) bool {
@@ -248,24 +321,70 @@ func formCheckbox(c *ui.Context, p palette, key string, value *bool) bool {
 }
 
 // formCheckboxLabel is a checkbox with its label at its right, 8 from the
-// box as Base Web sets it.
+// box as Base Web sets it. The label is a span of size in Base Web's
+// 14px, 24px-high label line, whose strut sits the span's baseline
+// lower and the line taller by half the font's ascent less its descent
+// for each pixel the span is smaller.
 func formCheckboxLabel(c *ui.Context, p palette, key string, value *bool, label string, size float32) bool {
-	cb := ui.CheckboxBase(c.Key(key), value).Height(24).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if label != "" {
+	cb := ui.CheckboxBase(c.Key(key), value).AlignItems(ui.Start).Cursor(ui.CursorPointer)
+	if label == "" {
+		cb.Height(24)
+	} else {
 		cb.Label(label)
 	}
 	cb.Children(func() {
-		box := ui.Row(c).Size(20, 20).Margin(2).Center()
-		if *value {
-			box.Background(p.primaryBg).TextColor(p.primaryFg).Children(func() { ui.Icon(c, iconCheck).Size(14, 14) })
-		} else {
-			box.Border(3, p.tertiary).Background(p.bg)
-		}
+		checkBox(c, p, cb, *value)
 		if label != "" {
-			ui.Text(c, label).Margin(0, 0, 0, 8).FontSize(size).TextColor(p.text).Wrap()
+			strut := max(0, (14-size)*uiFontAscentLessDescent/2)
+			ui.Text(c, label).Margin(strut, 0, 0, 8).FontSize(size).LineHeight(24 / size).
+				LetterSpacing(pageSpacing).TextColor(p.text).Wrap()
 		}
 	})
 	return cb.Changed()
+}
+
+// uiFontAscentLessDescent is Microsoft YaHei UI's ascent less its descent,
+// in ems, as Chromium lays out lines of it on Windows.
+const uiFontAscentLessDescent = 1.015625 - 0.2544
+
+// checkBox is Base Web's box in cb: tickBorder (gray500) around
+// tickFill, the page's color in light and black in dark, a shade darker
+// or lighter hovered and pressed; filled primary with a check mark when
+// checked.
+func checkBox(c *ui.Context, p palette, cb ui.Element, on bool) {
+	box := ui.Row(c).Size(20, 20).Margin(2).Center()
+	if on {
+		bg := ui.RGB(0, 0, 0) // tickFillSelected, the theme's primary
+		if p.dark {
+			bg = ui.RGB(255, 255, 255)
+		}
+		switch {
+		case cb.Pressed():
+			bg = ui.RGB(84, 84, 84) // primary600
+			if p.dark {
+				bg = ui.RGB(238, 238, 238) // primary100
+			}
+		case cb.Hovered():
+			bg = ui.RGB(51, 51, 51) // primary700
+			if p.dark {
+				bg = ui.RGB(246, 246, 246) // primary50
+			}
+		}
+		box.Background(bg).TextColor(p.primaryFg).Children(func() { ui.Icon(c, iconCheck).Size(14, 14*13.0/17) })
+		return
+	}
+	bg := [3]ui.Color{ui.RGB(255, 255, 255), ui.RGB(246, 246, 246), ui.RGB(238, 238, 238)}
+	if p.dark {
+		bg = [3]ui.Color{ui.RGB(0, 0, 0), ui.RGB(31, 31, 31), ui.RGB(41, 41, 41)}
+	}
+	i := 0
+	switch {
+	case cb.Pressed():
+		i = 2
+	case cb.Hovered():
+		i = 1
+	}
+	box.Border(3, ui.RGB(107, 107, 107)).Background(bg[i])
 }
 
 // formNumber is a number input with steppers at its right, Base Web's
@@ -292,18 +411,9 @@ func formNumberSize(c *ui.Context, p palette, key string, value *float64, lo, hi
 				*value = v
 			}
 		}
-		ui.Column(c).Margin(0, 14, 0, 0).Width(16).TextColor(p.text).Children(func() {
-			for _, d := range []struct {
-				icon *ui.SVG
-				by   float64
-			}{{iconUp, 1}, {iconDown, -1}} {
-				b := ui.Row(c.Key(d.by)).Size(16, 14).Center().Cursor(ui.CursorPointer)
-				b.Children(func() { ui.Icon(c, d.icon).Size(12, 12) })
-				if b.Clicked() {
-					*value = min(max(*value+d.by, lo), hi)
-					*text = strconv.FormatFloat(*value, 'f', -1, 64)
-				}
-			}
+		spinButtons(c, p, row.Hovered() || row.FocusWithin(), 16, 14, 12, func(by int) {
+			*value = min(max(*value+float64(by), lo), hi)
+			*text = strconv.FormatFloat(*value, 'f', -1, 64)
 		})
 	})
 }
@@ -316,13 +426,13 @@ func parseNum(s string) float64 {
 	return v
 }
 
-// hotkeyShown spells a hotkey as the Tauri recorder shows it.
+// hotkeyShown spells a hotkey as the Tauri recorder shows it: its parts,
+// split at "+" or "-", between " + ".
 func hotkeyShown(hk string) string {
-	parts := strings.Split(hk, "+")
-	for i, s := range parts {
-		switch strings.ToLower(s) {
-		case "commandorcontrol", "commandorctrl", "cmdorcontrol":
-			parts[i] = "CmdOrCtrl"
+	var parts []string
+	for _, s := range strings.Split(strings.ReplaceAll(hk, "-", "+"), "+") {
+		if s = strings.TrimSpace(s); s != "" {
+			parts = append(parts, s)
 		}
 	}
 	return strings.Join(parts, " + ")
@@ -332,5 +442,6 @@ var (
 	// Base Web's Show and Hide, the password's eye.
 	iconEye    = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 5C7 5 3.3 8.4 2 12c1.3 3.6 5 7 10 7s8.7-3.4 10-7c-1.3-3.6-5-7-10-7Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg>`)
 	iconEyeOff = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M3.3 2.3 2 3.6l3.2 3.2C3.8 8.2 2.6 10 2 12c1.3 3.6 5 7 10 7 1.7 0 3.3-.4 4.7-1.1l3.7 3.7 1.3-1.3L3.3 2.3ZM12 16a4 4 0 0 1-3.9-4.9l1.6 1.6a2 2 0 0 0 1.6 1.6l1.6 1.6c-.3.1-.6.1-.9.1Zm0-11c-1.3 0-2.6.2-3.7.7l2.1 2.1A4 4 0 0 1 16.2 13l3.2 3.2C20.6 15 21.5 13.6 22 12c-1.3-3.6-5-7-10-7Z"/></svg>`)
-	iconCheck  = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>`)
+	// Base Web's check box tick, drawn contained in the box's 14 inside.
+	iconCheck = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="17" height="13" viewBox="0 0 17 13"><path fill="currentColor" d="M6.50002 12.6L0.400024 6.60002L2.60002 4.40002L6.50002 8.40002L13.9 0.900024L16.1 3.10002L6.50002 12.6Z"/></svg>`)
 )

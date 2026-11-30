@@ -144,7 +144,7 @@ func (a *App) showWritingHUD(lang string, x, y, w, h float64, anchored bool) {
 	}
 	if a.writingWin == nil || a.writingWin.IsDestroyed() {
 		a.writingWin = mygo.NewWindow(mygo.WindowOptions{
-			Content:       ui.View(a.writingView),
+			Content:       ui.View(themed(a.writingView, webFont)),
 			Width:         writingHUDWidth,
 			Height:        writingHUDHeight,
 			Frameless:     true,

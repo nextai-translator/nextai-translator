@@ -36,7 +36,7 @@ func (a *App) ShowInlineLookup(text string) {
 		a.inl.w, a.inl.h = 240, 60
 		a.inlineWin = mygo.NewWindow(mygo.WindowOptions{
 			Title:       "",
-			Content:     ui.View(a.inlineView),
+			Content:     ui.View(themed(a.inlineView, webFont)),
 			Width:       a.inl.w,
 			Height:      a.inl.h,
 			MinWidth:    inlineMinW,

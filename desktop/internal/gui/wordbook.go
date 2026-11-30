@@ -197,13 +197,14 @@ func (a *App) exportVocabulary() {
 
 // vocabActionButton is the modal's actionButton: an icon padded 6 on a
 // rounded hover.
-func vocabActionButton(c *ui.Context, p palette, key string, icon *ui.SVG, size float32, label string) ui.Element {
+func vocabActionButton(c *ui.Context, p palette, key string, icon *ui.SVG, size float32, label string, side tipSide) ui.Element {
 	hover := ui.RGBA(0, 0, 0, .05)
 	if p.dark {
 		hover = ui.RGBA(255, 255, 255, .08)
 	}
 	b := ui.Row(c.Key(key)).Padding(6).Radius(8).Center().Cursor(ui.CursorPointer).
-		Role(ui.RoleButton).Label(label).Tooltip(label).TextColor(p.secondary)
+		Role(ui.RoleButton).Label(label).TextColor(p.secondary)
+	bwTip(c, p, b, label, side)
 	if b.Hovered() {
 		b.Background(hover).TextColor(p.text)
 	}
@@ -291,7 +292,8 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 					}
 				})
 				bb := ui.Row(c.Key("big-bang")).Height(28).Padding(4, 8).Radius(4).Center().Background(p.secondaryBtn).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Big Bang").Tooltip("Big Bang")
+					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Big Bang")
+				bwTip(c, p, bb, "Big Bang", tipBottom)
 				if bb.Hovered() {
 					bb.Background(p.secondaryBtn.Mix(p.text, .05))
 				}
@@ -306,7 +308,8 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 			dice.Children(func() {
 				d := ui.Row(c.Key("dice-btn")).Padding(3, 14).Radius(12).Background(p.bg).
 					Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, .06)).Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .03)).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Random Change")).Tooltip(T("Random Change")).TextColor(p.text)
+					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Random Change")).TextColor(p.text)
+				bwTip(c, p, d, T("Random Change"), tipBottom)
 				d.Children(func() { ui.Icon(c, riFaDice).Size(20, 20) })
 				if d.Clicked() {
 					v.selected = ""
@@ -349,10 +352,10 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 	if v.kind == "article" && !v.writing && len(v.article) > 0 {
 		ui.Row(c).Margin(10, 0, 0, 0).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Spacer(c)
-			if vocabActionButton(c, p, "article-insert", riRiPictureInPictureExitLine, 13, T("insert to editor")).Clicked() {
+			if vocabActionButton(c, p, "article-insert", riRiPictureInPictureExitLine, 13, T("insert to editor"), tipTop).Clicked() {
 				a.insertArticle()
 			}
-			if vocabActionButton(c, p, "article-copy", riRxCopy, 13, T("Copy to clipboard")).Clicked() {
+			if vocabActionButton(c, p, "article-copy", riRxCopy, 13, T("Copy to clipboard"), tipLeft).Clicked() {
 				c.WriteClipboardThen(v.articleText(), func(err error) {
 					if err == nil {
 						a.toast(T("Copy to clipboard"), "👏", 3*time.Second)
@@ -385,7 +388,7 @@ func (a *App) vocabEntry(c *ui.Context, p palette) {
 		if collected {
 			label, icon = T("Remove from collection"), riMdGrade
 		}
-		if vocabActionButton(c, p, "vocab-star", icon, 15, label).Clicked() {
+		if vocabActionButton(c, p, "vocab-star", icon, 15, label, tipRight).Clicked() {
 			if collected {
 				_ = a.Store.DeleteWord(it.Word)
 			} else {

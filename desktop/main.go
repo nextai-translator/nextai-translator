@@ -275,6 +275,7 @@ func translateSelection(app *gui.App) {
 			case strings.TrimSpace(text) != "":
 				app.SetInput(text, true)
 			}
+			app.LeaveSettings() // the Tauri window's show event
 			app.ShowTranslator(true)
 		})
 	}()

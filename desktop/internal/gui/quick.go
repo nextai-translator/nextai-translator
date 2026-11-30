@@ -47,7 +47,7 @@ func (a *App) ShowQuickTranslator() {
 	if a.quickWin == nil || a.quickWin.IsDestroyed() {
 		a.quickWin = mygo.NewWindow(mygo.WindowOptions{
 			Title:        "",
-			Content:      ui.View(a.quickView),
+			Content:      ui.View(themed(a.quickView, "")),
 			Width:        560,
 			Height:       320,
 			MinWidth:     420,

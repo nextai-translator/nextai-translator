@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/lang"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/store"
@@ -16,6 +17,7 @@ import (
 // buttons and the two texts, and Close and Clear history at the end.
 
 type historyState struct {
+	scroll    ui.ScrollState
 	query     string
 	action    string // the action ID to filter by; "" for all
 	favorites bool
@@ -25,22 +27,25 @@ type historyState struct {
 
 // OpenHistory shows the history window.
 func (a *App) OpenHistory() {
+	// The Tauri app centered an open window each time it showed it; a
+	// new one takes the size and position it was left at (useMemoWindow).
 	if a.historyWin != nil && !a.historyWin.IsDestroyed() {
+		a.historyWin.Center()
 		a.historyWin.Show()
 		focusWindow(a.historyWin)
 		return
 	}
-	a.historyWin = mygo.NewWindow(mygo.WindowOptions{
-		Title:          T("History"),
-		Content:        ui.View(a.historyView),
-		Width:          760,
-		Height:         720,
-		MinWidth:       660,
-		MinHeight:      600,
-		TitleBarStyle:  mygo.TitleBarHidden,
-		TitleBarHeight: 30,
-		StateKey:       "history",
-	})
+	a.historyWin = mygo.NewWindow(framed(mygo.WindowOptions{
+		Title:       "NextAI Translator History",
+		Content:     ui.View(themed(a.historyView, uiFont)),
+		Width:       760,
+		Height:      720,
+		MinWidth:    660,
+		MinHeight:   600,
+		StateKey:    "history",
+		SkipTaskbar: true,
+		Transparent: pageSeeThrough,
+	}, 30))
 	// As HistoryWindow, once for each window made.
 	a.track("screen_view", map[string]any{"name": "History"})
 }
@@ -56,9 +61,13 @@ func (a *App) historyView(c *ui.Context) {
 	}
 	items := a.Store.History(q)
 	_, h := c.Size()
-	ui.Column(c).Fill().Background(p.bg).TextColor(p.text).Children(func() {
-		ui.Scroll(c.Key("history")).Grow(1).Children(func() {
-			ui.Column(c).MinHeight(h).Padding(170, 32, 32, 32).Gap(16).Children(func() {
+	g := pageGutter(&a.hist.scroll)
+	ui.Column(c).Fill().TextColor(p.text).CaretColor(p.text).Children(func() {
+		pageBackdrop(c, p.bg, g)
+		sc := pageScroll(ui.Scroll(c.Key("history")).Grow(1), &a.hist.scroll)
+		defer pageArrows(c, sc, &a.hist.scroll)
+		sc.Children(func() {
+			ui.Column(c).MinHeight(h).Padding(170, 32+g, 32, 32).Gap(16).Children(func() {
 				ui.Column(c).Grow(1).Padding(0, 4, 0, 0).Gap(12).Children(func() {
 					if len(items) == 0 {
 						ui.Text(c, T("No History Yet")).Padding(48, 0).FontSize(14).LineHeight(1.6).LetterSpacing(-.14).
@@ -72,8 +81,10 @@ func (a *App) historyView(c *ui.Context) {
 			})
 		})
 	})
-	a.historyHeader(c, p, len(items), acts)
-	windowPin(c, p, &a.hist.pinned, a.historyWin)
+	a.historyHeader(c, p, len(items), acts, g)
+	if overlayTitleBar {
+		windowPin(c, p, &a.hist.pinned, a.historyWin)
+	}
 	modal(c, p, "clear-history", &a.hist.confirm, T("Clear History"), func() {
 		ui.Text(c, T("Clear All History?")).Margin(0, 0, 12, 0).FontSize(14).LineHeight(20.0 / 14).
 			TextColor(p.secondary).Wrap()
@@ -93,12 +104,12 @@ func (a *App) historyView(c *ui.Context) {
 	})
 }
 
-func (a *App) historyHeader(c *ui.Context, p palette, n int, acts []store.Action) {
+func (a *App) historyHeader(c *ui.Context, p palette, n int, acts []store.Action, gutter float32) {
 	bg, line := ui.RGBA(255, 255, 255, .94), ui.RGBA(0, 0, 0, .08)
 	if p.dark {
 		bg, line = ui.RGBA(20, 20, 20, .92), ui.RGBA(226, 226, 226, .08)
 	}
-	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Padding(40, 32, 20, 32).Gap(14).
+	ui.Column(c).Absolute().Top(0).Left(0).Right(gutter).Padding(40, 32, 20, 32).Gap(14).
 		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(line).DragWindow().Children(func() {
 		ui.Column(c).Gap(4).Children(func() {
 			title := T("History")
@@ -131,8 +142,8 @@ func (a *App) historyHeader(c *ui.Context, p palette, n int, acts []store.Action
 func historySearch(c *ui.Context, p palette, value *string) {
 	row := ui.Row(c.Key("search")).Grow(1).Basis(0).Height(36).Padding(0, 14, 0, 0).AlignItems(ui.Center)
 	fieldBox(row, p, row.FocusWithin()).Children(func() {
-		ui.TextInputBase(c.Key("in"), value).Grow(1).Padding(6, 14).FontSize(14).LineHeight(20.0 / 14).LetterSpacing(-.14).
-			TextColor(p.text).Placeholder(T("Search History")).PlaceholderColor(p.tertiary).AutoFocus()
+		ui.TextInputBase(c.Key("in"), value).Grow(1).Padding(6, 14).FontSize(14).LineHeight(20.0 / 14).
+			TextColor(p.text).Placeholder(T("Search History")).PlaceholderColor(p.placeholder).AutoFocus()
 		if *value != "" {
 			b := ui.Row(c.Key("clear")).Size(16, 16).Center().Cursor(ui.CursorPointer).Label(T("Clear")).TextColor(p.tertiary)
 			b.Children(func() { ui.Icon(c, riIoCloseCircle).Size(16, 16) })
@@ -145,17 +156,9 @@ func historySearch(c *ui.Context, p palette, value *string) {
 
 // historyCheckbox is Base Web's check box with its 16px label.
 func historyCheckbox(c *ui.Context, p palette, value *bool, label string) {
-	boxBg := p.bg
-	if p.dark {
-		boxBg = ui.RGB(0, 0, 0)
-	}
-	ui.CheckboxBase(c.Key("favorites"), value).Height(24).AlignItems(ui.Start).Cursor(ui.CursorPointer).Children(func() {
-		box := ui.Row(c).Size(20, 20).Margin(2).Center()
-		if *value {
-			box.Background(p.primaryBg).TextColor(p.primaryFg).Children(func() { ui.Icon(c, iconCheck).Size(14, 14) })
-		} else {
-			box.Border(3, p.tertiary).Background(boxBg)
-		}
+	cb := ui.CheckboxBase(c.Key("favorites"), value).Height(24).AlignItems(ui.Start).Cursor(ui.CursorPointer)
+	cb.Children(func() {
+		checkBox(c, p, cb, *value)
 		ui.Text(c, label).Padding(0, 0, 0, 8).FontSize(16).FontWeight(500).LineHeight(1.5).LetterSpacing(-.14).SingleLine()
 	})
 }
@@ -172,7 +175,7 @@ func (a *App) historyCard(c *ui.Context, p palette, acts []store.Action, h store
 	}
 	card.Children(func() {
 		ui.Row(c).Height(28).Gap(8).AlignItems(ui.Center).TextColor(p.secondary).Children(func() {
-			meta := time.UnixMilli(h.UpdatedAt).Format("Jan 2, 2006 at 3:04 PM")
+			meta := historyTime(a.Languages(), time.UnixMilli(h.UpdatedAt))
 			if name := historyActionName(acts, h); name != "" {
 				meta += " · " + name
 			}
@@ -214,6 +217,18 @@ func (a *App) historyCard(c *ui.Context, p palette, acts []store.Action, h store
 
 // historyActionName is the name of the action an entry was made with, as
 // the action list shows it.
+// historyTime writes a card's time as the Tauri page's Intl.DateTimeFormat
+// with no locale, dateStyle medium and timeStyle short: in the language of
+// the system's display, langs, as WebView2's navigator.language, not the
+// app's.
+func historyTime(langs []string, t time.Time) string {
+	locale := "en"
+	if len(langs) > 0 {
+		locale = langs[0]
+	}
+	return i18n.FormatDate(locale, t, i18n.DateOptions{Date: i18n.MediumStyle, Time: i18n.ShortStyle})
+}
+
 func historyActionName(acts []store.Action, h store.HistoryItem) string {
 	for _, act := range acts {
 		if act.ID == h.ActionID || h.ActionID == 0 && act.Mode != "" && act.Mode == h.ActionMode {
@@ -238,7 +253,8 @@ func historyText(c *ui.Context, p palette, label, text string) {
 // its grey fill.
 func historyButton(c *ui.Context, p palette, key string, icon *ui.SVG, tip string, secondary bool) ui.Element {
 	b := ui.Row(c.Key(key)).Size(28, 28).Radius(4).Center().TextColor(p.text).Cursor(ui.CursorPointer).
-		Focusable().Role(ui.RoleButton).Label(tip).Tooltip(tip)
+		Focusable().Role(ui.RoleButton).Label(tip)
+	bwTip(c, p, b, tip, tipBottom)
 	hover := p.secondaryBtn
 	if secondary {
 		b.Background(p.secondaryBtn)
@@ -303,7 +319,7 @@ func windowPin(c *ui.Context, p palette, pinned *bool, win *mygo.Window) {
 		label, icon = T("Unpin"), iconPinned
 	}
 	b := ui.Row(c.Key("pin")).Absolute().Top(0).Right(c.TitleBar().Right).Size(30, 30).Center().
-		Cursor(ui.CursorPointer).Label(label).Tooltip(label).TextColor(p.secondary)
+		Cursor(ui.CursorPointer).Label(label).TextColor(p.secondary)
 	if !*pinned && !b.Hovered() {
 		b.Opacity(.5)
 	}

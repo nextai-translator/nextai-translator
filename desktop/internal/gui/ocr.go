@@ -58,7 +58,7 @@ func (a *App) StartOCR() {
 			a.ocr = ocrState{shot: shot, bitmap: ui.NewBitmap(shot), bounds: b}
 			if a.ocrWin == nil || a.ocrWin.IsDestroyed() {
 				a.ocrWin = mygo.NewWindow(mygo.WindowOptions{
-					Content:       ui.View(a.ocrView),
+					Content:       ui.View(themed(a.ocrView, "")),
 					Frameless:     true,
 					Hidden:        true,
 					AlwaysOnTop:   true,

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -248,12 +249,19 @@ func TestCheckImageFiles(t *testing.T) {
 	}
 }
 
-func TestEstimateTokens(t *testing.T) {
-	cases := map[string]int{"": 0, "hello": 2, "hello world": 4, "Hi!": 2, "你好": 2, "  ": 0}
+func TestCountTokens(t *testing.T) {
+	// As js-tiktoken counts them; the sentence as the Tauri editor showed.
+	cases := map[string]int{"": 0, "hello world": 2, "Hi!": 2, "  ": 1,
+		"Typing a sentence to count its tokens here": 9}
 	for in, want := range cases {
-		if got := estimateTokens(in); got != want {
-			t.Errorf("%q: %d, want %d", in, got, want)
+		if got := countTokens(in); got != want {
+			t.Errorf("%q: %d, want %d (pieces %q)", in, got, want, cl100kPieces(in))
 		}
+	}
+	pieces := cl100kPieces("I'm here.\n\n  ok 12345")
+	want := []string{"I", "'m", " here", ".\n\n", " ", " ok", " ", "123", "45"}
+	if !slices.Equal(pieces, want) {
+		t.Errorf("pieces %q, want %q", pieces, want)
 	}
 }
 
@@ -325,7 +333,7 @@ func TestTranslatorPillAndButtons(t *testing.T) {
 	if !tt.HasText("Translated") || !tt.HasText("👍") {
 		t.Fatalf("pill: %q", tt.Texts())
 	}
-	for _, label := range []string{T("Upload an image for OCR translation"), T("Retry"), T("Copy to clipboard"), T("Clear input"), T("Settings"), T("History")} {
+	for _, label := range []string{T("Upload an image for OCR translation"), T("Retry"), T("Copy to clipboard"), T("Clear input"), T("Go to Settings"), T("History")} {
 		if _, ok := tt.Access(label); !ok {
 			t.Errorf("no %q", label)
 		}
@@ -382,8 +390,10 @@ func TestTranslatorNavAndInsertButtons(t *testing.T) {
 	if _, ok := tt.Access(T("Back")); !ok {
 		t.Fatalf("no back after two runs")
 	}
-	if info, ok := tt.Access(T("Forward")); !ok || !info.Disabled {
-		t.Fatalf("forward: %+v %v", info, ok)
+	// Forward only looks disabled, as the Tauri div styled so: clicking it
+	// goes nowhere.
+	if _, ok := tt.Access(T("Forward")); !ok || a.tr.nav.canForward() {
+		t.Fatalf("forward: shown %v, can go forward %v", ok, a.tr.nav.canForward())
 	}
 	found := false
 	for _, n := range tt.AccessAll() {

@@ -160,7 +160,7 @@ func (a *App) showThumb(x, y float64, text string) {
 	if a.thumbWin == nil || a.thumbWin.IsDestroyed() {
 		a.thumbWin = mygo.NewWindow(mygo.WindowOptions{
 			Title:         "",
-			Content:       ui.View(a.thumbView),
+			Content:       ui.View(themed(a.thumbView, "")),
 			Width:         thumbSize,
 			Height:        thumbSize,
 			MinWidth:      thumbSize,
@@ -220,6 +220,7 @@ func (a *App) Lookup(text string) {
 		a.ShowInlineLookup(text)
 		return
 	}
+	a.LeaveSettings()
 	a.SetInput(text, true)
 	a.ShowTranslator(true)
 }

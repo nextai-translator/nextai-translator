@@ -53,7 +53,8 @@ var lastPerAction int64
 
 // smallLabel is the box's 12px gray label over a control.
 func smallLabel(c *ui.Context, p palette, s string) {
-	ui.Text(c, s).Margin(0, 0, 4, 0).FontSize(12).LineHeight(20.0 / 12).TextColor(p.secondary).Wrap()
+	// A page div: the page's font, spacing and line height.
+	plainText(ui.Text(c, s)).Margin(0, 0, 4, 0).FontSize(12).LineHeight(1.6).TextColor(p.secondary).Wrap()
 }
 
 // perActionModel is Settings.tsx's PerActionModelConfig: it picks an
@@ -95,7 +96,7 @@ func (a *App) perActionModel(c *ui.Context, p palette, d *settings.Settings) {
 		}
 	}
 	ui.Column(c).Margin(0, 0, 16, 0).Padding(16).Radius(8).Border(1, borderOpaque(p)).Children(func() {
-		ui.Text(c, T("Per-Action Model")).Margin(0, 0, 12, 0).FontSize(14).FontWeight(600).TextColor(p.text)
+		plainText(ui.Text(c, T("Per-Action Model"))).Margin(0, 0, 12, 0).FontSize(14).FontWeight(600).LineHeight(1.6).TextColor(p.text)
 		ui.Column(c).Margin(0, 0, 12, 0).Children(func() {
 			smallLabel(c, p, T("Select an action to configure its model"))
 			ids, names := make([]string, len(actions)), make([]string, len(actions))
@@ -123,7 +124,7 @@ func (a *App) perActionModel(c *ui.Context, p palette, d *settings.Settings) {
 			}
 		})
 		if !st.useCustom {
-			ui.Text(c, T("Using global settings")).FontSize(12).LineHeight(20.0 / 12).Italic().TextColor(p.tertiary)
+			plainText(ui.Text(c, T("Using global settings"))).FontSize(12).LineHeight(1.6).Italic().TextColor(p.tertiary)
 			return
 		}
 		ui.Column(c).Margin(0, 0, 8, 0).Children(func() {

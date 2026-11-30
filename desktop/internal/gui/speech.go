@@ -332,7 +332,8 @@ func (a *App) speakerButton(c *ui.Context, p palette, key, text, l string, size 
 func (a *App) speakerButtonWords(c *ui.Context, p palette, key, text, l string, size float32, onWord func(start, end int)) {
 	label := T("Speak")
 	b := ui.Row(c.Key("speak-"+key)).Size(size+12, size+12).Center().Radius((size + 12) / 2).
-		Cursor(ui.CursorPointer).TextColor(p.text).Role(ui.RoleButton).Label(label).Tooltip(label)
+		Cursor(ui.CursorPointer).TextColor(p.text).Role(ui.RoleButton).Label(label)
+	bwTip(c, p, b, label, tipBottom)
 	if b.Hovered() {
 		b.Background(p.hover)
 	}
@@ -373,7 +374,7 @@ func (a *App) ttsSettings(c *ui.Context, p palette, d *settings.Settings) {
 	formItem(c, p, T("TTS"), false, nil, func() {
 		ui.Column(c).Gap(20).Margin(13, 0, 0, 0).Children(func() {
 			ui.Column(c).Gap(10).Children(func() {
-				ui.Text(c, T("Provider")).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
+				plainText(ui.Text(c, T("Provider"))).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
 				// The labels are not translated in the Tauri app either.
 				if formSelect(c, p, "provider", &provider, []string{providerLocal, providerSystem},
 					[]string{"Local TTS (MeloTTS / Kokoro)", "System Default"}, nil, false) {
@@ -383,7 +384,7 @@ func (a *App) ttsSettings(c *ui.Context, p palette, d *settings.Settings) {
 			ttsSlider(c, p, "rate", T("Rate"), &d.TTS.Rate, 10, 1, 20, T("Slow"), T("Fast"))
 			ttsSlider(c, p, "volume", T("Volume"), &d.TTS.Volume, 100, 0, 100, T("Quiet"), T("Loud"))
 			ui.Column(c).Gap(10).Children(func() {
-				ui.Text(c, T("Voice")).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
+				plainText(ui.Text(c, T("Voice"))).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
 				a.voiceRows(c, p, d, provider)
 			})
 		})
@@ -395,24 +396,30 @@ func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def
 	if *value != nil {
 		v = **value
 	}
-	// Base Web's slider keeps its track 16 under the label, and its
-	// tick bar about 6 under that.
-	ui.Column(c).Margin(0, 0, 2.5, 0).Children(func() {
-		ui.Text(c, label).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
-		s := ui.SliderBase(c.Key(key), &v, lo, hi).Step(1).Height(24).PaddingX(12).Margin(16, 0, 0, 0)
+	// Spaced as Base Web's slider measures in the Tauri app's settings.
+	ui.Column(c).Margin(0, 0, 1.3, 0).Children(func() {
+		plainText(ui.Text(c, label)).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
+		// Its track is 2 high in 16 of padding, primary up to the thumb
+		// and borderOpaque after; the thumb is sliderHandleFill.
+		s := ui.SliderBase(c.Key(key), &v, lo, hi).Step(1).Height(24).PaddingX(16).Margin(14.8, 0, 0, 0)
 		frac := float32((v - lo) / (hi - lo))
-		track, fill := p.control, p.primaryBg
+		track, fill, thumb := ui.RGB(238, 238, 238), p.text, ui.RGB(255, 255, 255)
+		if p.dark {
+			track, thumb = ui.RGB(51, 51, 51), ui.RGB(226, 226, 226)
+		}
 		s.Draw(func(pt *ui.Painter, r ui.Rect) {
-			w := r.W - 24
-			pt.Fill(ui.Rect{X: r.X + 12, Y: r.Y + 10, W: w, H: 4}, track, 0)
-			pt.Fill(ui.Rect{X: r.X + 12, Y: r.Y + 10, W: w * frac, H: 4}, fill, 0)
-			pt.Fill(ui.Rect{X: r.X + 12 + w*frac - 12, Y: r.Y, W: 24, H: 24}, fill, 12)
+			w := r.W - 32
+			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + 12, W: w, H: 2}, track, 1)
+			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + 12, W: w * frac, H: 2}, fill, 1)
+			knob := ui.Rect{X: r.X + 16 + w*frac - 12, Y: r.Y, W: 24, H: 24}
+			pt.Shadow(knob, 12, 0, 1, 4, 0, ui.RGBA(0, 0, 0, .12))
+			pt.Fill(knob, thumb, 12)
 		})
 		if s.Changed() {
 			nv := v
 			*value = &nv
 		}
-		ui.Row(c).Padding(0, 16).Margin(5.5, 0, 0, 0).Children(func() {
+		plainText(ui.Row(c)).Padding(0, 16).Margin(6.7, 0, 0, 0).Children(func() {
 			ui.Text(c, left).FontSize(14).LineHeight(1.5).TextColor(p.text)
 			ui.Spacer(c)
 			ui.Text(c, right).FontSize(14).LineHeight(1.5).TextColor(p.text)
