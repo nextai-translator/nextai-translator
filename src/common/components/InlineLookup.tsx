@@ -7,7 +7,7 @@ import { useTheme } from '../hooks/useTheme'
 import { useSettings } from '../hooks/useSettings'
 import { useTranslation } from 'react-i18next'
 import LogoWithText from './LogoWithText'
-import { RxCross2, RxDrawingPin, RxDrawingPinFilled, RxOpenInNewWindow } from 'react-icons/rx'
+import { RxCross2, RxDrawingPin, RxDrawingPinFilled } from 'react-icons/rx'
 import { isDesktopApp } from '../utils'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 
@@ -152,12 +152,22 @@ export function InlineLookup({
     onExpand,
     onClose,
 }: InlineLookupProps) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
     const { theme, themeType } = useTheme()
     const { settings } = useSettings()
     const styles = useStyles({ theme, themeType })
     const isDesktop = isDesktopApp()
     const containerRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        const localization = i18n as unknown as {
+            language: string
+            changeLanguage: (language: string) => Promise<unknown>
+        }
+        if (settings.i18n && localization.language !== settings.i18n) {
+            void localization.changeLanguage(settings.i18n)
+        }
+    }, [i18n, settings.i18n])
 
     useEffect(() => {
         if (!isDesktop || !containerRef.current) return
@@ -241,19 +251,10 @@ export function InlineLookup({
                 </>
             )}
             <div className={styles.header} data-tauri-drag-region>
-                <LogoWithText />
+                <LogoWithText
+                    iconAction={onExpand ? { label: t('Open full translator'), onClick: onExpand } : undefined}
+                />
                 <div className={styles.actions}>
-                    {onExpand && (
-                        <button
-                            type='button'
-                            className={styles.actionButton}
-                            onClick={onExpand}
-                            title={t('Open full translator')}
-                            aria-label={t('Open full translator')}
-                        >
-                            <RxOpenInNewWindow size={14} />
-                        </button>
-                    )}
                     {onTogglePin && (
                         <button
                             type='button'

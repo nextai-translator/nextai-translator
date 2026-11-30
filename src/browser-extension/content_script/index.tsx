@@ -155,7 +155,7 @@ async function showPopupCard(reference: ReferenceElement, text: string, autoFocu
                 <GlobalSuspense>
                     <JSS jss={jss} generateId={generateId} classNamePrefix='__yetone-nextai-translator-jss-'>
                         <StyletronProvider value={engine}>
-                            <LayersManager>
+                            <LayersManager zIndex={isCompact ? Number(zIndex) : undefined}>
                                 <InnerContainer reference={reference} compact={isCompact}>
                                     {isCompact ? (
                                         <InlineLookupContainer
