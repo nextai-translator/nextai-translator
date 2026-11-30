@@ -1,6 +1,7 @@
 import { IActionInternalService, ICreateActionOption, IUpdateActionOption } from '../../internal-services/action'
 import { Action } from '../../internal-services/db'
 import { callMethod } from './base'
+import type { ActionSyncChanges } from '../../webdav-action-settings'
 
 class BackgroundActionService implements IActionInternalService {
     create(opt: ICreateActionOption): Promise<Action> {
@@ -11,6 +12,9 @@ class BackgroundActionService implements IActionInternalService {
     }
     bulkPut(actions: Action[]): Promise<void> {
         return callMethod('actionService', 'bulkPut', [actions])
+    }
+    applySyncedActions(changes: ActionSyncChanges): Promise<string | null | undefined> {
+        return callMethod('actionService', 'applySyncedActions', [changes])
     }
     get(id: number): Promise<Action | undefined> {
         return callMethod('actionService', 'get', [id])
