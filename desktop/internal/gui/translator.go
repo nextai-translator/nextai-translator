@@ -386,28 +386,30 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 			if blurOn(s) {
 				ta.Border(1, p.control)
 			}
-			// The words of the Big Bang, or the word the run explains, in the
-			// pink of the Tauri highlight, which a text input can only color.
-			words := a.tr.highlight
-			if a.tr.selectedWord != "" {
-				words = []string{a.tr.selectedWord}
-			}
-			if rs := highlightRanges(a.tr.input, words); len(rs) > 0 {
-				col := ui.RGB(181, 40, 70)
+			// The marks of highlight-in-textarea: the word being read, or
+			// else the word the run explains, or else the words of the Big
+			// Bang, behind the text.
+			if r, ok := a.spokenRange("input", a.tr.speakIn); ok && r[1] <= len(a.tr.input) {
+				back := ui.RGBA(39, 110, 241, .14)
 				if p.dark {
-					col = ui.RGB(240, 140, 160)
+					back = ui.RGBA(76, 132, 255, .3)
+				}
+				ta.TextRanges(ui.TextRange{Start: utf8.RuneCountInString(a.tr.input[:r[0]]),
+					End: utf8.RuneCountInString(a.tr.input[:r[1]]), Background: back, Radius: 3})
+			} else {
+				words := a.tr.highlight
+				if a.tr.selectedWord != "" {
+					words = []string{a.tr.selectedWord}
+				}
+				back := ui.RGBA(248, 195, 205, .6)
+				if p.dark {
+					back = ui.RGBA(181, 73, 91, .5)
 				}
 				var tr []ui.TextRange
-				for _, r := range rs {
-					tr = append(tr, ui.TextRange{Start: r[0], End: r[1], Color: col, Weight: 600})
+				for _, r := range highlightRanges(a.tr.input, words) {
+					tr = append(tr, ui.TextRange{Start: r[0], End: r[1], Background: back, Radius: 2})
 				}
 				ta.TextRanges(tr...)
-			}
-			// The word being read, in the blue of the Tauri reading mark,
-			// over the other highlights.
-			if r, ok := a.spokenRange("input", a.tr.speakIn); ok && r[1] <= len(a.tr.input) {
-				ta.TextRanges(ui.TextRange{Start: utf8.RuneCountInString(a.tr.input[:r[0]]),
-					End: utf8.RuneCountInString(a.tr.input[:r[1]]), Color: readingColor(p)})
 			}
 			// The words selected in the input: read aloud when the settings
 			// ask, and in the translate mode, once the pointer lets go or the
@@ -927,15 +929,6 @@ func readingBackground(p palette) ui.Color {
 		return ui.RGBA(76, 132, 255, .3)
 	}
 	return ui.RGBA(39, 110, 241, .14)
-}
-
-// readingColor is the reading mark in a text input, which colors text
-// alone: the mark's blue, solid.
-func readingColor(p palette) ui.Color {
-	if p.dark {
-		return ui.RGB(140, 175, 255)
-	}
-	return ui.RGB(39, 110, 241)
 }
 
 // outputButtons are the row under the answer: retry, speak, auto
