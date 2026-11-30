@@ -1999,6 +1999,12 @@ export function InnerSettings({
     }, [trackTauriEvent])
 
     const { theme, themeType } = useTheme()
+    const isDarkTheme = themeType === 'dark'
+    const beamsBackground = `url(${utils.getAssetUrl(beams)}) no-repeat center center`
+    // The beams artwork is light; dim it in dark mode so the header matches the page.
+    const headerBackground = isDarkTheme
+        ? `linear-gradient(rgba(24, 24, 24, 0.88), rgba(24, 24, 24, 0.88)), ${beamsBackground}`
+        : beamsBackground
 
     const { refreshThemeType } = useThemeType()
 
@@ -2249,13 +2255,13 @@ export function InnerSettings({
         },
         Tab: {
             style: {
-                'color': theme.colors.black,
+                'color': isDarkTheme ? theme.colors.contentPrimary : theme.colors.black,
                 'background': 'transparent',
                 ':hover': {
-                    background: 'rgba(255, 255, 255, 0.35) !important',
+                    background: `${isDarkTheme ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.35)'} !important`,
                 },
                 ':active': {
-                    background: 'rgba(255, 255, 255, 0.45) !important',
+                    background: `${isDarkTheme ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.45)'} !important`,
                 },
             },
         },
@@ -2438,7 +2444,7 @@ export function InnerSettings({
                     width: '100%',
                     display: 'flex',
                     flexDirection: 'column',
-                    background: `url(${utils.getAssetUrl(beams)}) no-repeat center center`,
+                    background: headerBackground,
                     boxSizing: 'border-box',
                     boxShadow: isScrolled ? theme.lighting.shadow600 : undefined,
                 }}
@@ -2449,7 +2455,7 @@ export function InnerSettings({
                         display: 'flex',
                         flexDirection: 'row',
                         alignItems: 'center',
-                        color: '#333',
+                        color: isDarkTheme ? theme.colors.contentPrimary : '#333',
                         gap: 10,
                         padding: '15px 25px 0 25px',
                     }}
