@@ -17,7 +17,7 @@ import {
     SyncError,
     WebDAVConnection,
     synchronizeSettings,
-    webdavURL,
+    validateWebDAVConnection,
 } from '../webdav-sync'
 
 const localKey = 'nextai-translator.webdav'
@@ -85,7 +85,7 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
             preference && message instanceof SyncConflict ? { preference, snapshot: message.snapshot } : undefined
         setMessage(undefined)
         try {
-            const url = webdavURL(connection.url)
+            const url = validateWebDAVConnection(connection)
             const origins = [`${url.protocol}//${url.hostname}/*`]
             if (!desktop && !(await permissions?.request({ origins }).catch(() => false))) {
                 throw new SyncError('permission')

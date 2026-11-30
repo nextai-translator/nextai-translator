@@ -9,6 +9,27 @@ export interface ActionSettingsSnapshot {
     defaultAction: string | null
 }
 
+export interface ActionSyncChanges {
+    actions: SyncedAction[]
+    defaultAction?: string | null
+    expected: unknown[]
+    deletedIds: string[]
+}
+
+const actionFields = new Set([
+    'syncId',
+    'mode',
+    'name',
+    'icon',
+    'rolePrompt',
+    'commandPrompt',
+    'apiModel',
+    'provider',
+    'outputRenderingFormat',
+    'thinking',
+    'thinkingLevel',
+])
+
 const builtinModes = builtinActionModes.map(({ mode }) => mode)
 
 export function actionSyncId(action: Action): string {
@@ -32,7 +53,7 @@ export const defaultActionSettings = getActionSettings(
     null
 )
 
-function isSyncedAction(value: unknown): value is SyncedAction {
+export function isSyncedAction(value: unknown): value is SyncedAction {
     if (!isRecord(value) || typeof value.name !== 'string' || typeof value.syncId !== 'string') {
         return false
     }
@@ -43,6 +64,7 @@ function isSyncedAction(value: unknown): value is SyncedAction {
     const optionalStrings = ['icon', 'rolePrompt', 'commandPrompt', 'apiModel']
     return (
         validID &&
+        Object.keys(value).every((key) => actionFields.has(key)) &&
         optionalStrings.every((key) => value[key] === undefined || typeof value[key] === 'string') &&
         (value.provider === undefined || providers.some((provider) => provider === value.provider)) &&
         (value.outputRenderingFormat === undefined ||
@@ -52,15 +74,6 @@ function isSyncedAction(value: unknown): value is SyncedAction {
     )
 }
 
-export function isActionSettings(value: unknown): value is ActionSettingsSnapshot {
-    if (!isRecord(value) || !Array.isArray(value.actions) || !value.actions.every(isSyncedAction)) {
-        return false
-    }
-    const ids = new Set(value.actions.map(({ syncId }) => syncId))
-    const selection = value.defaultAction
-    return (
-        ids.size === value.actions.length &&
-        builtinModes.every((mode) => ids.has(`mode:${mode}`)) &&
-        (selection === null || selection === 'nop' || (typeof selection === 'string' && ids.has(selection)))
-    )
+export function isActionSelection(selection: unknown, ids: ReadonlySet<string>): selection is string | null {
+    return selection === null || selection === 'nop' || (typeof selection === 'string' && ids.has(selection))
 }

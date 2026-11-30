@@ -7,9 +7,9 @@ import { Action, ActionOutputRenderingFormat, getLocalDB } from './db'
 import {
     actionSyncId,
     getActionSettings,
-    isActionSettings,
-    type ActionSettingsSnapshot,
-    type SyncedAction,
+    isActionSelection,
+    isSyncedAction,
+    type ActionSyncChanges,
 } from '../webdav-action-settings'
 
 export interface ICreateActionOption {
@@ -43,7 +43,7 @@ export interface IActionInternalService {
     create(opt: ICreateActionOption): Promise<Action>
     update(action: Action, opt: IUpdateActionOption): Promise<Action>
     bulkPut(actions: Action[]): Promise<void>
-    applySyncedActions(snapshot: ActionSettingsSnapshot, expected: SyncedAction[]): Promise<string | null>
+    applySyncedActions(changes: ActionSyncChanges): Promise<string | null | undefined>
     get(id: number): Promise<Action | undefined>
     getByMode(mode: string): Promise<Action | undefined>
     delete(id: number): Promise<void>
@@ -114,36 +114,50 @@ class ActionInternalService implements IActionInternalService {
         await this.db.action.bulkPut(actions)
     }
 
-    async applySyncedActions(snapshot: ActionSettingsSnapshot, expected: SyncedAction[]): Promise<string | null> {
-        if (!isActionSettings(snapshot)) {
+    async applySyncedActions(changes: ActionSyncChanges): Promise<string | null | undefined> {
+        const ids = new Set(changes.actions.map((action) => action.syncId))
+        if (
+            !changes.actions.every(isSyncedAction) ||
+            ids.size !== changes.actions.length ||
+            (changes.defaultAction !== undefined && !isActionSelection(changes.defaultAction, ids))
+        ) {
             throw new Error('Invalid synced actions')
         }
         return this.db.transaction('rw', this.db.action, async () => {
             const current = await this.db.action.orderBy('idx').toArray()
-            if (!isEqual(getActionSettings(current, undefined).actions, expected)) {
+            if (!isEqual(getActionSettings(current, undefined).actions, changes.expected)) {
                 throw new Error('Local actions changed during sync')
             }
             const existing = new Map(current.map((action) => [actionSyncId(action), action]))
+            const deletedIds = new Set(changes.deletedIds)
+            const deleted = current.filter((action) => !action.mode && deletedIds.has(actionSyncId(action)))
+            const deletedLocalIds = new Set(deleted.map((action) => action.id))
+            // Keep incompatible local rows untouched, including their positions.
+            const reserved = new Set(
+                current
+                    .filter((action) => !ids.has(actionSyncId(action)) && !deletedLocalIds.has(action.id))
+                    .map((action) => action.idx)
+            )
             const now = Date.now().toString()
-            const actions = snapshot.actions.map((action, idx): Action => {
+            let idx = 0
+            const actions = changes.actions.map((action): Action => {
                 const previous = existing.get(action.syncId)
-                existing.delete(action.syncId)
+                while (reserved.has(idx)) idx++
                 return {
                     ...action,
-                    idx,
+                    idx: idx++,
                     id: previous?.id,
                     createdAt: previous?.createdAt ?? now,
                     updatedAt: now,
                 }
             })
-            const deleted = [...existing.values()].filter((action) => !action.mode).map((action) => action.id!)
-            await this.db.action.bulkDelete(deleted)
-            const ids = await this.db.action.bulkPut(actions, { allKeys: true })
-            const selected = snapshot.actions.findIndex(({ syncId }) => syncId === snapshot.defaultAction)
+            await this.db.action.bulkDelete(deleted.map((action) => action.id!))
+            const localIds = await this.db.action.bulkPut(actions, { allKeys: true })
+            const selected = changes.actions.findIndex(({ syncId }) => syncId === changes.defaultAction)
             if (selected < 0) {
-                return snapshot.defaultAction
+                return changes.defaultAction
             }
-            return actions[selected].mode ?? String(ids[selected])
+            return actions[selected].mode ?? String(localIds[selected])
         })
     }
 

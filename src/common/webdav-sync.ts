@@ -262,6 +262,17 @@ async function withResponse<T>(
     }
 }
 
+export function validateWebDAVConnection(connection: WebDAVConnection): URL {
+    const address = webdavURL(connection.url)
+    if ([...connection.passphrase.trim()].length < MIN_PASSPHRASE_LENGTH) {
+        throw new SyncError('passphrase')
+    }
+    if (connection.username.includes(':') || (!connection.username && connection.password)) {
+        throw new SyncError('credentials')
+    }
+    return address
+}
+
 export async function synchronizeSettings({
     connection,
     fetch,
@@ -270,15 +281,9 @@ export async function synchronizeSettings({
     baseline,
     resolution,
 }: SyncOptions): Promise<SyncBaseline> {
-    const address = webdavURL(connection.url)
+    const address = validateWebDAVConnection(connection)
     const collection = address.pathname.endsWith('/') ? new URL(SETTINGS_DIRECTORY, address).href : undefined
     const url = collection ? new URL(SETTINGS_FILENAME, collection).href : address.href
-    if ([...connection.passphrase.trim()].length < MIN_PASSPHRASE_LENGTH) {
-        throw new SyncError('passphrase')
-    }
-    if (connection.username.includes(':') || (!connection.username && connection.password)) {
-        throw new SyncError('credentials')
-    }
     const headers: Record<string, string> = {}
     if (connection.username) {
         headers.Authorization =

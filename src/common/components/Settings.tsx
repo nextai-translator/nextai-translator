@@ -2118,15 +2118,16 @@ export function InnerSettings({
     )
 
     const applySyncedSettings = useCallback(
-        async ({ actionSettings, expectedActions, ...changes }: SettingsChanges) => {
+        async ({ actionChanges, ...changes }: SettingsChanges) => {
             if (!_.isEqual(valuesRef.current, prevValuesRef.current)) {
                 throw new SyncError('local-changed')
             }
             const oldSettings = await utils.getSettings()
-            if (actionSettings && expectedActions) {
-                changes.defaultTranslateMode = await actionService.applySyncedActions(actionSettings, expectedActions)
+            if (actionChanges) {
+                const mode = await actionService.applySyncedActions(actionChanges)
+                if (mode !== undefined) changes.defaultTranslateMode = mode
             }
-            await utils.setSettings(changes)
+            if (Object.keys(changes).length) await utils.setSettings(changes)
             const synced = await utils.getSettings()
             // The form's usual merge would retain members deleted from nested settings.
             form.setFields(settingKeys.map((name) => ({ name, value: synced[name] })))

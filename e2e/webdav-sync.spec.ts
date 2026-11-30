@@ -56,12 +56,17 @@ test('uploads and restores WebDAV settings from the extension options', async ({
     if (!globalThis.crypto) {
         Object.defineProperty(globalThis, 'crypto', { value: webcrypto })
     }
+    const futureAction = { syncId: 'custom:future', name: 'Unknown provider action', provider: 'FutureProvider' }
     remote = await encryptSettings(
         {
             autoTranslate: false,
             fontSize: 23,
             actionSettings: {
-                actions: [...defaultActionSettings.actions, { syncId: 'custom:test:1', name: 'Synced action' }],
+                actions: [
+                    ...defaultActionSettings.actions,
+                    futureAction,
+                    { syncId: 'custom:test:1', name: 'Synced action' },
+                ],
                 defaultAction: 'custom:test:1',
             },
         },
@@ -103,7 +108,11 @@ test('uploads and restores WebDAV settings from the extension options', async ({
             })
     )
     remote = await encryptSettings(
-        { autoTranslate: false, fontSize: 23, actionSettings: defaultActionSettings },
+        {
+            autoTranslate: false,
+            fontSize: 23,
+            actionSettings: { ...defaultActionSettings, actions: [...defaultActionSettings.actions, futureAction] },
+        },
         passphrase
     )
     revision++
@@ -129,6 +138,7 @@ test('uploads and restores WebDAV settings from the extension options', async ({
             })
     )
     expect(actions.some(({ id }) => id === storedID)).toBe(false)
+    expect(actions.some(({ name }) => name === futureAction.name)).toBe(false)
     expect(actions.find(({ id }) => id === retainedAction.id)?.name).toBe('Keep local action')
 })
 
@@ -161,6 +171,16 @@ test('requests permission for a new WebDAV host before making a network request'
     })
     await page.getByRole('tab', { name: 'WebDAV Sync' }).click()
     await page.locator('#webdav-url').fill(url)
+    await page.locator('#webdav-passphrase').fill('short')
+    await page.getByRole('button', { name: 'Sync now' }).click()
+    await expect(page.getByRole('status')).toHaveText('Use an encryption passphrase of at least 12 characters.')
+    await expect(page.locator('html')).not.toHaveAttribute('data-webdav-requested-origins', /./)
+    await page.locator('#webdav-username').fill('invalid:username')
+    await page.locator('#webdav-passphrase').fill('browser test passphrase')
+    await page.getByRole('button', { name: 'Sync now' }).click()
+    await expect(page.getByRole('status')).toHaveText('Enter valid WebDAV credentials.')
+    await expect(page.locator('html')).not.toHaveAttribute('data-webdav-requested-origins', /./)
+    await page.locator('#webdav-username').fill('')
     await page.locator('#webdav-passphrase').fill('browser test passphrase')
     await page.getByRole('button', { name: 'Sync now' }).click()
     await expect(page.getByRole('status')).toHaveText('Allow access to this WebDAV host to sync settings.')

@@ -1,8 +1,9 @@
 import { webcrypto } from 'node:crypto'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { defaultActionSettings } from './webdav-action-settings'
+import { defaultActionSettings, type ActionSettingsSnapshot } from './webdav-action-settings'
 import {
     encryptSettings,
+    SettingsChanges,
     SettingsSnapshot,
     SyncBaseline,
     SyncConflict,
@@ -75,10 +76,16 @@ function createServer(formatETag = (revision: number) => `"${revision}"`) {
 function device(server: ReturnType<typeof createServer>, initial: SettingsSnapshot = {}) {
     const local = { ...initial }
     let baseline: SyncBaseline | undefined
-    const writeLocal = vi.fn(async (settings: SettingsSnapshot) => {
-        const { expectedActions, ...changes } = settings
-        expect(expectedActions === undefined || Array.isArray(expectedActions)).toBe(true)
+    const writeLocal = vi.fn(async ({ actionChanges, ...changes }: SettingsChanges) => {
         Object.assign(local, changes)
+        if (actionChanges) {
+            const existing = local.actionSettings as ActionSettingsSnapshot
+            local.actionSettings = {
+                actions: actionChanges.actions,
+                defaultAction:
+                    actionChanges.defaultAction === undefined ? existing.defaultAction : actionChanges.defaultAction,
+            }
+        }
     })
     return {
         local,
@@ -211,6 +218,75 @@ describe('WebDAV settings sync', () => {
         // The older clients never replace the unknown provider while writing their other settings.
         const updated = await decryptUploaded(server)
         expect(updated).toEqual({ ...future, apiKeys: 'valid' })
+    })
+
+    it('merges supported actions while preserving a future provider, modes and metadata', async () => {
+        const server = createServer()
+        const futureProvider = { syncId: 'custom:future', name: 'Future provider', provider: 'FutureProvider' }
+        const futureBuiltin = { syncId: 'mode:future', mode: 'future', name: 'Future mode' }
+        const futureMetadata = { syncId: 'custom:metadata', name: 'Future metadata', config: { nested: true } }
+        const localVersion = {
+            syncId: futureProvider.syncId,
+            name: 'Locally supported version',
+            provider: 'OpenAI' as const,
+        }
+        const newLocal = { syncId: 'custom:new-local', name: 'New local action' }
+        const newRemote = { syncId: 'custom:new-remote', name: 'New remote action' }
+        const [translate] = defaultActionSettings.actions
+        await server.replace({
+            actionSettings: {
+                actions: [translate, futureProvider, newRemote, futureBuiltin, futureMetadata],
+                defaultAction: futureProvider.syncId,
+                metadataVersion: 2,
+            },
+        })
+        const client = device(server, withActions(localVersion, newLocal))
+        await client.sync()
+        const remote = (await decryptUploaded(server)).actionSettings
+        expect(remote.defaultAction).toBe(futureProvider.syncId)
+        expect(remote.metadataVersion).toBe(2)
+        expect(remote.actions).toEqual(
+            expect.arrayContaining([
+                futureProvider,
+                futureBuiltin,
+                futureMetadata,
+                newLocal,
+                newRemote,
+                ...defaultActionSettings.actions,
+            ])
+        )
+        expect(remote.actions.filter(({ syncId }: { syncId: string }) => syncId === futureProvider.syncId)).toEqual([
+            futureProvider,
+        ])
+
+        const applied = client.local.actionSettings as ActionSettingsSnapshot
+        expect(applied.defaultAction).toBe(defaultActionSettings.defaultAction)
+        expect(applied.actions).toEqual(expect.arrayContaining([localVersion, newLocal, newRemote]))
+        expect(applied.actions).not.toEqual(expect.arrayContaining([futureBuiltin]))
+        expect(applied.actions).not.toEqual(expect.arrayContaining([futureProvider]))
+        expect(applied.actions).not.toEqual(expect.arrayContaining([futureMetadata]))
+        const writes = server.fetch.mock.calls.filter(([, options]) => options.method === 'PUT').length
+        await client.sync()
+        expect(server.fetch.mock.calls.filter(([, options]) => options.method === 'PUT')).toHaveLength(writes)
+    })
+
+    it('does not upload an unsupported local record or delete it while applying another action', async () => {
+        const server = createServer()
+        const invalid = { syncId: 'custom:opaque-local', name: 'Opaque local record', provider: 'FutureProvider' }
+        const other = { syncId: 'custom:remote', name: 'Remote action' }
+        await server.replace(withActions(other))
+        const client = device(server, {
+            actionSettings: { ...defaultActionSettings, actions: [...defaultActionSettings.actions, invalid] },
+        })
+        await client.sync()
+        expect(client.writeLocal).toHaveBeenCalledWith({
+            actionChanges: expect.objectContaining({
+                actions: [...defaultActionSettings.actions, other],
+                expected: [...defaultActionSettings.actions, invalid],
+                deletedIds: [],
+            }),
+        })
+        expect((await decryptUploaded(server)).actionSettings).toEqual(withActions(other).actionSettings)
     })
 
     it('keeps device settings local and removes them from files uploaded by the earlier implementation', async () => {
