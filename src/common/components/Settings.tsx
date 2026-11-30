@@ -74,8 +74,7 @@ import { isMacOS } from '../utils'
 import NumberInput from './NumberInput'
 import { WebDAVSettings } from './WebDAVSettings'
 import { settingKeys } from '../settings-schema'
-import { SyncError, type SettingsSnapshot } from '../webdav-sync'
-import { isActionSettings } from '../webdav-action-settings'
+import { SyncError, type SettingsChanges } from '../webdav-sync'
 import { DurationPicker } from './DurationPicker'
 import {
     getRecommendedOpenAIAPIPath,
@@ -2119,17 +2118,13 @@ export function InnerSettings({
     )
 
     const applySyncedSettings = useCallback(
-        async ({ actionSettings, ...changes }: SettingsSnapshot) => {
+        async ({ actionSettings, expectedActions, ...changes }: SettingsChanges) => {
             if (!_.isEqual(valuesRef.current, prevValuesRef.current)) {
                 throw new SyncError('local-changed')
             }
             const oldSettings = await utils.getSettings()
-            if (isActionSettings(actionSettings)) {
-                changes.defaultTranslateMode = await actionService.applySyncedActions(actionSettings)
-            }
-            if (isTauri && Object.prototype.hasOwnProperty.call(changes, 'runAtStartup')) {
-                const { enable, disable } = await import('@tauri-apps/plugin-autostart')
-                await (changes.runAtStartup ? enable() : disable())
+            if (actionSettings && expectedActions) {
+                changes.defaultTranslateMode = await actionService.applySyncedActions(actionSettings, expectedActions)
             }
             await utils.setSettings(changes)
             const synced = await utils.getSettings()
@@ -2145,7 +2140,7 @@ export function InnerSettings({
             }
             onSave?.(oldSettings)
         },
-        [form, i18n, isTauri, onSave, refreshThemeType, setSettings]
+        [form, i18n, onSave, refreshThemeType, setSettings]
     )
 
     const onBlur = useCallback(async () => {

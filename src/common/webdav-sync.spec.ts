@@ -1,7 +1,14 @@
 import { webcrypto } from 'node:crypto'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { defaultActionSettings } from './webdav-action-settings'
-import { encryptSettings, SettingsSnapshot, synchronizeSettings, webdavURL } from './webdav-sync'
+import {
+    encryptSettings,
+    SettingsSnapshot,
+    SyncBaseline,
+    SyncConflict,
+    synchronizeSettings,
+    webdavURL,
+} from './webdav-sync'
 
 beforeAll(() => {
     vi.stubGlobal('crypto', webcrypto)
@@ -18,17 +25,19 @@ function createServer() {
     let body: string | undefined
     let revision = 0
     let sendETag = true
-    let rejectPut = false
+    let rejectedStatus: number | undefined
+    let rejectGet = false
     const fetch = vi.fn(async (_url: string, options: RequestInit) => {
         const headers = new Headers(options.headers)
         if (options.method !== 'PUT') {
+            if (rejectGet) return new Response(null, { status: 401 })
             return body
                 ? new Response(body, { headers: sendETag ? { ETag: `"${revision}"` } : {} })
                 : new Response(null, { status: 404 })
         }
         const validCondition = body ? headers.get('If-Match') === `"${revision}"` : headers.get('If-None-Match') === '*'
-        if (!validCondition || rejectPut) {
-            return new Response(null, { status: 412 })
+        if (!validCondition || rejectedStatus) {
+            return new Response(null, { status: rejectedStatus ?? 412 })
         }
         body = options.body as string
         revision++
@@ -46,17 +55,22 @@ function createServer() {
         omitETag: () => {
             sendETag = false
         },
-        rejectWrites: () => {
-            rejectPut = true
+        rejectWrites: (status = 412) => {
+            rejectedStatus = status
+        },
+        rejectReads: () => {
+            rejectGet = true
         },
     }
 }
 
 function device(server: ReturnType<typeof createServer>, initial: SettingsSnapshot = {}) {
     const local = { ...initial }
-    let baseline: SettingsSnapshot | undefined
+    let baseline: SyncBaseline | undefined
     const writeLocal = vi.fn(async (settings: SettingsSnapshot) => {
-        Object.assign(local, settings)
+        const { expectedActions, ...changes } = settings
+        expect(expectedActions === undefined || Array.isArray(expectedActions)).toBe(true)
+        Object.assign(local, changes)
     })
     return {
         local,
@@ -75,6 +89,36 @@ function device(server: ReturnType<typeof createServer>, initial: SettingsSnapsh
     }
 }
 
+function withActions(...actions: typeof defaultActionSettings.actions): SettingsSnapshot {
+    return { actionSettings: { ...defaultActionSettings, actions: [...defaultActionSettings.actions, ...actions] } }
+}
+
+async function getConflict(sync: Promise<unknown>): Promise<SyncConflict> {
+    const result = await sync.catch((error: unknown) => error)
+    expect(result).toBeInstanceOf(SyncConflict)
+    return result as SyncConflict
+}
+
+async function decryptUploaded(server: ReturnType<typeof createServer>) {
+    const file = JSON.parse(server.body!)
+    const secret = await webcrypto.subtle.importKey('raw', Buffer.from(connection.passphrase), 'PBKDF2', false, [
+        'deriveKey',
+    ])
+    const key = await webcrypto.subtle.deriveKey(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: Buffer.from(file.salt, 'base64'), iterations: 600000 },
+        secret,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+    )
+    const raw = await webcrypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: Buffer.from(file.iv, 'base64') },
+        key,
+        Buffer.from(file.data, 'base64')
+    )
+    return JSON.parse(Buffer.from(raw).toString())
+}
+
 describe('WebDAV settings sync', () => {
     it('encrypts the complete snapshot and restores false, zero, empty and nested values on another device', async () => {
         const server = createServer()
@@ -83,8 +127,6 @@ describe('WebDAV settings sync', () => {
             automaticCheckForUpdates: false,
             uiFontSize: 0,
             geminiAPIURL: '',
-            proxy: { enabled: true, protocol: 'HTTP', port: '8000', basicAuth: { username: 'u', password: 'p' } },
-            tts: { provider: 'WebSpeech', voices: [{ lang: 'en', voice: 'test' }] },
             actionSettings: {
                 actions: [
                     ...defaultActionSettings.actions,
@@ -93,10 +135,12 @@ describe('WebDAV settings sync', () => {
                 defaultAction: 'custom:device:1',
             },
         }
-        await device(server, settings).sync()
+        const baseline = await device(server, settings).sync()
+        expect(JSON.stringify(baseline)).not.toMatch(/test-api-key|"Custom"|sync passphrase/)
+        expect(baseline?.fingerprints.apiKeys).toMatch(/^[\w+/]{43}=$/)
         expect(server.body).not.toMatch(/test-api-key|dav-password|sync passphrase|apiKeys|actionSettings/)
         expect(server.fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Basic YWxpY2U6ZGF2LXBhc3N3b3Jk' })
-        const second = device(server)
+        const second = device(server, withActions())
         await second.sync()
         expect(second.local).toEqual(settings)
         expect(server.fetch.mock.calls.filter(([, request]) => request.method === 'PUT')).toHaveLength(1)
@@ -125,38 +169,131 @@ describe('WebDAV settings sync', () => {
         await second.sync()
         first.local.fontSize = 16
         second.local.fontSize = 18
-        second.local.alwaysShowIcons = false
+        second.local.autoCollect = false
         await first.sync()
         const savedFile = server.body
-        await expect(second.sync()).rejects.toMatchObject({ code: 'conflict' })
+        const conflict = await getConflict(second.sync())
+        expect(conflict.items).toEqual([{ key: 'fontSize' }])
         expect(server.body).toBe(savedFile)
         expect(second.local.fontSize).toBe(18)
-        await second.sync({ preference: 'remote' })
-        expect(second.local).toEqual({ fontSize: 16, alwaysShowIcons: false })
+        await second.sync({ resolution: { preference: 'remote', snapshot: conflict.snapshot } })
+        expect(second.local).toEqual({ fontSize: 16, autoCollect: false })
         await first.sync()
-        expect(first.local.alwaysShowIcons).toBe(false)
+        expect(first.local.autoCollect).toBe(false)
     })
 
-    it('preserves unfamiliar settings from a newer client', async () => {
+    it('preserves newer values, skips invalid local and remote keys, and still synchronizes the rest', async () => {
         const server = createServer()
-        await server.replace({ futureField: { keep: true } })
-        const first = device(server, { fontSize: 18 })
-        const snapshot = await first.sync()
-        expect(snapshot.futureField).toEqual({ keep: true })
-        expect(first.local).toEqual({ fontSize: 18 })
+        const future = {
+            provider: 'FutureProvider',
+            futureField: { keep: true },
+            actionSettings: {
+                actions: [{ syncId: 'mode:new-action', name: 'Future action' }],
+                defaultAction: 'mode:new-action',
+            },
+            fontSize: 22,
+        }
+        await server.replace(future)
+        const first = device(server, { provider: 'OpenAI', apiKeys: 'valid', uiFontSize: 'invalid' })
+        await first.sync()
+        expect(first.local).toEqual({ provider: 'OpenAI', apiKeys: 'valid', uiFontSize: 'invalid', fontSize: 22 })
+        const second = device(server, { provider: 'Gemini' })
+        await second.sync()
+        expect(second.local).toEqual({ provider: 'Gemini', apiKeys: 'valid', fontSize: 22 })
+        // The older clients never replace the unknown provider while writing their other settings.
+        const updated = await decryptUploaded(server)
+        expect(updated).toEqual({ ...future, apiKeys: 'valid' })
     })
 
-    it('does not write locally or remotely for an incorrect passphrase or invalid settings', async () => {
+    it('keeps device settings local and removes them from files uploaded by the earlier implementation', async () => {
+        const server = createServer()
+        const local = { hotkey: 'Command+T', runAtStartup: false, ollamaAPIURL: 'http://localhost:11434' }
+        await server.replace({
+            fontSize: 18,
+            proxy: { server: 'localhost', basicAuth: { password: 'old' } },
+            hotkey: 'Alt+T',
+            runAtStartup: true,
+            ollamaAPIURL: 'http://localhost:8000',
+        })
+        const first = device(server, local)
+        await first.sync()
+        expect(first.local).toEqual({ ...local, fontSize: 18 })
+        expect(await decryptUploaded(server)).toEqual({ fontSize: 18 })
+    })
+
+    it('rejects an incorrect or short passphrase without writing', async () => {
         const server = createServer()
         const first = device(server, { fontSize: 15 })
+        await expect(first.sync({ connection: { ...connection, passphrase: 'short' } })).rejects.toMatchObject({
+            code: 'passphrase',
+        })
+        expect(server.fetch).not.toHaveBeenCalled()
         await server.replace({ fontSize: 18 }, 'another passphrase')
         await expect(first.sync()).rejects.toMatchObject({ code: 'file' })
-        await server.replace({ proxy: { port: 80 } })
-        await expect(first.sync()).rejects.toMatchObject({ code: 'file' })
-        await server.replace({ actionSettings: { actions: [], defaultAction: null } })
-        await expect(first.sync()).rejects.toMatchObject({ code: 'file' })
         expect(first.writeLocal).not.toHaveBeenCalled()
-        expect(server.fetch.mock.calls.every(([, options]) => !options.method)).toBe(true)
+        expect(server.fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports missing folders and wrong credentials independently', async () => {
+        const server = createServer()
+        const first = device(server, { fontSize: 15 })
+        server.rejectWrites(409)
+        await expect(first.sync()).rejects.toMatchObject({ code: 'missing-folder', status: 409 })
+        server.rejectWrites(401)
+        await expect(first.sync()).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
+        server.rejectReads()
+        await expect(first.sync()).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
+        expect(first.writeLocal).not.toHaveBeenCalled()
+    })
+
+    it('combines independent actions on the first sync and propagates confirmed deletions', async () => {
+        const server = createServer()
+        const actionA = { syncId: 'custom:a', name: 'Action A' }
+        const actionB = { syncId: 'custom:b', name: 'Action B' }
+        const first = device(server, withActions(actionA))
+        const second = device(server, withActions(actionB))
+        await first.sync()
+        await second.sync()
+        expect(second.local).toEqual(withActions(actionA, actionB))
+        await first.sync()
+        first.local.actionSettings = withActions(actionB).actionSettings
+        second.local.actionSettings = withActions(actionA, { ...actionB, name: 'Action B edited' }).actionSettings
+        await first.sync()
+        await second.sync()
+        expect(second.local).toEqual(withActions({ ...actionB, name: 'Action B edited' }))
+    })
+
+    it('requests confirmation when two existing values differ on the first sync', async () => {
+        const server = createServer()
+        await server.replace({ fontSize: 19, apiKeys: 'remote-key' })
+        const first = device(server, { fontSize: 16, autoTranslate: true })
+        const conflict = await getConflict(first.sync())
+        expect(conflict.items).toEqual([{ key: 'fontSize' }])
+        expect(first.writeLocal).not.toHaveBeenCalled()
+        await first.sync({ resolution: { preference: 'local', snapshot: conflict.snapshot } })
+        expect(first.local).toEqual({ fontSize: 16, autoTranslate: true, apiKeys: 'remote-key' })
+    })
+
+    it('lists conflicting actions and does not replay a decision against changed settings', async () => {
+        const server = createServer()
+        const action = { syncId: 'custom:shared', name: 'Original' }
+        const first = device(server, withActions(action))
+        const second = device(server, withActions())
+        await first.sync()
+        await second.sync()
+        first.local.actionSettings = withActions({ ...action, name: 'Remote edit' }).actionSettings
+        second.local.actionSettings = withActions({ ...action, name: 'Local edit' }).actionSettings
+        await first.sync()
+        const conflict = await getConflict(second.sync())
+        expect(conflict.items).toEqual([{ key: 'action:custom:shared', action: 'Local edit' }])
+        first.local.fontSize = 30
+        await first.sync()
+        await expect(
+            second.sync({ resolution: { preference: 'remote', snapshot: conflict.snapshot } })
+        ).rejects.toMatchObject({ code: 'conflict-changed' })
+        const updated = await getConflict(second.sync())
+        await second.sync({ resolution: { preference: 'local', snapshot: updated.snapshot } })
+        expect(second.local).toEqual({ ...withActions({ ...action, name: 'Local edit' }), fontSize: 30 })
     })
 
     it('requires a strong ETag for updates and rejects a concurrent remote write', async () => {
@@ -185,6 +322,7 @@ describe('WebDAV settings sync', () => {
 
     it('requires HTTPS except on the local machine and rejects credentials embedded in URLs', () => {
         expect(webdavURL('http://127.0.0.1:8080/local.json').port).toBe('8080')
+        expect(webdavURL('http://[::1]:8080/local.json').hostname).toBe('[::1]')
         for (const url of [
             'http://dav.example.com/file.json',
             'https://user:pass@dav.example.com/file.json',

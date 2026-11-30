@@ -1,6 +1,16 @@
 import { isEqual } from 'underscore'
-import { isRecord, isSettingValue, settingKeys } from './settings-schema'
-import { defaultActionSettings, isActionSettings } from './webdav-action-settings'
+import { isRecord } from './settings-schema'
+import {
+    mergeSettings,
+    type ConflictItem,
+    type ConflictPreference,
+    type SettingsChanges,
+    type SettingsSnapshot,
+    type SyncBaseline,
+} from './webdav-merge'
+
+export { webdavSettingKeys } from './webdav-merge'
+export type { ConflictPreference, SettingsChanges, SettingsSnapshot, SyncBaseline } from './webdav-merge'
 
 export interface WebDAVConnection {
     url: string
@@ -9,16 +19,27 @@ export interface WebDAVConnection {
     passphrase: string
 }
 
-export type SettingsSnapshot = Record<string, unknown>
-export type ConflictPreference = 'local' | 'remote'
+export interface ConflictResolution {
+    preference: ConflictPreference
+    snapshot: { salt: string; local: string; remote: string }
+}
+
+export class SyncConflict extends Error {
+    constructor(
+        readonly items: ConflictItem[],
+        readonly snapshot: ConflictResolution['snapshot']
+    ) {
+        super('conflict')
+    }
+}
 
 interface SyncOptions {
     connection: WebDAVConnection
     fetch: (url: string, init: RequestInit) => Promise<Response>
     readLocal: () => Promise<SettingsSnapshot>
-    writeLocal: (settings: SettingsSnapshot) => Promise<void>
-    baseline?: SettingsSnapshot
-    preference?: ConflictPreference
+    writeLocal: (settings: SettingsChanges) => Promise<void>
+    baseline?: SyncBaseline
+    resolution?: ConflictResolution
 }
 
 export class SyncError extends Error {
@@ -33,10 +54,20 @@ export class SyncError extends Error {
 const FILE_VERSION = 1
 const MAX_FILE_BYTES = 512 * 1024
 const REQUEST_TIMEOUT_MS = 15000
-const globalSettingKeys = settingKeys.filter((key) => key !== 'defaultTranslateMode')
-const snapshotKeys = [...globalSettingKeys, 'actionSettings']
-function snapshotValue(settings: SettingsSnapshot | undefined, key: string): unknown {
-    return settings?.[key] ?? (key === 'actionSettings' ? defaultActionSettings : null)
+export const MIN_PASSPHRASE_LENGTH = 12
+
+export function isSyncBaseline(value: unknown): value is SyncBaseline {
+    return (
+        isRecord(value) &&
+        typeof value.salt === 'string' &&
+        /^[A-Za-z0-9+/]{22}==$/.test(value.salt) &&
+        isRecord(value.fingerprints) &&
+        Object.values(value.fingerprints).every(
+            (hash) => typeof hash === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(hash)
+        ) &&
+        (value.actionOrder === undefined ||
+            (Array.isArray(value.actionOrder) && value.actionOrder.every((id) => typeof id === 'string')))
+    )
 }
 
 export function webdavURL(input: string): URL {
@@ -81,6 +112,31 @@ async function deriveKey(passphrase: string, salt: Uint8Array) {
     )
 }
 
+async function createFingerprint(passphrase: string, salt: string) {
+    const encoder = new TextEncoder()
+    const secret = await crypto.subtle.importKey('raw', encoder.encode(passphrase), 'PBKDF2', false, ['deriveKey'])
+    const key = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: fromBase64(salt), iterations: 600000 },
+        secret,
+        { name: 'HMAC', hash: 'SHA-256', length: 256 },
+        false,
+        ['sign']
+    )
+    return async (value: unknown) => {
+        const canonical = JSON.stringify(value, (_key, item: unknown) =>
+            isRecord(item)
+                ? Object.fromEntries(
+                      Object.keys(item)
+                          .sort()
+                          .map((name) => [name, item[name]])
+                  )
+                : item
+        )
+        const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(canonical))
+        return base64(new Uint8Array(digest))
+    }
+}
+
 export async function encryptSettings(settings: SettingsSnapshot, passphrase: string): Promise<string> {
     const salt = crypto.getRandomValues(new Uint8Array(16))
     const iv = crypto.getRandomValues(new Uint8Array(12))
@@ -118,14 +174,7 @@ async function decryptSettings(body: string, passphrase: string): Promise<Settin
         const key = await deriveKey(passphrase, salt)
         const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, fromBase64(file.data))
         const settings: unknown = JSON.parse(new TextDecoder().decode(plaintext))
-        if (
-            !isRecord(settings) ||
-            !globalSettingKeys.every(
-                (key) => !Object.prototype.hasOwnProperty.call(settings, key) || isSettingValue(key, settings[key])
-            ) ||
-            (Object.prototype.hasOwnProperty.call(settings, 'actionSettings') &&
-                !isActionSettings(settings.actionSettings))
-        ) {
+        if (!isRecord(settings)) {
             throw new Error()
         }
         return settings
@@ -193,44 +242,19 @@ async function withResponse<T>(
     }
 }
 
-function mergeSettings(
-    local: SettingsSnapshot,
-    remote: SettingsSnapshot,
-    baseline?: SettingsSnapshot,
-    preference?: ConflictPreference
-): SettingsSnapshot {
-    const merged = { ...remote }
-    for (const key of snapshotKeys) {
-        const localValue = snapshotValue(local, key)
-        // A missing key can come from an older version of the app.
-        if (!Object.prototype.hasOwnProperty.call(remote, key)) {
-            merged[key] = localValue
-            continue
-        }
-        const remoteValue = remote[key]
-        const baseValue = snapshotValue(baseline, key)
-        if (isEqual(localValue, remoteValue) || isEqual(localValue, baseValue)) {
-            continue
-        }
-        if (isEqual(remoteValue, baseValue) || preference === 'local') {
-            merged[key] = localValue
-        } else if (!preference) {
-            throw new SyncError('conflict')
-        }
-    }
-    return merged
-}
-
 export async function synchronizeSettings({
     connection,
     fetch,
     readLocal,
     writeLocal,
     baseline,
-    preference,
-}: SyncOptions): Promise<SettingsSnapshot> {
+    resolution,
+}: SyncOptions): Promise<SyncBaseline> {
     const url = webdavURL(connection.url).href
-    if (!connection.passphrase || connection.username.includes(':') || (!connection.username && connection.password)) {
+    if ([...connection.passphrase.trim()].length < MIN_PASSPHRASE_LENGTH) {
+        throw new SyncError('passphrase')
+    }
+    if (connection.username.includes(':') || (!connection.username && connection.password)) {
         throw new SyncError('credentials')
     }
     const headers: Record<string, string> = {}
@@ -243,6 +267,9 @@ export async function synchronizeSettings({
         if (response.status === 404) {
             return { remote: undefined, etag: null }
         }
+        if (response.status === 401) {
+            throw new SyncError('unauthorized', 401)
+        }
         if (response.status !== 200) {
             throw new SyncError('http', response.status)
         }
@@ -251,10 +278,26 @@ export async function synchronizeSettings({
             etag: response.headers.get('ETag'),
         }
     })
-    const merged = mergeSettings(local, remote ?? {}, baseline, preference)
-    const localChanges = Object.fromEntries(
-        snapshotKeys.filter((key) => !isEqual(snapshotValue(local, key), merged[key])).map((key) => [key, merged[key]])
-    )
+    const salt = baseline?.salt ?? resolution?.snapshot.salt ?? base64(crypto.getRandomValues(new Uint8Array(16)))
+    const fingerprint = await createFingerprint(connection.passphrase, salt)
+    const snapshot = {
+        salt,
+        local: await fingerprint(local),
+        remote: await fingerprint({ remote, etag }),
+    }
+    if (resolution && !isEqual(resolution.snapshot, snapshot)) {
+        throw new SyncError('conflict-changed')
+    }
+    const { merged, changes, conflicts, fingerprints, actionOrder } = await mergeSettings({
+        local,
+        remote: remote ?? {},
+        fingerprint,
+        baseline,
+        preference: resolution?.preference,
+    })
+    if (conflicts.length && !resolution) {
+        throw new SyncConflict(conflicts, snapshot)
+    }
 
     if (!isEqual(local, await readLocal())) {
         throw new SyncError('local-changed')
@@ -281,7 +324,13 @@ export async function synchronizeSettings({
                 body,
             },
             async (response) => {
-                if (response.status === 409 || response.status === 412) {
+                if (response.status === 401) {
+                    throw new SyncError('unauthorized', 401)
+                }
+                if (response.status === 409) {
+                    throw new SyncError('missing-folder', 409)
+                }
+                if (response.status === 412) {
                     throw new SyncError('remote-changed')
                 }
                 if (![200, 201, 204].includes(response.status)) {
@@ -290,11 +339,11 @@ export async function synchronizeSettings({
             }
         )
     }
-    if (Object.keys(localChanges).length) {
+    if (Object.keys(changes).length) {
         if (!isEqual(local, await readLocal())) {
             throw new SyncError('local-changed')
         }
-        await writeLocal(localChanges)
+        await writeLocal(changes)
     }
-    return merged
+    return { salt, fingerprints, actionOrder }
 }

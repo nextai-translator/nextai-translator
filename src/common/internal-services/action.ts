@@ -1,9 +1,16 @@
 import { v4 as uuidv4 } from 'uuid'
+import { isEqual } from 'underscore'
 import { builtinActionModes } from '../constants'
 import { Provider } from '../engines'
 import { TranslateMode } from '../translate'
 import { Action, ActionOutputRenderingFormat, getLocalDB } from './db'
-import { actionSyncId, isActionSettings, type ActionSettingsSnapshot } from '../webdav-action-settings'
+import {
+    actionSyncId,
+    getActionSettings,
+    isActionSettings,
+    type ActionSettingsSnapshot,
+    type SyncedAction,
+} from '../webdav-action-settings'
 
 export interface ICreateActionOption {
     name: string
@@ -36,7 +43,7 @@ export interface IActionInternalService {
     create(opt: ICreateActionOption): Promise<Action>
     update(action: Action, opt: IUpdateActionOption): Promise<Action>
     bulkPut(actions: Action[]): Promise<void>
-    applySyncedActions(snapshot: ActionSettingsSnapshot): Promise<string | null>
+    applySyncedActions(snapshot: ActionSettingsSnapshot, expected: SyncedAction[]): Promise<string | null>
     get(id: number): Promise<Action | undefined>
     getByMode(mode: string): Promise<Action | undefined>
     delete(id: number): Promise<void>
@@ -107,12 +114,16 @@ class ActionInternalService implements IActionInternalService {
         await this.db.action.bulkPut(actions)
     }
 
-    async applySyncedActions(snapshot: ActionSettingsSnapshot): Promise<string | null> {
+    async applySyncedActions(snapshot: ActionSettingsSnapshot, expected: SyncedAction[]): Promise<string | null> {
         if (!isActionSettings(snapshot)) {
             throw new Error('Invalid synced actions')
         }
         return this.db.transaction('rw', this.db.action, async () => {
-            const existing = new Map((await this.db.action.toArray()).map((action) => [actionSyncId(action), action]))
+            const current = await this.db.action.orderBy('idx').toArray()
+            if (!isEqual(getActionSettings(current, undefined).actions, expected)) {
+                throw new Error('Local actions changed during sync')
+            }
+            const existing = new Map(current.map((action) => [actionSyncId(action), action]))
             const now = Date.now().toString()
             const actions = snapshot.actions.map((action, idx): Action => {
                 const previous = existing.get(action.syncId)
@@ -125,7 +136,8 @@ class ActionInternalService implements IActionInternalService {
                     updatedAt: now,
                 }
             })
-            await this.db.action.bulkDelete(Array.from(existing.values(), (action) => action.id!))
+            const deleted = [...existing.values()].filter((action) => !action.mode).map((action) => action.id!)
+            await this.db.action.bulkDelete(deleted)
             const ids = await this.db.action.bulkPut(actions, { allKeys: true })
             const selected = snapshot.actions.findIndex(({ syncId }) => syncId === snapshot.defaultAction)
             if (selected < 0) {

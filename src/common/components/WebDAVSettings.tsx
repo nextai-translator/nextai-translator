@@ -3,13 +3,17 @@ import { Button } from 'baseui-sd/button'
 import { FormControl } from 'baseui-sd/form-control'
 import { Input } from 'baseui-sd/input'
 import { useTranslation } from 'react-i18next'
-import { settingKeys } from '../settings-schema'
 import { getBrowser, isTauri } from '../utils'
 import { actionService } from '../services/action'
 import { getActionSettings } from '../webdav-action-settings'
 import {
     ConflictPreference,
-    SettingsSnapshot,
+    MIN_PASSPHRASE_LENGTH,
+    SyncBaseline,
+    SyncConflict,
+    isSyncBaseline,
+    webdavSettingKeys,
+    SettingsChanges,
     SyncError,
     WebDAVConnection,
     synchronizeSettings,
@@ -22,7 +26,7 @@ const emptyConnection: WebDAVConnection = { url: '', username: '', password: '',
 interface SavedConnection {
     url: string
     username: string
-    baseline: SettingsSnapshot
+    baseline?: SyncBaseline
 }
 
 function getSavedConnection(): SavedConnection | undefined {
@@ -32,7 +36,16 @@ function getSavedConnection(): SavedConnection | undefined {
             return undefined
         }
         const saved = JSON.parse(value)
-        return typeof saved?.url === 'string' && typeof saved.username === 'string' ? saved : undefined
+        if (typeof saved?.url !== 'string' || typeof saved.username !== 'string') {
+            localStorage.removeItem(localKey)
+            return undefined
+        }
+        if (saved.baseline !== undefined && !isSyncBaseline(saved.baseline)) {
+            const connection = { url: saved.url, username: saved.username }
+            localStorage.setItem(localKey, JSON.stringify(connection))
+            return connection
+        }
+        return { url: saved.url, username: saved.username, baseline: saved.baseline }
     } catch {
         return undefined
     }
@@ -40,7 +53,7 @@ function getSavedConnection(): SavedConnection | undefined {
 
 interface Props {
     disabled: boolean
-    applySettings: (settings: SettingsSnapshot) => Promise<void>
+    applySettings: (settings: SettingsChanges) => Promise<void>
 }
 
 export function WebDAVSettings({ disabled, applySettings }: Props) {
@@ -50,7 +63,7 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
         return state ? { ...emptyConnection, url: state.url, username: state.username } : emptyConnection
     })
     const [loading, setLoading] = useState(false)
-    const [message, setMessage] = useState<SyncError | 'synced'>()
+    const [message, setMessage] = useState<SyncError | SyncConflict | 'synced'>()
     const [permissions, setPermissions] = useState<typeof import('webextension-polyfill')['permissions']>()
     const running = useRef(false)
     const desktop = isTauri()
@@ -68,6 +81,8 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
         }
         running.current = true
         setLoading(true)
+        const resolution =
+            preference && message instanceof SyncConflict ? { preference, snapshot: message.snapshot } : undefined
         setMessage(undefined)
         try {
             const url = webdavURL(connection.url)
@@ -81,14 +96,18 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
             const tauriStorage = desktop ? await import('../polyfills/tauri') : undefined
             const baseline = await synchronizeSettings({
                 connection,
-                baseline: saved?.url === url.href ? saved.baseline : undefined,
-                preference,
+                baseline:
+                    saved?.url === url.href && saved.username === connection.username ? saved.baseline : undefined,
+                resolution,
                 fetch: tauriHTTP
                     ? (address, options) => tauriHTTP.fetch(address, { ...options, maxRedirections: 0 })
                     : (address, options) => window.fetch(address, options),
                 readLocal: async () => {
                     tauriStorage?.invalidateTauriSettingsCache()
-                    const { defaultTranslateMode, ...settings } = await browser.storage.sync.get(settingKeys)
+                    const { defaultTranslateMode, ...settings } = await browser.storage.sync.get([
+                        ...webdavSettingKeys,
+                        'defaultTranslateMode',
+                    ])
                     return {
                         ...settings,
                         actionSettings: getActionSettings(await actionService.list(), defaultTranslateMode),
@@ -99,7 +118,7 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
             localStorage.setItem(localKey, JSON.stringify({ url: url.href, username: connection.username, baseline }))
             setMessage('synced')
         } catch (error) {
-            setMessage(error instanceof SyncError ? error : new SyncError('storage'))
+            setMessage(error instanceof SyncError || error instanceof SyncConflict ? error : new SyncError('storage'))
         } finally {
             running.current = false
             setLoading(false)
@@ -113,11 +132,17 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
 
     const messages: Record<string, string> = {
         'url': t('Enter the full HTTPS URL of the WebDAV settings file.'),
-        'credentials': t('Enter an encryption passphrase and valid WebDAV credentials.'),
+        'credentials': t('Enter valid WebDAV credentials.'),
+        'passphrase': t('Use an encryption passphrase of at least {{length}} characters.', {
+            length: MIN_PASSPHRASE_LENGTH,
+        }),
         'permission': t('Allow access to this WebDAV host to sync settings.'),
         'conflict': t(
             'Some settings changed on both devices. Choose which values to keep for the conflicting settings.'
         ),
+        'conflict-changed': t('Settings changed after the conflict was shown. Sync again to review the new conflicts.'),
+        'unauthorized': t('WebDAV rejected the credentials. Check the username and app password.'),
+        'missing-folder': t('Create the parent folder for the WebDAV settings file, then sync again.'),
         'etag': t('This WebDAV server must return a strong ETag to update an existing settings file.'),
         'file': t('Unable to read the settings file. Verify the encryption passphrase and file format.'),
         'http': t('WebDAV returned HTTP {{status}}.', {
@@ -130,7 +155,7 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
         'size': t('The WebDAV settings file exceeds the size limit.'),
         'storage': t('Unable to save synced settings on this device.'),
     }
-    const conflict = message instanceof SyncError && message.code === 'conflict'
+    const conflict = message instanceof SyncConflict ? message : undefined
     return (
         <section aria-label={t('WebDAV Sync')}>
             <FormControl label={t('WebDAV file URL')}>
@@ -162,7 +187,12 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
             </FormControl>
             <FormControl
                 label={t('Encryption passphrase')}
-                caption={t('Use the same passphrase on each device. It protects settings including API keys.')}
+                caption={t(
+                    'Use the same passphrase of at least {{length}} characters on each device to protect API keys and settings.',
+                    {
+                        length: MIN_PASSPHRASE_LENGTH,
+                    }
+                )}
             >
                 <Input
                     id='webdav-passphrase'
@@ -182,16 +212,46 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
                 {t('Sync now')}
             </Button>
             {disabled && <p>{t('Save your settings before syncing.')}</p>}
-            <p role='status'>{message === 'synced' ? t('Settings synced.') : message && messages[message.code]}</p>
+            <p role='status'>
+                {message === 'synced'
+                    ? t('Settings synced.')
+                    : conflict
+                    ? messages.conflict
+                    : message instanceof SyncError && messages[message.code]}
+            </p>
             {conflict && (
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <Button type='button' size='compact' disabled={disabled} onClick={() => void sync('local')}>
-                        {t('Keep local changes')}
-                    </Button>
-                    <Button type='button' size='compact' disabled={disabled} onClick={() => void sync('remote')}>
-                        {t('Keep WebDAV changes')}
-                    </Button>
-                </div>
+                <>
+                    <ul>
+                        {conflict.items.map(({ key, action }) => (
+                            <li key={key}>
+                                {action
+                                    ? t('Action: {{name}} ({{key}})', {
+                                          name: action,
+                                          key: key.slice('action:'.length),
+                                      })
+                                    : key}
+                            </li>
+                        ))}
+                    </ul>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <Button
+                            type='button'
+                            size='compact'
+                            disabled={disabled || loading}
+                            onClick={() => void sync('local')}
+                        >
+                            {t('Keep local changes')}
+                        </Button>
+                        <Button
+                            type='button'
+                            size='compact'
+                            disabled={disabled || loading}
+                            onClick={() => void sync('remote')}
+                        >
+                            {t('Keep WebDAV changes')}
+                        </Button>
+                    </div>
+                </>
             )}
         </section>
     )

@@ -255,14 +255,13 @@
     "WebDAV Sync": "WebDAV 同步",
     "WebDAV file URL": "WebDAV 文件 URL",
     "Encryption passphrase": "加密口令",
-    "Use the same passphrase on each device. It protects settings including API keys.": "请在各设备使用相同的口令。口令用于加密 API 密钥等设置。",
     "Sync now": "立即同步",
     "Keep local changes": "保留本机修改",
     "Keep WebDAV changes": "保留 WebDAV 修改",
     "Save your settings before syncing.": "请先保存设置再同步。",
     "Settings synced.": "设置已同步。",
     "Enter the full HTTPS URL of the WebDAV settings file.": "请输入 WebDAV 设置文件的完整 HTTPS URL。",
-    "Enter an encryption passphrase and valid WebDAV credentials.": "请输入加密口令和有效的 WebDAV 登录凭据。",
+    "Enter valid WebDAV credentials.": "请输入有效的 WebDAV 登录凭据。",
     "Allow access to this WebDAV host to sync settings.": "请授予扩展访问此 WebDAV 服务器的权限。",
     "Some settings changed on both devices. Choose which values to keep for the conflicting settings.": "部分设置在两台设备上都有修改。请选择要保留的值。",
     "This WebDAV server must return a strong ETag to update an existing settings file.": "更新已有设置文件需要 WebDAV 服务器返回强 ETag。",
@@ -273,5 +272,11 @@
     "The WebDAV file changed during sync. Sync again to load the latest version.": "WebDAV 文件在同步时发生变化。请重新同步以加载最新版本。",
     "Local settings changed during sync. Sync again to include the latest changes.": "本机设置在同步时发生变化。请重新同步以包含最新修改。",
     "The WebDAV settings file exceeds the size limit.": "WebDAV 设置文件超过大小限制。",
-    "Unable to save synced settings on this device.": "无法在此设备上保存同步的设置。"
+    "Unable to save synced settings on this device.": "无法在此设备上保存同步的设置。",
+    "Use an encryption passphrase of at least {{length}} characters.": "请输入至少 {{length}} 个字符的加密口令。",
+    "Settings changed after the conflict was shown. Sync again to review the new conflicts.": "显示冲突后设置发生了变化。请重新同步并查看最新冲突。",
+    "WebDAV rejected the credentials. Check the username and app password.": "WebDAV 拒绝了登录请求。请检查用户名和应用密码。",
+    "Create the parent folder for the WebDAV settings file, then sync again.": "请先创建 WebDAV 设置文件的上级文件夹，然后重新同步。",
+    "Use the same passphrase of at least {{length}} characters on each device to protect API keys and settings.": "请在每台设备上使用相同且至少 {{length}} 个字符的口令来保护 API 密钥和设置。",
+    "Action: {{name}} ({{key}})": "操作：{{name}}（{{key}}）"
 }

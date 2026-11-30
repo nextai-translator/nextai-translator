@@ -70,4 +70,89 @@ test('uploads and restores WebDAV settings from the extension options', async ({
         )
         .toEqual({ autoTranslate: false, fontSize: 23, defaultTranslateMode: expect.stringMatching(/^\d+$/) })
     await expect(page.getByRole('status')).toHaveText('Settings synced.')
+    const storedID = await page.evaluate(
+        () =>
+            new Promise<number>((resolve) => {
+                chrome.storage.sync.get('defaultTranslateMode', ({ defaultTranslateMode }) =>
+                    resolve(Number(defaultTranslateMode))
+                )
+            })
+    )
+    const retainedAction = await page.evaluate(
+        () =>
+            new Promise<{ syncId: string; id: number }>((resolve) => {
+                chrome.runtime.sendMessage(
+                    {
+                        type: 'actionService',
+                        method: 'create',
+                        args: [{ name: 'Keep local action' }],
+                    },
+                    ({ result }) => resolve(result)
+                )
+            })
+    )
+    remote = await encryptSettings(
+        { autoTranslate: false, fontSize: 23, actionSettings: defaultActionSettings },
+        passphrase
+    )
+    revision++
+    await page.getByRole('button', { name: 'Sync now' }).click()
+    await expect
+        .poll(() =>
+            page.evaluate(
+                () =>
+                    new Promise<string>((resolve) => {
+                        chrome.storage.sync.get('defaultTranslateMode', ({ defaultTranslateMode }) =>
+                            resolve(defaultTranslateMode)
+                        )
+                    })
+            )
+        )
+        .toBe('translate')
+    const actions = await page.evaluate(
+        () =>
+            new Promise<{ id: number; name: string }[]>((resolve) => {
+                chrome.runtime.sendMessage({ type: 'actionService', method: 'list', args: [] }, ({ result }) =>
+                    resolve(result)
+                )
+            })
+    )
+    expect(actions.some(({ id }) => id === storedID)).toBe(false)
+    expect(actions.find(({ id }) => id === retainedAction.id)?.name).toBe('Keep local action')
+})
+
+test('requests permission for a new WebDAV host before making a network request', async ({ page, extensionId }) => {
+    const origins = ['https://webdav.example.test/*']
+    const url = 'https://webdav.example.test/settings.json'
+    let requests = 0
+    await page.route(url, async (route) => {
+        requests++
+        await route.abort()
+    })
+    await page.goto(getOptionsPageUrl(extensionId))
+    await expect(page.getByRole('tab', { name: 'WebDAV Sync' })).toBeVisible()
+    const hasPermission = await page.evaluate(
+        (origins) =>
+            new Promise<boolean>((resolve) => {
+                chrome.permissions.contains({ origins }, resolve)
+            }),
+        origins
+    )
+    expect(hasPermission).toBe(false)
+    // The permission dialog belongs to Chromium's native UI. Simulate denying it in headless CI.
+    await page.evaluate(() => {
+        Object.defineProperty(chrome.permissions, 'request', {
+            value: (permissions: chrome.permissions.Permissions, callback: (granted: boolean) => void) => {
+                document.documentElement.dataset.webdavRequestedOrigins = JSON.stringify(permissions.origins)
+                callback(false)
+            },
+        })
+    })
+    await page.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await page.locator('#webdav-url').fill(url)
+    await page.locator('#webdav-passphrase').fill('browser test passphrase')
+    await page.getByRole('button', { name: 'Sync now' }).click()
+    await expect(page.getByRole('status')).toHaveText('Allow access to this WebDAV host to sync settings.')
+    await expect(page.locator('html')).toHaveAttribute('data-webdav-requested-origins', JSON.stringify(origins))
+    expect(requests).toBe(0)
 })
