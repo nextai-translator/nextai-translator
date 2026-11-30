@@ -232,5 +232,13 @@
     "{{voice}} is ready": "{{voice}} hazır",
     "Failed to download {{voice}}": "{{voice}} indirilemedi",
     "Back": "Geri",
-    "Forward": "İleri"
+    "Forward": "İleri",
+    "Sync now": "Şimdi eşitle",
+    "Automatic sync interval": "Otomatik eşitleme aralığı",
+    "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.": "Otomatik eşitleme, WebDAV parolanızı ve şifreleme parolanızı bu cihazdaki uygulama veya tarayıcı profilinde saklar.",
+    "Off": "Kapalı",
+    "{{minutes}} min": "{{minutes}} dk",
+    "1 hour": "1 saat",
+    "Last successful sync: {{time}}": "Son başarılı eşitleme: {{time}}",
+    "Automatic sync found a conflict. Select Sync now to review it.": "Otomatik eşitleme bir çakışma buldu. İncelemek için Şimdi eşitle’yi seçin."
 }

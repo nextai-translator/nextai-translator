@@ -1,3 +1,4 @@
+import './webdav'
 /* eslint-disable no-case-declarations */
 import browser from 'webextension-polyfill'
 import { BackgroundEventNames } from '../../common/background/eventnames'

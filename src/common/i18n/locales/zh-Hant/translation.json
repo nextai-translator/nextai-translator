@@ -252,5 +252,13 @@
     "Failed to download {{voice}}": "{{voice}}下載失敗",
     "Back": "後退",
     "Forward": "前進",
-    "Open full translator": "開啟完整翻譯視窗"
+    "Open full translator": "開啟完整翻譯視窗",
+    "Sync now": "立即同步",
+    "Automatic sync interval": "自動同步間隔",
+    "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.": "啟用自動同步後，WebDAV 密碼和加密通行片語會儲存在此裝置的應用程式或瀏覽器設定檔。",
+    "Off": "關閉",
+    "{{minutes}} min": "{{minutes}} 分鐘",
+    "1 hour": "1 小時",
+    "Last successful sync: {{time}}": "上次同步成功時間：{{time}}",
+    "Automatic sync found a conflict. Select Sync now to review it.": "自動同步發現衝突。請選擇「立即同步」檢視並處理。"
 }

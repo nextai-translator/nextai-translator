@@ -2,6 +2,7 @@ import Dexie, { Table } from 'dexie'
 import { TranslateMode } from '../translate'
 import { LangCode } from '../lang'
 import { Provider } from '../engines'
+import type { WebDAVSyncState } from '../webdav-schedule'
 
 export interface VocabularyItem {
     word: string
@@ -54,6 +55,7 @@ export class LocalDB extends Dexie {
     vocabulary!: Table<VocabularyItem>
     action!: Table<Action>
     history!: Table<HistoryItem>
+    webdav!: Table<WebDAVSyncState, string>
 
     constructor() {
         super('openai-translator')
@@ -67,6 +69,7 @@ export class LocalDB extends Dexie {
             history:
                 '++id, createdAt, updatedAt, text, translatedText, sourceLang, targetLang, actionId, actionMode, favorite',
         })
+        this.version(6).stores({ webdav: '' })
     }
 }
 

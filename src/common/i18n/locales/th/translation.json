@@ -231,5 +231,13 @@
     "{{voice}} is ready": "{{voice}} พร้อมใช้งานแล้ว",
     "Failed to download {{voice}}": "ดาวน์โหลด {{voice}} ไม่สำเร็จ",
     "Back": "ย้อนกลับ",
-    "Forward": "ไปข้างหน้า"
+    "Forward": "ไปข้างหน้า",
+    "Sync now": "ซิงค์ตอนนี้",
+    "Automatic sync interval": "ช่วงเวลาซิงค์อัตโนมัติ",
+    "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.": "เมื่อเปิดการซิงค์อัตโนมัติ รหัสผ่าน WebDAV และวลีรหัสผ่านสำหรับการเข้ารหัสจะถูกเก็บไว้ในโปรไฟล์แอปหรือเบราว์เซอร์บนอุปกรณ์นี้",
+    "Off": "ปิด",
+    "{{minutes}} min": "{{minutes}} นาที",
+    "1 hour": "1 ชั่วโมง",
+    "Last successful sync: {{time}}": "ซิงค์สำเร็จล่าสุด: {{time}}",
+    "Automatic sync found a conflict. Select Sync now to review it.": "การซิงค์อัตโนมัติพบข้อขัดแย้ง เลือกซิงค์ตอนนี้เพื่อตรวจสอบ"
 }

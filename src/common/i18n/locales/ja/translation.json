@@ -232,5 +232,13 @@
     "{{voice}} is ready": "{{voice}}の準備ができました",
     "Failed to download {{voice}}": "{{voice}}のダウンロードに失敗しました",
     "Back": "戻る",
-    "Forward": "進む"
+    "Forward": "進む",
+    "Sync now": "今すぐ同期",
+    "Automatic sync interval": "自動同期間隔",
+    "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.": "自動同期を有効にすると、WebDAV のパスワードと暗号化パスフレーズがこの端末のアプリまたはブラウザーのプロファイルに保存されます。",
+    "Off": "オフ",
+    "{{minutes}} min": "{{minutes}} 分",
+    "1 hour": "1 時間",
+    "Last successful sync: {{time}}": "前回の同期成功：{{time}}",
+    "Automatic sync found a conflict. Select Sync now to review it.": "自動同期で競合が見つかりました。「今すぐ同期」を選んで確認してください。"
 }
