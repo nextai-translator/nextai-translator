@@ -279,5 +279,6 @@
     "Use a WebDAV directory that exists and allows writing, then sync again.": "请填写已有且可写的 WebDAV 目录，再重新同步。",
     "Could not create the app folder on WebDAV (HTTP {{status}}).": "无法创建 WebDAV 应用目录（HTTP {{status}}）。",
     "Use the same passphrase of at least {{length}} characters on each device to protect API keys and settings.": "请在每台设备上使用相同且至少 {{length}} 个字符的口令来保护 API 密钥和设置。",
-    "Action: {{name}} ({{key}})": "操作：{{name}}（{{key}}）"
+    "Action: {{name}} ({{key}})": "操作：{{name}}（{{key}}）",
+    "Open full translator": "打开完整翻译窗口"
 }

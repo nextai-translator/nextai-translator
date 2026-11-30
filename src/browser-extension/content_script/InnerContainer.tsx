@@ -1,5 +1,5 @@
 import { computePosition, shift, flip, offset, type ReferenceElement, size } from '@floating-ui/dom'
-import { PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
+import { PropsWithChildren, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Draggable, { DraggableData, DraggableEvent } from 'react-draggable'
 import {
     documentPadding,
@@ -68,6 +68,9 @@ export default function InnerContainer({ children, reference, compact }: Props) 
             strategy: 'fixed',
         })
 
+        if (!draggableRef.current || draggedRef.current) {
+            return
+        }
         Object.assign(draggableRef.current.style, {
             left: `${Math.max(documentPadding, x)}px`,
             top: `${Math.max(documentPadding, y)}px`,
@@ -104,29 +107,33 @@ export default function InnerContainer({ children, reference, compact }: Props) 
         }
     }, [reference, updatePosition])
 
-    if (compact) {
-        return (
-            <div
-                ref={draggableRef}
-                className={styles.container}
-                id={popupCardInnerContainerId}
-                style={{ minWidth: 'auto', minHeight: 'auto', width: 'max-content', resize: 'none' }}
-            >
-                {children}
-            </div>
-        )
-    }
+    useLayoutEffect(() => {
+        if (compact || !draggedRef.current || !draggableRef.current) {
+            return
+        }
+        // The full card can be larger than the compact card at the same position.
+        const { left, top, width, height } = draggableRef.current.getBoundingClientRect()
+        const x = Math.max(documentPadding, Math.min(left, window.innerWidth - width - documentPadding))
+        const y = Math.max(documentPadding, Math.min(top, window.innerHeight - height - documentPadding))
+        setPosition((current) => ({ x: current.x + x - left, y: current.y + y - top }))
+    }, [compact])
 
     return (
         <Draggable
             nodeRef={draggableRef}
             handle={dragRegionSelector}
+            cancel='button'
             bounds='html'
             position={position}
             onDrag={handleOnDrag}
             onMouseDown={handleResizeStart}
         >
-            <div ref={draggableRef} className={styles.container} id={popupCardInnerContainerId}>
+            <div
+                ref={draggableRef}
+                className={styles.container}
+                id={popupCardInnerContainerId}
+                style={compact ? { minWidth: 'auto', minHeight: 'auto', resize: 'none' } : undefined}
+            >
                 {children}
             </div>
         </Draggable>

@@ -2,10 +2,10 @@ import '../enable-dev-hmr'
 import * as utils from '@/common/utils'
 import React from 'react'
 import icon from '@/common/assets/images/icon.png'
-import { popupCardID, popupCardOffset, popupThumbID, zIndex } from './consts'
+import { containerID, popupCardID, popupCardOffset, popupThumbID, zIndex } from './consts'
 import { Translator } from '@/common/components/Translator'
 import { InlineLookupContainer } from './InlineLookupContainer'
-import { getContainer, queryPopupCardElement, queryPopupThumbElement } from './utils'
+import { getContainer, queryPopupThumbElement } from './utils'
 import { create } from 'jss'
 import preset from 'jss-preset-default'
 import { JssProvider, createGenerateId } from 'react-jss'
@@ -23,7 +23,15 @@ import InnerContainer from './InnerContainer'
 import TitleBar from './TitleBar'
 import { setExternalOriginalText } from '@/common/store'
 
-let root: Root | null = null
+interface PopupCard {
+    element: HTMLDivElement
+    root: Root
+    pinned: boolean
+    updateText: (text: string) => void
+}
+
+let activePopup: PopupCard | null = null
+let popupRequest = 0
 const generateId = createGenerateId()
 const hidePopupThumbTimer: number | null = null
 
@@ -37,11 +45,6 @@ async function popupThumbClickHandler(event: UserEventType) {
     showPopupCard($popupThumb, $popupThumb.dataset['text'] || '')
 }
 
-async function removeContainer() {
-    const $container = await getContainer()
-    $container.remove()
-}
-
 async function hidePopupThumb() {
     const $popupThumb: HTMLDivElement | null = await queryPopupThumbElement()
     if (!$popupThumb) {
@@ -50,17 +53,14 @@ async function hidePopupThumb() {
     $popupThumb.style.visibility = 'hidden'
 }
 
-async function hidePopupCard() {
-    const $popupCard: HTMLDivElement | null = await queryPopupCardElement()
-    if (!$popupCard) {
-        return
+function hidePopupCard() {
+    ++popupRequest
+    if (activePopup) {
+        speechSynthesis.cancel()
+        activePopup.root.unmount()
+        activePopup = null
+        document.getElementById(containerID)?.remove()
     }
-    speechSynthesis.cancel()
-    if (root) {
-        root.unmount()
-        root = null
-    }
-    removeContainer()
 }
 
 async function createPopupCard() {
@@ -87,18 +87,26 @@ async function createPopupCard() {
 }
 
 async function showPopupCard(reference: ReferenceElement, text: string, autoFocus: boolean | undefined = false) {
-    const $popupThumb: HTMLDivElement | null = await queryPopupThumbElement()
-    if ($popupThumb) {
-        $popupThumb.style.visibility = 'hidden'
+    const request = ++popupRequest
+    const $popupThumb = await queryPopupThumbElement()
+    const settings = await utils.getSettings()
+    if (request !== popupRequest) return
+    if ($popupThumb) $popupThumb.style.visibility = 'hidden'
+
+    if (activePopup?.pinned && activePopup.element.isConnected) {
+        activePopup.updateText(text)
+        return
+    }
+    if (activePopup) {
+        activePopup.root.unmount()
+        activePopup.element.remove()
+        activePopup = null
     }
 
-    const settings = await utils.getSettings()
-    let $popupCard = await queryPopupCardElement()
-    if ($popupCard && settings.pinned) {
-        setExternalOriginalText(text)
+    const $popupCard = await createPopupCard()
+    if (request !== popupRequest) {
+        $popupCard.remove()
         return
-    } else {
-        $popupCard = await createPopupCard()
     }
 
     const engine = new Styletron({
@@ -113,39 +121,78 @@ async function showPopupCard(reference: ReferenceElement, text: string, autoFocu
     ;(window as any).__IS_OT_BROWSER_EXTENSION_CONTENT_SCRIPT__ = true
     const isUserscript = utils.isUserscript()
     const JSS = JssProvider
-    root = createRoot($popupCard)
-    const isCompact = settings.useCompactLookup ?? false
-    root.render(
-        <React.StrictMode>
-            <GlobalSuspense>
-                <JSS jss={jss} generateId={generateId} classNamePrefix='__yetone-nextai-translator-jss-'>
-                    <StyletronProvider value={engine}>
-                        <LayersManager>
-                            <InnerContainer reference={reference} compact={isCompact}>
-                                {isCompact ? (
-                                    <InlineLookupContainer text={text} onClose={hidePopupCard} />
-                                ) : (
-                                    <>
-                                        <TitleBar pinned={settings.pinned} onClose={hidePopupCard} engine={engine} />
-                                        <Translator
-                                            engine={engine}
-                                            autoFocus={autoFocus}
-                                            showSettingsIcon
-                                            defaultShowSettings={isUserscript}
-                                            showLogo={false}
-                                        />
-                                    </>
-                                )}
-                            </InnerContainer>
-                        </LayersManager>
-                    </StyletronProvider>
-                </JSS>
-            </GlobalSuspense>
-        </React.StrictMode>
-    )
-    if (!isCompact) {
-        setExternalOriginalText(text)
+    let isCompact = settings.useCompactLookup ?? false
+    const popup: PopupCard = {
+        element: $popupCard,
+        root: createRoot($popupCard),
+        pinned: settings.pinned ?? false,
+        updateText(nextText) {
+            text = nextText
+            if (isCompact) {
+                render()
+            } else {
+                setExternalOriginalText(text)
+            }
+        },
     }
+    activePopup = popup
+
+    function togglePin() {
+        popup.pinned = !popup.pinned
+        render()
+        utils.setSettings({ pinned: popup.pinned }).catch(console.error)
+    }
+
+    function expand() {
+        isCompact = false
+        setExternalOriginalText(text)
+        render()
+    }
+
+    function render() {
+        popup.root.render(
+            <React.StrictMode>
+                <GlobalSuspense>
+                    <JSS jss={jss} generateId={generateId} classNamePrefix='__yetone-nextai-translator-jss-'>
+                        <StyletronProvider value={engine}>
+                            <LayersManager>
+                                <InnerContainer reference={reference} compact={isCompact}>
+                                    {isCompact ? (
+                                        <InlineLookupContainer
+                                            text={text}
+                                            pinned={popup.pinned}
+                                            onTogglePin={togglePin}
+                                            onExpand={expand}
+                                            onClose={hidePopupCard}
+                                        />
+                                    ) : (
+                                        <>
+                                            <TitleBar
+                                                pinned={popup.pinned}
+                                                onTogglePin={togglePin}
+                                                onClose={hidePopupCard}
+                                                engine={engine}
+                                            />
+                                            <Translator
+                                                engine={engine}
+                                                autoFocus={autoFocus}
+                                                showSettingsIcon
+                                                defaultShowSettings={isUserscript && !settings.useCompactLookup}
+                                                showLogo={false}
+                                            />
+                                        </>
+                                    )}
+                                </InnerContainer>
+                            </LayersManager>
+                        </StyletronProvider>
+                    </JSS>
+                </GlobalSuspense>
+            </React.StrictMode>
+        )
+    }
+
+    if (!isCompact) setExternalOriginalText(text)
+    render()
 }
 
 async function showPopupThumb(text: string, x: number, y: number) {
@@ -245,11 +292,10 @@ async function main() {
         }
     })
 
-    const mouseDownHandler = async (event: UserEventType) => {
+    const mouseDownHandler = (event: UserEventType) => {
         mousedownTarget = event.target
-        const settings = await utils.getSettings()
         hidePopupThumb()
-        if (!settings.pinned) {
+        if (!activePopup?.pinned) {
             hidePopupCard()
         }
     }

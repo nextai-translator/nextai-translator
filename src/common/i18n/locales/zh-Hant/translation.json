@@ -249,5 +249,6 @@
     "{{voice}} is ready": "{{voice}}已就緒",
     "Failed to download {{voice}}": "{{voice}}下載失敗",
     "Back": "後退",
-    "Forward": "前進"
+    "Forward": "前進",
+    "Open full translator": "開啟完整翻譯視窗"
 }
