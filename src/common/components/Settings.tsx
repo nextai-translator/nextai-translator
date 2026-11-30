@@ -16,7 +16,7 @@ import { Button, ButtonProps } from 'baseui-sd/button'
 import { TranslateMode, APIModel } from '../translate'
 import { Select, Value, Option, SelectProps, Options } from 'baseui-sd/select'
 import { Combobox } from 'baseui-sd/combobox'
-import ChevronDown from 'baseui-sd/icon/chevron-down'
+import TriangleDown from 'baseui-sd/icon/triangle-down'
 import { SpinnerIcon } from './SpinnerIcon'
 import { Checkbox } from 'baseui-sd/checkbox'
 import { LangCode, supportedLanguages } from '../lang'
@@ -25,8 +25,8 @@ import { createUseStyles } from 'react-jss'
 import clsx from 'clsx'
 import { ISettings, IThemedStyleProps, LanguageDetectionEngine, ProxyProtocol, ThemeType } from '../types'
 import { useTheme } from '../hooks/useTheme'
-import { IoCloseCircle, IoRefreshSharp, IoSettingsOutline } from 'react-icons/io5'
-import { useTranslation } from 'react-i18next'
+import { IoCloseCircle, IoRefreshSharp, IoSettingsOutline, IoSyncOutline } from 'react-icons/io5'
+import { Trans, useTranslation } from 'react-i18next'
 import AppConfig from '../../../package.json'
 import { useSettings } from '../hooks/useSettings'
 import { defaultTTSProvider, langCode2TTSLang, ttsLangTestTextMap } from '../tts'
@@ -73,6 +73,9 @@ import { filterModelOptions } from './model-option-filter'
 import { isMacOS } from '../utils'
 import NumberInput from './NumberInput'
 import { WebDAVSettings } from './WebDAVSettings'
+import { SettingsGroup, SettingsRow } from './SettingsRow'
+import settingsRowStyles from './SettingsRow.module.css'
+import { SegmentedControl } from './SegmentedControl'
 import { settingKeys } from '../settings-schema'
 import { SyncError, type SettingsChanges } from '../webdav-sync'
 import { applyWebDAVChanges, getWebDAVState, withWebDAVLock } from '../webdav-schedule'
@@ -175,23 +178,11 @@ function ThemeTypeSelector({ value, onChange, onBlur }: IThemeTypeSelectorProps)
     const { t } = useTranslation()
 
     return (
-        <Select
-            size='compact'
+        <SegmentedControl<ThemeType>
+            aria-label={t('Theme')}
+            value={value}
+            onChange={onChange}
             onBlur={onBlur}
-            searchable={false}
-            clearable={false}
-            value={
-                value
-                    ? [
-                          {
-                              id: value,
-                          },
-                      ]
-                    : []
-            }
-            onChange={(params) => {
-                onChange?.(params.value[0].id as ThemeType)
-            }}
             options={[
                 { label: t('Follow the System'), id: 'followTheSystem' },
                 { label: t('Dark'), id: 'dark' },
@@ -211,23 +202,11 @@ function LanguageDetectionEngineSelector({ value, onChange, onBlur }: ILanguageD
     const { t } = useTranslation()
 
     return (
-        <Select
-            size='compact'
+        <SegmentedControl<LanguageDetectionEngine>
+            aria-label={t('Language detection engine')}
+            value={value}
+            onChange={onChange}
             onBlur={onBlur}
-            searchable={false}
-            clearable={false}
-            value={
-                value
-                    ? [
-                          {
-                              id: value,
-                          },
-                      ]
-                    : []
-            }
-            onChange={(params) => {
-                onChange?.(params.value[0].id as LanguageDetectionEngine)
-            }}
             options={[
                 { label: t('Baidu'), id: 'baidu' },
                 { label: t('Google'), id: 'google' },
@@ -248,18 +227,14 @@ function MiniMaxAPIURLSelector({ value, onChange, onBlur }: IMiniMaxAPIURLSelect
     const { t } = useTranslation()
 
     return (
-        <Select
-            size='compact'
+        <SegmentedControl<string>
+            aria-label={t('API URL')}
+            value={value || utils.miniMaxGlobalAPIURL}
+            onChange={onChange}
             onBlur={onBlur}
-            searchable={false}
-            clearable={false}
-            value={[{ id: value || utils.miniMaxGlobalAPIURL }]}
-            onChange={(params) => {
-                onChange?.(params.value[0].id as string)
-            }}
             options={[
-                { label: `${t('Global')} (api.minimax.io)`, id: utils.miniMaxGlobalAPIURL },
-                { label: `${t('Mainland China')} (api.minimaxi.com)`, id: utils.miniMaxChinaAPIURL },
+                { label: t('Global'), title: 'api.minimax.io', id: utils.miniMaxGlobalAPIURL },
+                { label: t('Mainland China'), title: 'api.minimaxi.com', id: utils.miniMaxChinaAPIURL },
             ]}
         />
     )
@@ -275,16 +250,14 @@ function ThinkingLevelSelector({ value, onChange, onBlur }: IThinkingLevelSelect
     const { t } = useTranslation()
 
     return (
-        <Select
-            size='compact'
-            onBlur={onBlur}
-            searchable={false}
-            clearable={false}
-            value={value ? [{ id: value }] : [{ id: 'medium' }]}
-            onChange={(params) => {
-                onChange?.(params.value[0]?.id as string)
+        <SegmentedControl<string>
+            aria-label={t('Thinking Level')}
+            value={value || 'medium'}
+            onChange={(level) => {
+                onChange?.(level)
                 onBlur?.()
             }}
+            onBlur={onBlur}
             options={[
                 { id: 'low', label: t('Low') },
                 { id: 'medium', label: t('Medium') },
@@ -295,20 +268,12 @@ function ThinkingLevelSelector({ value, onChange, onBlur }: IThinkingLevelSelect
 }
 
 const useTTSSettingsStyles = createUseStyles({
-    label: (props: IThemedStyleProps) => ({
-        color: props.theme.colors.contentPrimary,
-        fontWeight: 500,
-    }),
     voiceSelector: {
         display: 'flex',
+        flexWrap: 'wrap',
         alignItems: 'center',
         gap: '6px',
         width: '100%',
-    },
-    formControl: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
     },
     tickBar: (props: IThemedStyleProps) => ({
         color: props.theme.colors.contentPrimary,
@@ -376,8 +341,9 @@ interface ITTSVoicesSettingsProps {
 const ttsProviderOptions: {
     label: string
     id: TTSProvider
+    title?: string
 }[] = [
-    { label: 'Local TTS (MeloTTS / Kokoro)', id: 'LocalTTS' },
+    { label: 'Local TTS', title: 'MeloTTS / Kokoro', id: 'LocalTTS' },
     // Edge TTS is hidden while its public endpoint is unusable; stored
     // 'EdgeTTS' selections are migrated to 'LocalTTS' in getSettings.
     { label: 'System Default', id: 'WebSpeech' },
@@ -575,28 +541,17 @@ function TTSVoicesSettings({ value, onChange, onBlur }: ITTSVoicesSettingsProps)
     )
 
     return (
-        <div
-            style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 20,
-                marginTop: 20,
-            }}
-        >
-            <div className={styles.formControl}>
-                <label className={styles.label}>{t('Provider')}</label>
-                <Select
-                    size='compact'
-                    clearable={false}
-                    searchable={false}
-                    options={ttsProviderOptions}
-                    value={[{ id: value?.provider ?? defaultTTSProvider }]}
-                    onChange={({ option }) => handleChangeProvider(option?.id as TTSProvider)}
+        <>
+            <SettingsRow label={t('Provider')}>
+                <SegmentedControl
+                    aria-label={t('Provider')}
+                    options={ttsProviderOptions.map((option) => ({ ...option, label: t(option.label) }))}
+                    value={value?.provider ?? defaultTTSProvider}
+                    onChange={handleChangeProvider}
                     onBlur={onBlur}
                 />
-            </div>
-            <div className={styles.formControl}>
-                <label className={styles.label}>{t('Rate')}</label>
+            </SettingsRow>
+            <SettingsRow label={t('Rate')}>
                 <Slider
                     min={1}
                     max={20}
@@ -614,9 +569,8 @@ function TTSVoicesSettings({ value, onChange, onBlur }: ITTSVoicesSettingsProps)
                         ),
                     }}
                 />
-            </div>
-            <div className={styles.formControl}>
-                <label className={styles.label}>{t('Volume')}</label>
+            </SettingsRow>
+            <SettingsRow label={t('Volume')}>
                 <Slider
                     min={0}
                     max={100}
@@ -634,121 +588,122 @@ function TTSVoicesSettings({ value, onChange, onBlur }: ITTSVoicesSettingsProps)
                         ),
                     }}
                 />
-            </div>
-            <div className={styles.formControl}>
-                <label className={styles.label}>{t('Voice')}</label>
-                <div
-                    style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 10,
-                    }}
-                >
-                    {isVoicesLoading && <Skeleton rows={6} height='300px' width='100%' animation />}
-                    {!isVoicesLoading &&
-                        (value?.voices ?? []).map(({ lang, voice }) => {
-                            const langOptions = getLangOptions(lang)
-                            const selectedLang = langOptions.find((opt) => opt.id === lang)
-                            const voiceOptions = getVoiceOptions(lang)
-                            const selectedVoice = voiceOptions.find((opt) => opt.id === voice)
-                            return (
-                                <div className={styles.voiceSelector} key={lang}>
-                                    <Select
-                                        key={`lang-${lang}`}
-                                        size='mini'
-                                        clearable={false}
-                                        options={langOptions}
-                                        placeholder={t('Please select a language')}
-                                        overrides={{
-                                            Root: {
-                                                style: {
-                                                    width: '115px',
-                                                    flexShrink: 0,
-                                                },
-                                            },
-                                        }}
-                                        onChange={({ option }) => handleChangeLang(lang, option?.id as LangCode)}
-                                        value={selectedLang ? [{ id: selectedLang.id }] : undefined}
-                                    />
-                                    <Select
-                                        size='mini'
-                                        options={voiceOptions}
-                                        placeholder={t('Please select a voice')}
-                                        overrides={{
-                                            Root: {
-                                                style: {
-                                                    flexShrink: 1,
-                                                    minWidth: '215px',
-                                                },
-                                            },
-                                        }}
-                                        value={selectedVoice ? [{ id: selectedVoice.id }] : undefined}
-                                        onChange={({ option }) => handleChangeVoice(lang, option?.id as string)}
-                                        clearable={false}
-                                        onBlur={onBlur}
-                                        autoFocus={!selectedVoice}
-                                    />
-                                    <Button
-                                        shape='circle'
-                                        size='mini'
-                                        overrides={{
-                                            Root: {
-                                                style: {
-                                                    flexShrink: 0,
-                                                },
-                                            },
-                                        }}
-                                        onClick={(e) => {
-                                            e.preventDefault()
-                                            e.stopPropagation()
-                                            handleDeleteLang(lang)
-                                        }}
-                                    >
-                                        <RiDeleteBin5Line size={12} />
-                                    </Button>
-                                </div>
-                            )
-                        })}
-                </div>
-                <div
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                        marginTop: 10,
-                    }}
-                >
-                    {showLangSelector && (
-                        <Select
-                            size='mini'
-                            placeholder={t('Please select a language')}
-                            clearable={false}
-                            options={getLangOptions('')}
-                            onChange={({ option }) => handleAddLang(option?.id as LangCode)}
-                            autoFocus
-                        />
-                    )}
-                    <Button
-                        size='mini'
-                        overrides={{
-                            Root: {
-                                style: {
-                                    flexShrink: 0,
-                                },
-                            },
-                        }}
-                        startEnhancer={() => <IoMdAdd size={12} />}
-                        onClick={(e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            setShowLangSelector(true)
+            </SettingsRow>
+            <SettingsRow label={t('Voice')} wide>
+                <div>
+                    <div
+                        style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 10,
                         }}
                     >
-                        {t('Add')}
-                    </Button>
+                        {isVoicesLoading && <Skeleton rows={6} height='300px' width='100%' animation />}
+                        {!isVoicesLoading &&
+                            (value?.voices ?? []).map(({ lang, voice }) => {
+                                const langOptions = getLangOptions(lang)
+                                const selectedLang = langOptions.find((opt) => opt.id === lang)
+                                const voiceOptions = getVoiceOptions(lang)
+                                const selectedVoice = voiceOptions.find((opt) => opt.id === voice)
+                                return (
+                                    <div className={styles.voiceSelector} key={lang}>
+                                        <Select
+                                            key={`lang-${lang}`}
+                                            size='mini'
+                                            clearable={false}
+                                            options={langOptions}
+                                            placeholder={t('Please select a language')}
+                                            overrides={{
+                                                Root: {
+                                                    style: {
+                                                        flex: '1 1 128px',
+                                                        minWidth: 0,
+                                                    },
+                                                },
+                                            }}
+                                            onChange={({ option }) => handleChangeLang(lang, option?.id as LangCode)}
+                                            value={selectedLang ? [{ id: selectedLang.id }] : undefined}
+                                        />
+                                        <Select
+                                            size='mini'
+                                            options={voiceOptions}
+                                            placeholder={t('Please select a voice')}
+                                            overrides={{
+                                                Root: {
+                                                    style: {
+                                                        flex: '2 1 180px',
+                                                        minWidth: 0,
+                                                    },
+                                                },
+                                            }}
+                                            value={selectedVoice ? [{ id: selectedVoice.id }] : undefined}
+                                            onChange={({ option }) => handleChangeVoice(lang, option?.id as string)}
+                                            clearable={false}
+                                            onBlur={onBlur}
+                                            autoFocus={!selectedVoice}
+                                        />
+                                        <Button
+                                            shape='circle'
+                                            size='mini'
+                                            overrides={{
+                                                Root: {
+                                                    style: {
+                                                        flexShrink: 0,
+                                                    },
+                                                },
+                                            }}
+                                            onClick={(e) => {
+                                                e.preventDefault()
+                                                e.stopPropagation()
+                                                handleDeleteLang(lang)
+                                            }}
+                                        >
+                                            <RiDeleteBin5Line size={12} />
+                                        </Button>
+                                    </div>
+                                )
+                            })}
+                    </div>
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            marginTop: 10,
+                        }}
+                    >
+                        {showLangSelector && (
+                            <Select
+                                size='mini'
+                                placeholder={t('Please select a language')}
+                                clearable={false}
+                                options={getLangOptions('')}
+                                onChange={({ option }) => handleAddLang(option?.id as LangCode)}
+                                autoFocus
+                            />
+                        )}
+                        <Button
+                            size='mini'
+                            overrides={{
+                                Root: {
+                                    style: {
+                                        flexShrink: 0,
+                                    },
+                                },
+                            }}
+                            startEnhancer={() => <IoMdAdd size={12} />}
+                            onClick={(e) => {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                setShowLangSelector(true)
+                            }}
+                        >
+                            {t('Add')}
+                        </Button>
+                    </div>
                 </div>
-            </div>
-        </div>
+            </SettingsRow>
+        </>
     )
 }
 
@@ -759,31 +714,18 @@ interface IProxyProtocolProps {
 }
 
 function ProxyProtocolSelector({ value, onChange, onBlur }: IProxyProtocolProps) {
-    const options = [
-        { label: 'HTTP', id: 'HTTP' },
-        { label: 'HTTPS', id: 'HTTPS' },
-    ]
+    const { t } = useTranslation()
 
     return (
-        <Select
-            size='compact'
+        <SegmentedControl<ProxyProtocol>
+            aria-label={t('Protocol')}
+            value={value}
+            onChange={onChange}
             onBlur={onBlur}
-            searchable={false}
-            clearable={false}
-            value={
-                value
-                    ? [
-                          {
-                              id: value,
-                              label: options.find((option) => option.id === value)?.label || 'HTTP',
-                          },
-                      ]
-                    : undefined
-            }
-            onChange={(params) => {
-                onChange?.(params.value[0].id as ProxyProtocol)
-            }}
-            options={options}
+            options={[
+                { label: 'HTTP', id: 'HTTP' },
+                { label: 'HTTPS', id: 'HTTPS' },
+            ]}
         />
     )
 }
@@ -953,7 +895,7 @@ export function APIModelSelector({
                     gap: 4,
                 }}
             >
-                <div style={{ flexGrow: 1 }}>
+                <div style={{ flex: '1 1 0', minWidth: 0 }}>
                     <Combobox
                         // Every provider's selector is mounted inside a
                         // display:none block, where baseui's listboxWidth memo
@@ -981,23 +923,16 @@ export function APIModelSelector({
                                 style={{
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    gap: 3,
-                                    paddingTop: 4,
-                                    paddingBottom: 4,
+                                    gap: 2,
+                                    minWidth: 0,
+                                    overflowWrap: 'anywhere',
                                 }}
                             >
-                                <div
-                                    style={{
-                                        fontSize: '14px',
-                                        color: theme.colors.contentPrimary,
-                                    }}
-                                >
-                                    {option.name}
-                                </div>
+                                <div>{option.name}</div>
                                 {option.description && (
                                     <div
                                         style={{
-                                            fontSize: '12px',
+                                            fontSize: '0.85em',
                                             color: theme.colors.contentTertiary,
                                         }}
                                     >
@@ -1010,33 +945,31 @@ export function APIModelSelector({
                         overrides={{
                             Input: {
                                 props: {
-                                    // A visible dropdown affordance; its click
-                                    // bubbles to the combobox container, which
-                                    // opens the listbox.
-                                    endEnhancer: <ChevronDown size={20} />,
-                                    overrides: {
-                                        // Match the Select rows: baseui pads the
-                                        // enhancer 10px each side and the input 14px,
-                                        // which left a visibly wider gap between the
-                                        // chevron and the input edge than the Select
-                                        // arrow has.
+                                    'aria-label': t('API Model'),
+                                    'endEnhancer': <TriangleDown size={16} aria-hidden='true' />,
+                                    'overrides': {
+                                        Root: {
+                                            // Base Web adds extra outer padding for input enhancers.
+                                            style: { paddingLeft: '0', paddingRight: '0' },
+                                        },
                                         EndEnhancer: {
                                             style: {
-                                                paddingLeft: '0',
-                                                paddingRight: '0',
-                                            },
-                                        },
-                                        Root: {
-                                            style: {
-                                                paddingRight: '12px',
+                                                paddingLeft: theme.direction === 'rtl' ? theme.sizing.scale500 : '0',
+                                                paddingRight: theme.direction === 'rtl' ? '0' : theme.sizing.scale500,
+                                                color: theme.colors.contentPrimary,
                                             },
                                         },
                                         Input: {
-                                            style: {
-                                                paddingLeft: '12px',
-                                            },
+                                            style: { paddingInlineStart: theme.sizing.scale400 },
                                         },
                                     },
+                                },
+                            },
+                            ListBox: {
+                                style: {
+                                    backgroundColor: theme.colors.menuFill,
+                                    borderRadius: theme.borders.popoverBorderRadius,
+                                    paddingBlock: theme.sizing.scale300,
                                 },
                             },
                             ListItem: {
@@ -1044,9 +977,13 @@ export function APIModelSelector({
                                     // The default list item height is fixed and
                                     // too small for the two-line model entries,
                                     // making rows overlap.
+                                    ...theme.typography.font200,
                                     height: 'auto',
-                                    paddingTop: '6px',
-                                    paddingBottom: '6px',
+                                    minHeight: '30px',
+                                    boxSizing: 'border-box',
+                                    padding: `${theme.sizing.scale300} ${theme.sizing.scale600}`,
+                                    color: theme.colors.menuFontDefault,
+                                    cursor: 'pointer',
                                 },
                                 props: {
                                     // WebKit reports relatedTarget=null when a
@@ -1067,6 +1004,7 @@ export function APIModelSelector({
                 <Button
                     size='compact'
                     kind='secondary'
+                    className={settingsRowStyles.modelRefresh}
                     onClick={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
@@ -1318,21 +1256,30 @@ const useStyles = createUseStyles({
 const useHotkeyRecorderStyles = createUseStyles({
     'hotkeyRecorder': (props: IThemedStyleProps) => ({
         position: 'relative',
-        height: '34px',
-        lineHeight: '34px',
-        padding: '0 14px',
-        borderRadius: '10px',
-        width: '300px',
+        boxSizing: 'border-box',
+        width: '100%',
+        minHeight: 'var(--settings-control-size)',
+        display: 'flex',
+        alignItems: 'center',
+        padding: '6px 28px 6px 10px',
+        fontSize: 'var(--settings-control-font-size)',
+        lineHeight: 'var(--settings-control-line-height)',
+        borderRadius: '8px',
         cursor: 'pointer',
         border: '1px dashed transparent',
         backgroundColor: props.themeType === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
         color: props.theme.colors.primary,
         transition: 'all 0.2s ease',
     }),
+    'keyText': {
+        minWidth: 0,
+        overflowWrap: 'anywhere',
+    },
     'clearHotkey': {
         position: 'absolute',
-        top: '10px',
-        right: '12px',
+        top: '50%',
+        transform: 'translateY(-50%)',
+        right: '10px',
     },
     'caption': (props: IThemedStyleProps) => ({
         marginTop: '4px',
@@ -1436,7 +1383,7 @@ function HotkeyRecorder({ value, onChange, onBlur, testId }: IHotkeyRecorderProp
                     [styles.recording]: isRecording,
                 })}
             >
-                {hotKeys.join(' + ')}
+                <span className={styles.keyText}>{hotKeys.join(' + ')}</span>
                 {!isRecording && hotKeys.length > 0 ? (
                     <IoCloseCircle
                         className={styles.clearHotkey}
@@ -1609,10 +1556,11 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
     )
 }
 
-const { Form, FormItem, useForm } = createForm<ISettings>()
+const { Form, FormItem, useForm } = createForm<ISettings>({ layout: 'settings' })
 
 interface IInnerSettingsProps {
     showFooter?: boolean
+    showSync?: boolean
     onSave?: (oldSettings: ISettings) => void
     headerPromotionID?: string
     openaiAPIKeyPromotionID?: string
@@ -1637,14 +1585,14 @@ export function Settings({ engine, ...props }: ISettingsProps) {
 
 interface IPerActionModelConfigProps {
     settings: ISettings
+    hidden?: boolean
 }
 
 // Persist selected action across Settings open/close cycles
 let lastSelectedActionId: number | undefined
 
-function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
+function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) {
     const { t } = useTranslation()
-    const { theme } = useTheme()
     const actions = useLiveQuery(() => actionService.list(), [])
     const [selectedActionId, setSelectedActionId] = useState<number | undefined>(lastSelectedActionId)
     const [selectedAction, setSelectedAction] = useState<Action | undefined>(undefined)
@@ -1718,34 +1666,8 @@ function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
     const apiKey = actionProvider ? utils.getAPIKeyForProvider(actionProvider, settings) : undefined
 
     return (
-        <div
-            style={{
-                border: `1px solid ${theme.colors.borderOpaque}`,
-                borderRadius: '8px',
-                padding: '16px',
-                marginBottom: '16px',
-            }}
-        >
-            <div
-                style={{
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    marginBottom: '12px',
-                    color: theme.colors.contentPrimary,
-                }}
-            >
-                {t('Per-Action Model')}
-            </div>
-            <div style={{ marginBottom: '12px' }}>
-                <div
-                    style={{
-                        fontSize: '12px',
-                        marginBottom: '4px',
-                        color: theme.colors.contentSecondary,
-                    }}
-                >
-                    {t('Select an action to configure its model')}
-                </div>
+        <SettingsGroup title={t('Per-Action Model')} hidden={hidden}>
+            <SettingsRow label={t('Select an action to configure its model')}>
                 <Select
                     size='compact'
                     searchable={false}
@@ -1757,10 +1679,14 @@ function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
                     }}
                     options={actionOptions}
                 />
-            </div>
+            </SettingsRow>
             {selectedAction && (
                 <>
-                    <div style={{ marginBottom: '12px' }}>
+                    <SettingsRow
+                        label={t('Use custom model for this action')}
+                        compact
+                        caption={!useCustomModel ? t('Using global settings') : undefined}
+                    >
                         <Checkbox
                             checked={useCustomModel}
                             onChange={(e) => {
@@ -1768,22 +1694,11 @@ function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
                                 setUseCustomModel(checked)
                                 handleSave(actionProvider, actionModel, checked)
                             }}
-                        >
-                            <span style={{ fontSize: '13px' }}>{t('Use custom model for this action')}</span>
-                        </Checkbox>
-                    </div>
-                    {useCustomModel ? (
+                        />
+                    </SettingsRow>
+                    {useCustomModel && (
                         <>
-                            <div style={{ marginBottom: '8px' }}>
-                                <div
-                                    style={{
-                                        fontSize: '12px',
-                                        marginBottom: '4px',
-                                        color: theme.colors.contentSecondary,
-                                    }}
-                                >
-                                    {t('Action Provider')}
-                                </div>
+                            <SettingsRow label={t('Action Provider')}>
                                 <ProviderSelector
                                     value={actionProvider}
                                     onChange={(provider) => {
@@ -1792,17 +1707,8 @@ function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
                                         handleSave(provider, '', true)
                                     }}
                                 />
-                            </div>
-                            <div style={{ marginBottom: '8px' }}>
-                                <div
-                                    style={{
-                                        fontSize: '12px',
-                                        marginBottom: '4px',
-                                        color: theme.colors.contentSecondary,
-                                    }}
-                                >
-                                    {t('Action Model')}
-                                </div>
+                            </SettingsRow>
+                            <SettingsRow label={t('Action Model')}>
                                 <APIModelSelector
                                     currentProvider={actionProvider || settings.provider}
                                     provider={actionProvider || settings.provider}
@@ -1819,18 +1725,9 @@ function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
                                         }
                                     }}
                                 />
-                            </div>
+                            </SettingsRow>
                             {isCustomModelName && (
-                                <div style={{ marginBottom: '8px' }}>
-                                    <div
-                                        style={{
-                                            fontSize: '12px',
-                                            marginBottom: '4px',
-                                            color: theme.colors.contentSecondary,
-                                        }}
-                                    >
-                                        {t('Custom Model Name')}
-                                    </div>
+                                <SettingsRow label={t('Custom Model Name')}>
                                     <Input
                                         size='compact'
                                         placeholder='e.g. claude-sonnet-4-20250514'
@@ -1843,11 +1740,11 @@ function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
                                             handleSave(actionProvider, actionModel, true)
                                         }}
                                     />
-                                </div>
+                                </SettingsRow>
                             )}
                             {actionProvider === 'Claude' && (
                                 <>
-                                    <div style={{ marginBottom: '8px' }}>
+                                    <SettingsRow label={t('Enable Extended Thinking')} compact>
                                         <Checkbox
                                             checked={actionThinking}
                                             onChange={(e) => {
@@ -1861,62 +1758,33 @@ function PerActionModelConfig({ settings }: IPerActionModelConfigProps) {
                                                     actionThinkingLevel
                                                 )
                                             }}
-                                        >
-                                            <span style={{ fontSize: '13px' }}>{t('Enable Extended Thinking')}</span>
-                                        </Checkbox>
-                                    </div>
+                                        />
+                                    </SettingsRow>
                                     {actionThinking && (
-                                        <div style={{ marginBottom: '8px' }}>
-                                            <div
-                                                style={{
-                                                    fontSize: '12px',
-                                                    marginBottom: '4px',
-                                                    color: theme.colors.contentSecondary,
-                                                }}
-                                            >
-                                                {t('Thinking Level')}
-                                            </div>
-                                            <Select
-                                                size='compact'
-                                                searchable={false}
-                                                clearable={false}
-                                                options={[
-                                                    { id: 'low', label: t('Low') },
-                                                    { id: 'medium', label: t('Medium') },
-                                                    { id: 'high', label: t('High') },
-                                                ]}
-                                                value={[{ id: actionThinkingLevel }]}
-                                                onChange={(params) => {
-                                                    const level = params.value[0]?.id as string
+                                        <SettingsRow label={t('Thinking Level')}>
+                                            <ThinkingLevelSelector
+                                                value={actionThinkingLevel}
+                                                onChange={(level) => {
                                                     setActionThinkingLevel(level)
                                                     handleSave(actionProvider, actionModel, true, actionThinking, level)
                                                 }}
                                             />
-                                        </div>
+                                        </SettingsRow>
                                     )}
                                 </>
                             )}
                         </>
-                    ) : (
-                        <div
-                            style={{
-                                fontSize: '12px',
-                                color: theme.colors.contentTertiary,
-                                fontStyle: 'italic',
-                            }}
-                        >
-                            {t('Using global settings')}
-                        </div>
                     )}
                 </>
             )}
-        </div>
+        </SettingsGroup>
     )
 }
 
 export function InnerSettings({
     onSave,
     showFooter = false,
+    showSync = false,
     openaiAPIKeyPromotionID,
     headerPromotionID,
 }: IInnerSettingsProps) {
@@ -1935,7 +1803,7 @@ export function InnerSettings({
     }, [refetchPromotions])
 
     const isTauri = utils.isTauri()
-    const showWebDAV = isTauri || utils.isBrowserExtensionOptions()
+    const showWebDAV = isTauri || utils.isBrowserExtensionOptions() || showSync
     const registerFocusListener = useCallback(
         async (handler: () => void): Promise<UnlistenFn | undefined> => {
             if (!isTauri) {
@@ -2273,7 +2141,7 @@ export function InnerSettings({
             },
         },
         TabList: {
-            style: () => ({}),
+            style: { overflowX: 'auto' },
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             component: function TabsListOverride(props: any) {
                 return (
@@ -2303,10 +2171,17 @@ export function InnerSettings({
                 )
             },
         },
+        ArtworkContainer: {
+            style: { flexShrink: 0 },
+        },
         Tab: {
             style: {
                 'color': theme.colors.black,
                 'background': 'transparent',
+                'flexGrow': 1,
+                'flexShrink': 0,
+                'flexBasis': 'auto',
+                'whiteSpace': 'nowrap',
                 ':hover': {
                     background: 'rgba(255, 255, 255, 0.35) !important',
                 },
@@ -2556,7 +2431,7 @@ export function InnerSettings({
                     onChange={({ activeKey }) => {
                         setActiveTab(activeKey as string)
                     }}
-                    fill='fixed'
+                    fill='intrinsic'
                     renderAll
                 >
                     <Tab
@@ -2609,7 +2484,14 @@ export function InnerSettings({
                             },
                         }}
                     />
-                    {showWebDAV && <Tab title={t('WebDAV Sync')} key='webdav' overrides={tabOverrides} />}
+                    {showWebDAV && (
+                        <Tab
+                            title={t('Sync')}
+                            key='webdav'
+                            artwork={() => <IoSyncOutline size={14} aria-hidden='true' />}
+                            overrides={tabOverrides}
+                        />
+                    )}
                 </Tabs>
             </nav>
             {headerPromotion && !headerPromotionNeverDisplay && (
@@ -2701,14 +2583,43 @@ export function InnerSettings({
                 onValuesChange={onChange}
             >
                 <div>
-                    <div
-                        style={{
-                            display: activeTab === 'general' ? 'block' : 'none',
-                        }}
-                    >
+                    <SettingsGroup title={t('Appearance')} hidden={activeTab !== 'general'}>
                         <FormItem name='i18n' label={t('i18n')}>
                             <Ii18nSelector onBlur={onBlur} />
                         </FormItem>
+                        <FormItem name='themeType' label={t('Theme')}>
+                            <ThemeTypeSelector onBlur={onBlur} />
+                        </FormItem>
+                        <FormItem
+                            compact
+                            name='fontSize'
+                            label={t('Font size')}
+                            caption={t('Controls the font size of the input box and the translation text.')}
+                        >
+                            <NumberInput
+                                size='compact'
+                                min={8}
+                                max={40}
+                                step={1}
+                                overrides={{ Root: { style: { width: '104px' } } }}
+                            />
+                        </FormItem>
+                        <FormItem
+                            compact
+                            name='uiFontSize'
+                            label={t('UI font size')}
+                            caption={t('Controls the font size of the app interface (toolbar, menus, labels).')}
+                        >
+                            <NumberInput
+                                size='compact'
+                                min={8}
+                                max={24}
+                                step={1}
+                                overrides={{ Root: { style: { width: '104px' } } }}
+                            />
+                        </FormItem>
+                    </SettingsGroup>
+                    <SettingsGroup title={t('Translation provider')} hidden={activeTab !== 'general'}>
                         <FormItem
                             name='provider'
                             label={
@@ -2928,7 +2839,7 @@ export function InnerSettings({
                                     <Input autoComplete='off' size='compact' />
                                 </FormItem>
                             </div>
-                            <FormItem name='claudeThinking' label={t('Enable Extended Thinking')}>
+                            <FormItem compact name='claudeThinking' label={t('Enable Extended Thinking')}>
                                 <MyCheckbox onBlur={onBlur} />
                             </FormItem>
                             <div
@@ -3270,6 +3181,7 @@ export function InnerSettings({
                                 />
                             </FormItem>
                             <FormItem
+                                compact
                                 name='noModelsAPISupport'
                                 label={t('No models API support')}
                                 caption={t(
@@ -3360,7 +3272,12 @@ export function InnerSettings({
                             >
                                 <Input size='compact' />
                             </FormItem>
-                            <FormItem name='azMaxWords' label='Max Tokens' required={values.provider === 'Azure'}>
+                            <FormItem
+                                compact
+                                name='azMaxWords'
+                                label='Max Tokens'
+                                required={values.provider === 'Azure'}
+                            >
                                 <NumberInput size='compact' />
                             </FormItem>
                         </div>
@@ -3622,6 +3539,7 @@ export function InnerSettings({
                             </FormItem>
                         </div>
                         <FormItem
+                            compact
                             name='thinkingEnabled'
                             label={t('Enable Thinking')}
                             caption={t(
@@ -3630,20 +3548,62 @@ export function InnerSettings({
                         >
                             <MyCheckbox onBlur={onBlur} />
                         </FormItem>
+                    </SettingsGroup>
+                    <SettingsGroup title={t('Translation preferences')} hidden={activeTab !== 'general'}>
                         <FormItem name='defaultTranslateMode' label={t('Default Action')}>
                             <TranslateModeSelector onBlur={onBlur} />
                         </FormItem>
-                        <PerActionModelConfig settings={values} />
                         <FormItem name='defaultTargetLanguage' label={t('Default target language')}>
                             <LanguageSelector onBlur={onBlur} />
                         </FormItem>
                         <FormItem name='languageDetectionEngine' label={t('Language detection engine')}>
                             <LanguageDetectionEngineSelector onBlur={onBlur} />
                         </FormItem>
-                        <FormItem name='themeType' label={t('Theme')}>
-                            <ThemeTypeSelector onBlur={onBlur} />
+                        <FormItem
+                            compact
+                            name='alwaysShowIcons'
+                            label={t('Show icon when text is selected')}
+                            caption={
+                                isDesktopApp && (
+                                    <Trans
+                                        i18nKey='It is highly recommended to disable this feature and use the Clip Extension'
+                                        components={{
+                                            clipLink: (
+                                                <a
+                                                    href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
+                                                    target='_blank'
+                                                    rel='noreferrer'
+                                                    style={linkStyle}
+                                                />
+                                            ),
+                                        }}
+                                    />
+                                )
+                            }
+                        >
+                            <MyCheckbox onBlur={onBlur} />
+                        </FormItem>
+                        <FormItem compact name='autoTranslate' label={t('Auto Translate')}>
+                            <AutoTranslateCheckbox onBlur={onBlur} />
+                        </FormItem>
+                        <FormItem compact name='selectInputElementsText' label={t('Word selection in input')}>
+                            <SelectInputElementsCheckbox onBlur={onBlur} />
                         </FormItem>
                         <FormItem
+                            compact
+                            name='useCompactLookup'
+                            label={t('Compact inline lookup mode')}
+                            caption={t(
+                                'When enabled, text selection translation shows a compact popup with only the translated result'
+                            )}
+                        >
+                            <UseCompactLookupCheckbox onBlur={onBlur} />
+                        </FormItem>
+                    </SettingsGroup>
+                    <PerActionModelConfig settings={values} hidden={activeTab !== 'general'} />
+                    <SettingsGroup title={t('Desktop behavior')} hidden={!isDesktopApp || activeTab !== 'general'}>
+                        <FormItem
+                            compact
                             style={{
                                 display: isDesktopApp ? 'block' : 'none',
                             }}
@@ -3656,52 +3616,7 @@ export function InnerSettings({
                             <MyCheckbox onBlur={onBlur} />
                         </FormItem>
                         <FormItem
-                            name='fontSize'
-                            label={t('Font size')}
-                            caption={t('Controls the font size of the input box and the translation text.')}
-                        >
-                            <NumberInput min={8} max={40} step={1} />
-                        </FormItem>
-                        <FormItem
-                            name='uiFontSize'
-                            label={t('UI font size')}
-                            caption={t('Controls the font size of the app interface (toolbar, menus, labels).')}
-                        >
-                            <NumberInput min={8} max={24} step={1} />
-                        </FormItem>
-                        <FormItem
-                            name='alwaysShowIcons'
-                            label={t('Show icon when text is selected')}
-                            caption={
-                                isDesktopApp && (
-                                    <div
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 6,
-                                        }}
-                                    >
-                                        {t(
-                                            'It is highly recommended to disable this feature and use the Clip Extension'
-                                        )}
-                                        <a
-                                            href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
-                                            target='_blank'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            {t('Clip Extension')}
-                                        </a>
-                                    </div>
-                                )
-                            }
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem name='autoTranslate' label={t('Auto Translate')}>
-                            <AutoTranslateCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
+                            compact
                             style={{
                                 display: isDesktopApp ? 'block' : 'none',
                             }}
@@ -3710,15 +3625,13 @@ export function InnerSettings({
                         >
                             <RestorePreviousPositionCheckbox onBlur={onBlur} />
                         </FormItem>
-                        <FormItem name='selectInputElementsText' label={t('Word selection in input')}>
-                            <SelectInputElementsCheckbox onBlur={onBlur} />
-                        </FormItem>
                         {isTauri && (
-                            <FormItem name='runAtStartup' label={t('Run at startup')}>
+                            <FormItem compact name='runAtStartup' label={t('Run at startup')}>
                                 <RunAtStartupCheckbox onBlur={onBlur} />
                             </FormItem>
                         )}
                         <FormItem
+                            compact
                             style={{
                                 display: isDesktopApp ? 'block' : 'none',
                             }}
@@ -3728,6 +3641,7 @@ export function InnerSettings({
                             <MyCheckbox onBlur={onBlur} />
                         </FormItem>
                         <FormItem
+                            compact
                             style={{
                                 display: isDesktopApp ? 'block' : 'none',
                             }}
@@ -3737,15 +3651,7 @@ export function InnerSettings({
                             <MyCheckbox onBlur={onBlur} />
                         </FormItem>
                         <FormItem
-                            name='useCompactLookup'
-                            label={t('Compact inline lookup mode')}
-                            caption={t(
-                                'When enabled, text selection translation shows a compact popup with only the translated result'
-                            )}
-                        >
-                            <UseCompactLookupCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
+                            compact
                             style={{
                                 display: isDesktopApp ? 'block' : 'none',
                             }}
@@ -3755,6 +3661,7 @@ export function InnerSettings({
                             <MyCheckbox onBlur={onBlur} />
                         </FormItem>
                         <FormItem
+                            compact
                             style={{
                                 display: isDesktopApp ? 'block' : 'none',
                             }}
@@ -3763,13 +3670,9 @@ export function InnerSettings({
                         >
                             <MyCheckbox onBlur={onBlur} />
                         </FormItem>
-                    </div>
-                    <div
-                        style={{
-                            display: isTauri && activeTab === 'proxy' ? 'block' : 'none',
-                        }}
-                    >
-                        <FormItem name={['proxy', 'enabled']} label={t('Enabled')}>
+                    </SettingsGroup>
+                    <SettingsGroup hidden={!isTauri || activeTab !== 'proxy'}>
+                        <FormItem compact name={['proxy', 'enabled']} label={t('Enabled')}>
                             <MyCheckbox />
                         </FormItem>
                         <FormItem name={['proxy', 'protocol']} label={t('Protocol')}>
@@ -3790,28 +3693,23 @@ export function InnerSettings({
                         <FormItem name={['proxy', 'noProxy']} label={t('No proxy')}>
                             <Textarea size='compact' />
                         </FormItem>
-                        <ProxyTester proxy={values.proxy} />
-                    </div>
-                    <div
-                        style={{
-                            display: activeTab === 'tts' ? 'block' : 'none',
-                        }}
-                    >
+                        <SettingsRow label={t('Proxy')}>
+                            <ProxyTester proxy={values.proxy} />
+                        </SettingsRow>
+                    </SettingsGroup>
+                    <SettingsGroup hidden={activeTab !== 'tts'}>
                         <FormItem
+                            compact
                             name='readSelectedWordsFromInputElementsText'
                             label={t('Read the selected words in input')}
                         >
                             <ReadSelectedWordsFromInputElementsCheckbox onBlur={onBlur} />
                         </FormItem>
-                        <FormItem name='tts' label={t('TTS')}>
+                        <FormItem name='tts' noStyle>
                             <TTSVoicesSettings onBlur={onBlur} />
                         </FormItem>
-                    </div>
-                    <div
-                        style={{
-                            display: activeTab === 'writing' ? 'block' : 'none',
-                        }}
-                    >
+                    </SettingsGroup>
+                    <SettingsGroup hidden={!isDesktopApp || activeTab !== 'writing'}>
                         <FormItem
                             style={{
                                 display: isDesktopApp ? 'block' : 'none',
@@ -3843,12 +3741,8 @@ export function InnerSettings({
                         >
                             <HotkeyRecorder onBlur={onBlur} testId='writing-newline-hotkey-recorder' />
                         </FormItem>
-                    </div>
-                    <div
-                        style={{
-                            display: activeTab === 'shortcuts' ? 'block' : 'none',
-                        }}
-                    >
+                    </SettingsGroup>
+                    <SettingsGroup hidden={activeTab !== 'shortcuts'}>
                         <FormItem name='hotkey' label={t('Hotkey')}>
                             <HotkeyRecorder onBlur={onBlur} testId='hotkey-recorder' />
                         </FormItem>
@@ -3876,9 +3770,10 @@ export function InnerSettings({
                         >
                             <HotkeyRecorder onBlur={onBlur} testId='quick-translator-hotkey-recorder' />
                         </FormItem>
-                    </div>
+                    </SettingsGroup>
                 </div>
                 <div
+                    className={settingsRowStyles.actions}
                     style={{
                         position: utils.isBrowserExtensionOptions() ? 'sticky' : 'fixed',
                         bottom: '7px',

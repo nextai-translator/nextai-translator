@@ -600,6 +600,7 @@ export interface IInnerTranslatorProps {
     containerStyle?: React.CSSProperties
     editorRows?: number
     showLogo?: boolean
+    showSync?: boolean
     onSettingsSave?: (oldSettings: ISettings) => void
     onSettingsShow?: (isShow: boolean) => void
 }
@@ -2309,6 +2310,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
         >
             {showSettings && (
                 <InnerSettings
+                    showSync={props.showSync}
                     onSave={(oldSettings) => {
                         props.onSettingsSave?.(oldSettings)
                     }}
