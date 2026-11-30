@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: [ v\d+\.\d+\.\d+ ]
+  workflow_dispatch:
 
 jobs:
   create-release:
@@ -61,11 +62,10 @@ jobs:
           node-version: 18
           cache: 'pnpm'
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          toolchain: nightly
-          override: true
+      # Pinned: Rust 1.100 no longer compiles screenshots 0.7.3 on Linux (never-type
+      # inference change, rust-lang/rust#148922). Unpin once that dependency is replaced.
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: install frontend dependencies
         run: pnpm install --no-frozen-lockfile # change this to npm or pnpm depending on which one you use
@@ -127,12 +127,13 @@ jobs:
           node-version: 18
           cache: 'pnpm'
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
+      # Pinned: the never-type fallback change that reached stable in Rust 1.100
+      # (rust-lang/rust#148922) breaks screenshots 0.7.3 on Linux (`!: ReadAll`).
+      # Unpin once that dependency is replaced.
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
         with:
           targets: ${{ matrix.config.rust_target }}
-          toolchain: nightly
-          override: true
 
       - name: Install frontend dependencies
         run: pnpm install --no-frozen-lockfile # change this to npm or pnpm depending on which one you use
@@ -160,7 +161,7 @@ jobs:
           path: dist/tauri
 
       - name: Install Cargo Tauri for info
-        run: cargo install tauri-cli --version "=2.8.4" --locked
+        run: cargo install tauri-cli --version "=2.12.4" --locked
 
       - name: Tauri info
         run: cargo tauri info
@@ -256,11 +257,10 @@ jobs:
           node-version: 18
           cache: 'pnpm'
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          toolchain: nightly
-          override: true
+      # Pinned: Rust 1.100 no longer compiles screenshots 0.7.3 on Linux (never-type
+      # inference change, rust-lang/rust#148922). Unpin once that dependency is replaced.
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Get version
         id: get_version

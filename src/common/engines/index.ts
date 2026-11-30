@@ -36,25 +36,9 @@ import { LiteLLM } from './litellm'
 import { AtlasCloudIcon } from '@/common/components/icons/AtlasCloudIcon'
 import { AtlasCloud } from './atlascloud'
 
-export type Provider =
-    | 'OpenAI'
-    | 'ChatGPT'
-    | 'Azure'
-    | 'MiniMax'
-    | 'Moonshot'
-    | 'Gemini'
-    | 'Ollama'
-    | 'Groq'
-    | 'Claude'
-    | 'Kimi'
-    | 'ChatGLM'
-    | 'Cohere'
-    | 'DeepSeek'
-    | 'Cerebras'
-    | 'TeamoRouter'
-    | 'OpenRouter'
-    | 'LiteLLM'
-    | 'AtlasCloud'
+import type { providers } from '../constants'
+
+export type Provider = (typeof providers)[number]
 
 export const engineIcons: Record<Provider, IconType> = {
     OpenAI: RiOpenaiFill,

@@ -99,6 +99,35 @@ export function getLangName(langCode: string): string {
     return langName || langMap.get(langCode) || langCode
 }
 
+/**
+ * Target language when the UI follows "default target language" for translate mode.
+ * Avoids source === target (e.g. Japanese input with Japanese as default → Japanese output).
+ * Chinese input uses English when the configured default is also Chinese.
+ * Other matching source and default languages use {@link writingTargetLanguage}
+ * when it differs from source, otherwise English.
+ */
+export function pickTranslateAutoTargetLang(
+    sourceLang: LangCode,
+    defaultTargetLanguage: LangCode | string | undefined,
+    writingTargetLanguage: LangCode | string | undefined
+): LangCode {
+    const defaultTarget = (defaultTargetLanguage as LangCode | undefined) ?? 'en'
+    if (
+        (sourceLang === 'zh-Hans' || sourceLang === 'zh-Hant') &&
+        (defaultTarget === 'zh-Hans' || defaultTarget === 'zh-Hant')
+    ) {
+        return 'en'
+    }
+    if (sourceLang !== defaultTarget) {
+        return defaultTarget
+    }
+    const writing = (writingTargetLanguage as LangCode | undefined) ?? 'en'
+    if (writing !== sourceLang) {
+        return writing
+    }
+    return 'en'
+}
+
 export async function googleDetectLang(text: string): Promise<LangCode | undefined> {
     const langMap: Record<string, LangCode> = {
         'zh-CN': 'zh-Hans',

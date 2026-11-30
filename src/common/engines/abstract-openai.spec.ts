@@ -132,6 +132,31 @@ describe('AbstractOpenAI', () => {
         expect(onFinished).toHaveBeenCalledWith('stop')
     })
 
+    it('emits the final text segment when content and finish_reason arrive together in one chunk', async () => {
+        const engine = new TestOpenAIEngine('gpt-4')
+        const { req, onMessage, onFinished } = createMessageRequest()
+
+        vi.mocked(fetchSSE).mockImplementationOnce(async (input: string, options: MockFetchSSEOptions) => {
+            expect(input).toBe('https://api.openai.com/v1/chat/completions')
+
+            // OpenRouter forwarding Gemini emits the last text segment together
+            // with finish_reason in the same SSE chunk instead of sending an
+            // empty delta on a trailing chunk like the OpenAI API does. The
+            // content must still be emitted and must not be dropped.
+            await options.onMessage(
+                JSON.stringify({
+                    // eslint-disable-next-line camelcase
+                    choices: [{ delta: { content: '最后一段', role: 'assistant' }, finish_reason: 'stop' }],
+                })
+            )
+        })
+
+        await engine.sendMessage(req)
+
+        expect(onMessage).toHaveBeenCalledWith({ content: '最后一段', role: 'assistant' })
+        expect(onFinished).toHaveBeenCalledWith('stop')
+    })
+
     it('does not send reasoning_effort for GPT-5 code models', async () => {
         const engine = new TestOpenAIEngine('gpt-5-code')
         const { req } = createMessageRequest()
@@ -411,6 +436,44 @@ describe('AbstractOpenAI', () => {
             expect(vi.mocked(fetchSSE)).toHaveBeenCalled()
         })
 
+        it.each(['gpt-6-luna', 'gpt-6.1-terra'])(
+            'turns reasoning off for %s on the OpenAI API when thinking is disabled (#1963)',
+            async (model) => {
+                vi.mocked(getSettings).mockResolvedValueOnce({ thinkingEnabled: false } as never)
+                const engine = new TestOpenAIEngine(model)
+                const { req } = createMessageRequest()
+
+                vi.mocked(fetchSSE).mockImplementationOnce(async (input: string, options: MockFetchSSEOptions) => {
+                    expect(input).toBe('https://api.openai.com/v1/responses')
+                    const payload = JSON.parse(options.body as string)
+                    expect(payload.model).toBe(model)
+                    expect(payload.reasoning).toEqual({ effort: 'none' })
+                    expect(payload.reasoning_effort).toBeUndefined()
+                    expect(payload.temperature).toBeUndefined()
+                    await options.onMessage(JSON.stringify({ type: 'response.completed', response: {} }))
+                })
+
+                await engine.sendMessage(req)
+                expect(vi.mocked(fetchSSE)).toHaveBeenCalled()
+            }
+        )
+
+        it('leaves gpt-6-luna at its default effort when thinking is enabled', async () => {
+            vi.mocked(getSettings).mockResolvedValueOnce({ thinkingEnabled: true } as never)
+            const engine = new TestOpenAIEngine('gpt-6-luna')
+            const { req } = createMessageRequest()
+
+            vi.mocked(fetchSSE).mockImplementationOnce(async (input: string, options: MockFetchSSEOptions) => {
+                const payload = JSON.parse(options.body as string)
+                expect(payload.reasoning).toBeUndefined()
+                expect(payload.reasoning_effort).toBeUndefined()
+                await options.onMessage(JSON.stringify({ type: 'response.completed', response: {} }))
+            })
+
+            await engine.sendMessage(req)
+            expect(vi.mocked(fetchSSE)).toHaveBeenCalled()
+        })
+
         it('does not inject reasoning_effort:none for GPT-5.1+ when thinking is enabled', async () => {
             vi.mocked(getSettings).mockResolvedValueOnce({ thinkingEnabled: true } as never)
             const engine = new TestOpenAIEngine('gpt-5.1', 'https://example.com', '/v1/chat/completions')
@@ -449,6 +512,36 @@ describe('AbstractOpenAI', () => {
                 const payload = JSON.parse(options.body as string)
                 expect(payload.model).toBe('qwen3')
                 expect(payload.reasoning_effort).toBe('none')
+                await options.onMessage(
+                    JSON.stringify({
+                        // eslint-disable-next-line camelcase
+                        choices: [{ delta: {}, finish_reason: 'stop' }],
+                    })
+                )
+            })
+
+            await engine.sendMessage(req)
+            expect(vi.mocked(fetchSSE)).toHaveBeenCalled()
+        })
+
+        it('sends the per-action model instead of the saved Ollama model', async () => {
+            // Action Model is passed as modelOverride. Ollama's request body
+            // used to ignore it and keep settings.ollamaAPIModel.
+            vi.mocked(getSettings).mockResolvedValue({
+                thinkingEnabled: false,
+                ollamaAPIURL: 'http://localhost:11434',
+                ollamaAPIModel: 'llama2',
+                ollamaModelLifetimeInMemory: '5m',
+            } as never)
+            const engine = new Ollama()
+            const { req } = createMessageRequest()
+            req.modelOverride = 'qwen3'
+
+            vi.mocked(fetchSSE).mockImplementationOnce(async (input: string, options: MockFetchSSEOptions) => {
+                expect(input).toBe('http://localhost:11434/v1/chat/completions')
+                const payload = JSON.parse(options.body as string)
+                expect(payload.model).toBe('qwen3')
+                expect(payload.keep_alive).toBe('5m')
                 await options.onMessage(
                     JSON.stringify({
                         // eslint-disable-next-line camelcase

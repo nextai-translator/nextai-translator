@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { createUseStyles } from 'react-jss'
 import { useTranslation } from 'react-i18next'
 import { BaseProvider } from 'baseui-sd'
@@ -8,8 +7,8 @@ import { IThemedStyleProps } from '../../common/types'
 import { useTheme } from '../../common/hooks/useTheme'
 import { RxCross2, RxDrawingPin, RxDrawingPinFilled } from 'react-icons/rx'
 import LogoWithText from '../../common/components/LogoWithText'
-import { setSettings } from '../../common/utils'
 import { Tooltip } from '../../common/components/Tooltip'
+import { zIndex } from './consts'
 
 const useStyles = createUseStyles({
     container: ({ theme }: IThemedStyleProps) => ({
@@ -48,38 +47,30 @@ const useStyles = createUseStyles({
 })
 
 type TitleBarProps = {
-    pinned?: boolean
+    pinned: boolean
+    onTogglePin: () => void
     engine: Styletron
     onClose: () => void
 }
 
-export default function TitleBar({ pinned = false, onClose, engine }: TitleBarProps) {
+export default function TitleBar({ pinned, onTogglePin, onClose, engine }: TitleBarProps) {
     const { theme, themeType } = useTheme()
     const { t } = useTranslation()
 
     const styles = useStyles({ theme, themeType })
-    const [isPinned, setIsPinned] = useState(pinned)
-
-    async function handleTogglePin() {
-        setIsPinned((prevIsPinned) => {
-            setSettings({ pinned: !prevIsPinned })
-            return !prevIsPinned
-        })
-    }
-
     return (
         <StyletronProvider value={engine}>
-            <BaseProvider theme={theme}>
+            <BaseProvider theme={theme} zIndex={Number(zIndex)}>
                 <div data-tauri-drag-region className={styles.container}>
                     <LogoWithText />
                     <div className={styles.actionsContainer}>
-                        <Tooltip content={isPinned ? t('Unpin') : t('Pin')} placement='bottom' onMouseEnterDelay={1000}>
+                        <Tooltip content={pinned ? t('Unpin') : t('Pin')} placement='bottom' onMouseEnterDelay={1000}>
                             <div
                                 className={styles.actionIconContainer}
-                                onClick={handleTogglePin}
+                                onClick={onTogglePin}
                                 data-testid='titlebar-pin-btn'
                             >
-                                {isPinned ? (
+                                {pinned ? (
                                     <RxDrawingPinFilled size={13} className={styles.pinIcon} />
                                 ) : (
                                     <RxDrawingPin size={13} className={styles.pinIcon} />

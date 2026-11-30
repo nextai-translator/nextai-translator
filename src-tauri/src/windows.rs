@@ -265,7 +265,8 @@ pub fn get_thumb_window(x: i32, y: i32) -> tauri::WebviewWindow {
                 use windows::Win32::UI::WindowsAndMessaging::{
                     SetWindowLongPtrW, GWL_STYLE, WS_POPUP,
                 };
-                let hwnd = window.hwnd().unwrap();
+                // Tauri's hwnd() comes from its own `windows` version, which may differ from ours.
+                let hwnd = windows::Win32::Foundation::HWND(window.hwnd().unwrap().0);
                 unsafe {
                     // let mut style = GetWindowLongPtrW(hwnd, GWL_STYLE);
                     // style = style & !(0x00020000 | 0x00010000 | 0x00080000); // WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU
@@ -448,14 +449,27 @@ pub async fn show_translator_window_command() {
 /// is hidden (rendering paused, timers throttled, process eventually
 /// suspended) while the window is visibly on screen - the UI then looks
 /// frozen. Toggling the view's hidden flag forces WebKit to re-evaluate.
+///
+/// Hiding the first responder hands first-responder status to its next
+/// valid key view, and the webview has none, so the window itself is left
+/// as first responder and unhiding does not give it back. Keystrokes then
+/// stop reaching the page: the input looks focused but typing does nothing
+/// until the user clicks it (#1915). Hand first responder back afterwards.
 #[cfg(target_os = "macos")]
 pub fn nudge_webview_visibility(window: &tauri::WebviewWindow) {
     let _ = window.with_webview(|webview| unsafe {
-        use cocoa::base::{id, NO, YES};
+        use cocoa::base::{id, nil, BOOL, NO, YES};
         use objc::{msg_send, sel, sel_impl};
         let wv = webview.inner() as id;
         let _: () = msg_send![wv, setHidden: YES];
         let _: () = msg_send![wv, setHidden: NO];
+        let ns_window: id = msg_send![wv, window];
+        if ns_window != nil {
+            let first_responder: id = msg_send![ns_window, firstResponder];
+            if first_responder == nil || first_responder == ns_window {
+                let _: BOOL = msg_send![ns_window, makeFirstResponder: wv];
+            }
+        }
     });
 }
 
@@ -948,7 +962,9 @@ pub fn show_inline_lookup_window(
     _set_focus: bool,
 ) -> tauri::WebviewWindow {
     let window = get_inline_lookup_window();
-    if to_mouse_position {
+    let keep_position =
+        window.is_visible().unwrap_or(false) && window.is_always_on_top().unwrap_or(false);
+    if to_mouse_position && !keep_position {
         let (mouse_logical_x, mouse_logical_y): (i32, i32) = get_mouse_location().unwrap();
         let scale_factor = window.scale_factor().unwrap_or(1.0);
         let current_monitor = get_current_monitor();
@@ -1165,6 +1181,7 @@ pub fn get_quick_translator_window() -> tauri::WebviewWindow {
             state: Some(WindowEffectState::Active),
             radius: Some(14.0),
             color: None,
+            interactive: false,
         });
     }
     window
@@ -1328,6 +1345,7 @@ pub fn get_writing_indicator_window() -> tauri::WebviewWindow {
             state: Some(WindowEffectState::Active),
             radius: Some(14.0),
             color: None,
+            interactive: false,
         });
     }
 

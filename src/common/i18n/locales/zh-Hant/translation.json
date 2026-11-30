@@ -47,6 +47,8 @@
     "Go to the": "前往",
     "OpenAI page": "OpenAI 頁面",
     "MiniMax page": "MiniMax 頁面",
+    "Global": "國際",
+    "Mainland China": "中國大陸",
     "to get your API Key. You can separate multiple API Keys with English commas to achieve quota doubling and load balancing.": "以取得您的 API 金鑰。您可以使用英文逗號來分隔多個 API 金鑰，進而達到配額加倍和負載平衡的效果。",
     "to get your API Key.": "以取得您的 API 金鑰。",
     "to get your Group ID.": "以取得您的群組 ID。",
@@ -160,6 +162,8 @@
     "The release content:": "發布內容：",
     "The update content:": "更新內容：",
     "Close": "關閉",
+    "Pin": "置頂",
+    "Unpin": "取消置頂",
     "Automatic check for updates": "自動檢查更新",
     "Enable mica (Experimental)": "啟用雲母效果（實驗性）",
     "**Win11 only. If the mica effect is enabled, it is essential to set the `Theme` to `Follow the system`, as it is currently not possible to manually switch between the light and dark themes of mica.": "**僅限 Windows 11。如果啟用了雲母效果，務必將「主題」設定為「跟隨系統」，因為目前無法手動在雲母效果的淺色和深色主題之間切換。",
@@ -247,5 +251,6 @@
     "{{voice}} is ready": "{{voice}}已就緒",
     "Failed to download {{voice}}": "{{voice}}下載失敗",
     "Back": "後退",
-    "Forward": "前進"
+    "Forward": "前進",
+    "Open full translator": "開啟完整翻譯視窗"
 }

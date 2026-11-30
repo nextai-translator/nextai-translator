@@ -72,6 +72,9 @@ import { CUSTOM_MODEL_ID } from '../constants'
 import { filterModelOptions } from './model-option-filter'
 import { isMacOS } from '../utils'
 import NumberInput from './NumberInput'
+import { WebDAVSettings } from './WebDAVSettings'
+import { settingKeys } from '../settings-schema'
+import { SyncError, type SettingsChanges } from '../webdav-sync'
 import { DurationPicker } from './DurationPicker'
 import {
     getRecommendedOpenAIAPIPath,
@@ -229,6 +232,33 @@ function LanguageDetectionEngineSelector({ value, onChange, onBlur }: ILanguageD
                 { label: t('Google'), id: 'google' },
                 { label: t('Bing'), id: 'bing' },
                 { label: t('Local'), id: 'local' },
+            ]}
+        />
+    )
+}
+
+interface IMiniMaxAPIURLSelectorProps {
+    value?: string
+    onChange?: (value: string) => void
+    onBlur?: () => void
+}
+
+function MiniMaxAPIURLSelector({ value, onChange, onBlur }: IMiniMaxAPIURLSelectorProps) {
+    const { t } = useTranslation()
+
+    return (
+        <Select
+            size='compact'
+            onBlur={onBlur}
+            searchable={false}
+            clearable={false}
+            value={[{ id: value || utils.miniMaxGlobalAPIURL }]}
+            onChange={(params) => {
+                onChange?.(params.value[0].id as string)
+            }}
+            options={[
+                { label: `${t('Global')} (api.minimax.io)`, id: utils.miniMaxGlobalAPIURL },
+                { label: `${t('Mainland China')} (api.minimaxi.com)`, id: utils.miniMaxChinaAPIURL },
             ]}
         />
     )
@@ -774,6 +804,7 @@ function Ii18nSelector({ value, onChange, onBlur }: Ii18nSelectorProps) {
         { label: '한국어', id: 'ko' },
         { label: 'ไทย', id: 'th' },
         { label: 'Türkçe', id: 'tr' },
+        { label: 'Português (Brasil)', id: 'pt-BR' },
     ]
 
     return (
@@ -923,6 +954,12 @@ export function APIModelSelector({
             >
                 <div style={{ flexGrow: 1 }}>
                     <Combobox
+                        // Every provider's selector is mounted inside a
+                        // display:none block, where baseui's listboxWidth memo
+                        // permanently caches '0px' (the ref identity never
+                        // changes, so it never re-measures). Remounting on
+                        // activation re-measures while the block is visible.
+                        key={provider === currentProvider ? 'active' : 'inactive'}
                         size='compact'
                         value={value ?? ''}
                         onChange={(nextValue, option) => {
@@ -976,6 +1013,29 @@ export function APIModelSelector({
                                     // bubbles to the combobox container, which
                                     // opens the listbox.
                                     endEnhancer: <ChevronDown size={20} />,
+                                    overrides: {
+                                        // Match the Select rows: baseui pads the
+                                        // enhancer 10px each side and the input 14px,
+                                        // which left a visibly wider gap between the
+                                        // chevron and the input edge than the Select
+                                        // arrow has.
+                                        EndEnhancer: {
+                                            style: {
+                                                paddingLeft: '0',
+                                                paddingRight: '0',
+                                            },
+                                        },
+                                        Root: {
+                                            style: {
+                                                paddingRight: '12px',
+                                            },
+                                        },
+                                        Input: {
+                                            style: {
+                                                paddingLeft: '12px',
+                                            },
+                                        },
+                                    },
                                 },
                             },
                             ListItem: {
@@ -1944,7 +2004,7 @@ export function InnerSettings({
 
     const { refreshThemeType } = useThemeType()
 
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
 
     const [loading, setLoading] = useState(false)
     const { settings, setSettings } = useSettings()
@@ -2059,6 +2119,33 @@ export function InnerSettings({
         [isTauri, onSave, setSettings, refreshThemeType, t, trackTauriEvent]
     )
 
+    const applySyncedSettings = useCallback(
+        async ({ actionChanges, ...changes }: SettingsChanges) => {
+            if (!_.isEqual(valuesRef.current, prevValuesRef.current)) {
+                throw new SyncError('local-changed')
+            }
+            const oldSettings = await utils.getSettings()
+            if (actionChanges) {
+                const mode = await actionService.applySyncedActions(actionChanges)
+                if (mode !== undefined) changes.defaultTranslateMode = mode
+            }
+            if (Object.keys(changes).length) await utils.setSettings(changes)
+            const synced = await utils.getSettings()
+            // The form's usual merge would retain members deleted from nested settings.
+            form.setFields(settingKeys.map((name) => ({ name, value: synced[name] })))
+            setValues(synced)
+            setPrevValues(synced)
+            setSettings(synced)
+            refreshThemeType()
+            if (synced.i18n !== oldSettings.i18n) {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                await (i18n as any).changeLanguage(synced.i18n)
+            }
+            onSave?.(oldSettings)
+        },
+        [form, i18n, onSave, refreshThemeType, setSettings]
+    )
+
     const onBlur = useCallback(async () => {
         if (values.apiKeys && !_.isEqual(values, prevValues)) {
             await utils.setSettings(values)
@@ -2109,6 +2196,7 @@ export function InnerSettings({
     const [showBuyMeACoffee, setShowBuyMeACoffee] = useState(false)
 
     const [activeTab, setActiveTab] = useState('general')
+    const showWebDAV = isTauri || utils.isBrowserExtensionOptions()
 
     const [isScrolled, setIsScrolled] = useState(window.scrollY > 0)
 
@@ -2467,6 +2555,7 @@ export function InnerSettings({
                             },
                         }}
                     />
+                    {showWebDAV && <Tab title={t('WebDAV Sync')} key='webdav' overrides={tabOverrides} />}
                 </Tabs>
             </nav>
             {headerPromotion && !headerPromotionNeverDisplay && (
@@ -2536,11 +2625,20 @@ export function InnerSettings({
                     </a>
                 </div>
             )}
+            {showWebDAV && (
+                <div hidden={activeTab !== 'webdav'} style={{ padding: '20px 25px' }}>
+                    <WebDAVSettings
+                        disabled={loading || !_.isEqual(values, prevValues)}
+                        applySettings={applySyncedSettings}
+                    />
+                </div>
+            )}
             <Form
                 autoComplete='off'
                 autoCapitalize='off'
                 form={form}
                 style={{
+                    display: activeTab === 'webdav' ? 'none' : undefined,
                     padding: '20px 25px',
                     paddingBottom: utils.isBrowserExtensionOptions() ? 0 : undefined,
                 }}
@@ -3235,6 +3333,13 @@ export function InnerSettings({
                             }}
                         >
                             <FormItem
+                                name='miniMaxAPIURL'
+                                label={t('API URL')}
+                                required={values.provider === 'MiniMax'}
+                            >
+                                <MiniMaxAPIURLSelector onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem
                                 required={values.provider === 'MiniMax'}
                                 name='miniMaxAPIKey'
                                 label='MiniMax API Key'
@@ -3243,7 +3348,11 @@ export function InnerSettings({
                                         {t('Go to the')}{' '}
                                         <a
                                             target='_blank'
-                                            href='https://platform.minimaxi.com/user-center/basic-information/interface-key'
+                                            href={
+                                                values.miniMaxAPIURL === utils.miniMaxChinaAPIURL
+                                                    ? 'https://platform.minimaxi.com/user-center/basic-information/interface-key'
+                                                    : 'https://platform.minimax.io/user-center/basic-information/interface-key'
+                                            }
                                             rel='noreferrer'
                                             style={linkStyle}
                                         >

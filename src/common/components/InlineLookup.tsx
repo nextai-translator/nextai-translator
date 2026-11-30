@@ -7,7 +7,7 @@ import { useTheme } from '../hooks/useTheme'
 import { useSettings } from '../hooks/useSettings'
 import { useTranslation } from 'react-i18next'
 import LogoWithText from './LogoWithText'
-import { RxCross2 } from 'react-icons/rx'
+import { RxCross2, RxDrawingPin, RxDrawingPinFilled } from 'react-icons/rx'
 import { isDesktopApp } from '../utils'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 
@@ -52,10 +52,16 @@ const useStyles = createUseStyles({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
+        cursor: 'move',
+        touchAction: 'none',
         padding: '6px 12px 4px 12px',
         borderBottom: `1px solid ${props.themeType === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)'}`,
     }),
-    'closeBtn': (props: IThemedStyleProps) => ({
+    'actions': {
+        display: 'flex',
+        gap: '4px',
+    },
+    'actionButton': (props: IThemedStyleProps) => ({
         'display': 'flex',
         'alignItems': 'center',
         'justifyContent': 'center',
@@ -67,6 +73,9 @@ const useStyles = createUseStyles({
         'transition': 'all 0.15s ease',
         'border': 'none',
         'background': 'transparent',
+        '&[aria-pressed="true"], &:focus-visible': {
+            opacity: 1,
+        },
         '&:hover': {
             opacity: 1,
             background: props.themeType === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
@@ -85,6 +94,11 @@ const useStyles = createUseStyles({
         '0%, 100%': { borderColor: '#888' },
         '50%': { borderColor: 'transparent' },
     },
+    'errorMessage': (props: IThemedStyleProps) => ({
+        color: props.themeType === 'dark' ? '#fca5a5' : '#dc2626',
+        fontSize: '13px',
+        wordBreak: 'break-word',
+    }),
     'resizeHandle': {
         position: 'absolute',
         zIndex: 10,
@@ -122,16 +136,38 @@ const useStyles = createUseStyles({
 export interface InlineLookupProps {
     translatedText?: string
     isLoading?: boolean
+    errorMessage?: string
+    pinned?: boolean
+    onTogglePin?: () => void
+    onExpand?: () => void
     onClose?: () => void
 }
 
-export function InlineLookup({ translatedText = '', isLoading = false, onClose }: InlineLookupProps) {
-    const { t } = useTranslation()
+export function InlineLookup({
+    translatedText = '',
+    isLoading = false,
+    errorMessage = '',
+    pinned = false,
+    onTogglePin,
+    onExpand,
+    onClose,
+}: InlineLookupProps) {
+    const { t, i18n } = useTranslation()
     const { theme, themeType } = useTheme()
     const { settings } = useSettings()
     const styles = useStyles({ theme, themeType })
     const isDesktop = isDesktopApp()
     const containerRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        const localization = i18n as unknown as {
+            language: string
+            changeLanguage: (language: string) => Promise<unknown>
+        }
+        if (settings.i18n && localization.language !== settings.i18n) {
+            void localization.changeLanguage(settings.i18n)
+        }
+    }, [i18n, settings.i18n])
 
     useEffect(() => {
         if (!isDesktop || !containerRef.current) return
@@ -215,12 +251,34 @@ export function InlineLookup({ translatedText = '', isLoading = false, onClose }
                 </>
             )}
             <div className={styles.header} data-tauri-drag-region>
-                <LogoWithText />
-                {onClose && (
-                    <button className={styles.closeBtn} onClick={onClose} title={t('Close')}>
-                        <RxCross2 size={14} />
-                    </button>
-                )}
+                <LogoWithText
+                    iconAction={onExpand ? { label: t('Open full translator'), onClick: onExpand } : undefined}
+                />
+                <div className={styles.actions}>
+                    {onTogglePin && (
+                        <button
+                            type='button'
+                            className={styles.actionButton}
+                            onClick={onTogglePin}
+                            title={pinned ? t('Unpin') : t('Pin')}
+                            aria-label={t('Pin')}
+                            aria-pressed={pinned}
+                        >
+                            {pinned ? <RxDrawingPinFilled size={14} /> : <RxDrawingPin size={14} />}
+                        </button>
+                    )}
+                    {onClose && (
+                        <button
+                            type='button'
+                            className={styles.actionButton}
+                            onClick={onClose}
+                            title={t('Close')}
+                            aria-label={t('Close')}
+                        >
+                            <RxCross2 size={14} />
+                        </button>
+                    )}
+                </div>
             </div>
             <div className={styles.resultArea} style={{ fontSize: settings.fontSize }}>
                 {isLoading && !translatedText ? (
@@ -229,8 +287,9 @@ export function InlineLookup({ translatedText = '', isLoading = false, onClose }
                     </div>
                 ) : (
                     <div>
-                        <Markdown>{translatedText}</Markdown>
+                        {translatedText && <Markdown>{translatedText}</Markdown>}
                         {isLoading && <span className={styles.caret} />}
+                        {!isLoading && errorMessage && <div className={styles.errorMessage}>{errorMessage}</div>}
                     </div>
                 )}
             </div>
