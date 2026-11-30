@@ -46,7 +46,6 @@ var (
 	procRegisterClass   = user32.NewProc("RegisterClassExW")
 	procCreateWindow    = user32.NewProc("CreateWindowExW")
 	procDefWindowProc   = user32.NewProc("DefWindowProcW")
-	procGetMessage      = user32.NewProc("GetMessageW")
 	procTranslateMsg    = user32.NewProc("TranslateMessage")
 	procDispatchMsg     = user32.NewProc("DispatchMessageW")
 	procPostQuit        = user32.NewProc("PostThreadMessageW")
@@ -260,7 +259,7 @@ func TestInputRoundTrip(t *testing.T) {
 
 	// Chunks as a stream sends them, a line break pressed as Enter.
 	for _, chunk := range []string{" !", "\nsecond", " line"} {
-		if err := TypeText(chunk, "enter"); err != nil {
+		if err := TypeText(chunk, "enter", 0); err != nil {
 			t.Fatalf("TypeText(%q): %v", chunk, err)
 		}
 	}
@@ -279,6 +278,22 @@ func TestInputRoundTrip(t *testing.T) {
 	time.Sleep(restoreDelay + 300*time.Millisecond)
 	if got := mygo.Clipboard.ReadText(); got != "the user's clipboard" {
 		t.Errorf("the clipboard was not put back: %q", got)
+	}
+
+	// Typed, not pasted: the clipboard stays the user's all along, and
+	// characters outside the BMP arrive whole.
+	if err := PressKeys("end"); err != nil {
+		t.Errorf("PressKeys: %v", err)
+	}
+	if err := TypeText(" ü€😀", "", 5*time.Millisecond); err != nil {
+		t.Fatalf("TypeText: %v", err)
+	}
+	if got := mygo.Clipboard.ReadText(); got != "the user's clipboard" {
+		t.Errorf("TypeText borrowed the clipboard: %q", got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got, want := w.text(), "bonjour\nle monde !\nsecond line ü€😀"; got != want {
+		t.Errorf("after typing the input has %q; want %q", got, want)
 	}
 
 	x, y, cw, ch, ok := CaretRect()

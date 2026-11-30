@@ -290,6 +290,11 @@ func selectAll() error {
 	return pressCombo(keyCombo{mods: modMeta, key: "a"})
 }
 
+// typesText is false: TypeText pastes here, and typeChars is not used.
+const typesText = false
+
+func typeChars(string, time.Duration) error { return errors.ErrUnsupported }
+
 func axSelectAll() bool {
 	el, ok := focusedElement()
 	if !ok {

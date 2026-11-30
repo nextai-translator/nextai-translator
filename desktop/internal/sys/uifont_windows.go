@@ -1,6 +1,8 @@
 package sys
 
 import (
+	"os"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -40,4 +42,29 @@ func UIFont() string {
 		return ""
 	}
 	return syscall.UTF16ToString(m.menuFont.faceName[:])
+}
+
+// BodyFont returns the family WebView2 draws text in where a page sets
+// none, as in Base Web's layers: Noto Sans SC where Windows has it, as a
+// Chinese Windows 11 does, and Microsoft YaHei otherwise, on a Windows
+// whose UIFont is not Segoe UI; "" elsewhere.
+func BodyFont() string {
+	switch f := UIFont(); {
+	case f == "" || f == "Segoe UI":
+		return ""
+	case fontInstalled("NotoSansSC-VF.ttf"):
+		return "Noto Sans SC"
+	default:
+		return "Microsoft YaHei"
+	}
+}
+
+// fontInstalled reports whether Windows' font folder has file.
+func fontInstalled(file string) bool {
+	dir := os.Getenv("WINDIR")
+	if dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, "Fonts", file))
+	return err == nil
 }

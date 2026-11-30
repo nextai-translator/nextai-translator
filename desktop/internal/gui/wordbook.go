@@ -198,45 +198,33 @@ func (a *App) exportVocabulary() {
 // vocabActionButton is the modal's actionButton: an icon padded 6 on a
 // rounded hover.
 func vocabActionButton(c *ui.Context, p palette, key string, icon *ui.SVG, size float32, label string, side tipSide) ui.Element {
-	hover := ui.RGBA(0, 0, 0, .05)
-	if p.dark {
-		hover = ui.RGBA(255, 255, 255, .08)
-	}
 	b := ui.Row(c.Key(key)).Padding(6).Radius(8).Center().Cursor(ui.CursorPointer).
-		Role(ui.RoleButton).Label(label).TextColor(p.secondary)
+		Role(ui.RoleButton).Label(label)
 	bwTip(c, p, b, label, side)
-	if b.Hovered() {
-		b.Background(hover).TextColor(p.text)
-	}
+	actionMotion(b, p)
 	b.Children(func() { ui.Icon(c, icon).Size(size, size) })
 	return b
 }
 
-// vocabModal draws the modal over the translator.
-func (a *App) vocabModal(c *ui.Context, p palette, w, h float32) {
+// vocabModal draws the modal over the translator: Base Web's, sized by the
+// Vocabulary container, at least 600 by 480.
+func (a *App) vocabModal(c *ui.Context, p palette) {
 	v := &a.tr.vocab
-	if v.kind == "" {
-		return
-	}
-	if c.Shortcut(0, ui.KeyEscape) {
-		v.close()
-		return
-	}
-	ease := ui.CubicBezier(.23, 1, .32, 1)
-	ui.Overlay(c, func() {
-		dim := ui.Box(c.Key("vocab-dim")).Absolute().Left(0).Top(0).Size(w, h).Background(ui.RGBA(0, 0, 0, .35)).
-			Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ease, Enter: &ui.Motion{}, ExitDuration: 150 * time.Millisecond})
-		if dim.Clicked() {
-			v.close()
-		}
-		width := min(max(600, w*0.8), w-24)
-		box := ui.Column(c.Key("vocab")).Absolute().Left((w-width)/2).Top(max(12, (h-480)/2-40)).Width(width).
-			MinHeight(min(480, h-24)).MaxHeight(h-24).Padding(14).Radius(16).Background(p.bg).
+	open := v.kind != ""
+	modalLayer(c, p, "vocab", &open, func(maxWidth float32) ui.Element {
+		box := ui.Column(c.Key("vocab")).Margin(16, 0).MinWidth(600).MaxWidth(max(600, maxWidth)).MinHeight(480).
+			Padding(14).Radius(16).Background(p.bg).
 			Shadow(0, 8, 32, 0, ui.RGBA(0, 0, 0, .12)).Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, .06)).
-			Role(ui.RoleDialog).Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: ease,
-			Enter: &ui.Motion{Y: 8, Scale: .96}, ExitDuration: 150 * time.Millisecond})
+			Role(ui.RoleDialog).FontSize(16)
+		if bodyFont != "" {
+			box.Font(bodyFont)
+		}
 		box.Children(func() { a.vocabContent(c, p) })
+		return box
 	})
+	if !open && v.kind != "" {
+		v.close()
+	}
 }
 
 func (a *App) vocabContent(c *ui.Context, p palette) {
@@ -252,10 +240,20 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 	ui.Row(c).AlignItems(ui.Center).TextColor(head).Children(func() {
 		ui.Text(c, title).FontWeight(600).SingleLine()
 		ui.Spacer(c)
-		cb := ui.Row(c.Key("vocab-close")).Padding(2).Radius(8).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Close"))
+		// The 13px icon sits on the baseline of a 16px line, 2 in: the
+		// button is 27.2 tall, which the row takes.
+		cb := ui.Row(c.Key("vocab-close")).Padding(7.4, 2, 6.8, 2).Radius(8).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Close"))
+		// closeBtn: .8 and 1.1 under the pointer, .6 and .9 pressed.
+		scale, opacity := float32(1), float32(1)
 		if cb.Hovered() {
-			cb.Opacity(.8)
+			scale, opacity = 1.1, .8
 		}
+		if cb.Pressed() {
+			scale, opacity = .9, .6
+		}
+		ease := ui.Animation{Duration: 200 * time.Millisecond, Ease: wiFadeEase}
+		scale = cb.AnimateTo("scale", scale, ease)
+		cb.Scale(scale, scale).Opacity(cb.AnimateTo("opacity", opacity, ease))
 		cb.Children(func() { ui.Icon(c, riAiOutlineCloseCircle).Size(13, 13) })
 		if cb.Clicked() {
 			v.close()
@@ -282,8 +280,14 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 				for _, o := range articleOptions {
 					ids, labels = append(ids, o.id), append(labels, T(o.label))
 				}
-				ui.Box(c).Grow(1).Children(func() {
-					if formSelectLook(c, p, "article-type", &v.articleType, ids, labels, nil, selectLook{height: 28, fontSize: 12}) {
+				// Base Web's controls set their own family, system-ui.
+				sb := ui.Box(c).Grow(1)
+				if uiFont != "" {
+					sb.Font(uiFont)
+				}
+				sb.Children(func() {
+					// Searchable, but a mini one's value is 12 in.
+					if formSelectLook(c, p, "article-type", &v.articleType, ids, labels, nil, selectLook{height: 32, fontSize: 12}) {
 						if v.cancel != nil {
 							v.cancel()
 						}
@@ -291,37 +295,75 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 						v.writing, v.article = false, nil
 					}
 				})
-				bb := ui.Row(c.Key("big-bang")).Height(28).Padding(4, 8).Radius(4).Center().Background(p.secondaryBtn).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Big Bang")
+				// An actionButton around a mini secondary Button.
+				bb := ui.Row(c.Key("big-bang")).Padding(6).Radius(8).Center().Cursor(ui.CursorPointer).
+					Role(ui.RoleButton).Label("Big Bang")
 				bwTip(c, p, bb, "Big Bang", tipBottom)
-				if bb.Hovered() {
-					bb.Background(p.secondaryBtn.Mix(p.text, .05))
-				}
-				bb.Children(func() { ui.Image(c, riFcIdea).Size(20, 20) })
-				if bb.Clicked() {
+				actionMotion(bb, p)
+				// The button inside takes the focus, its click the wrapper's.
+				pressed := false
+				bb.Children(func() {
+					in := ui.Row(c.Key("big-bang-button")).Padding(6, 8).Radius(4).Center().Background(p.secondaryBtn).Focusable()
+					if bb.Hovered() {
+						in.Background(secondaryHover(p))
+					}
+					in.Children(func() { ui.Image(c, riFcIdea).Size(20, 20) })
+					pressed = in.Clicked()
+				})
+				if bb.Clicked() || pressed {
 					a.generateArticle()
 				}
 			})
 		}
 		if v.kind == "vocabulary" {
-			dice := ui.Row(c.Key("dice")).Absolute().Bottom(0).Left(0).Right(0).Justify(ui.Center).Translate(0, 13)
+			dice := ui.Row(c.Key("dice")).Absolute().Bottom(0).Left(0).Right(0).Justify(ui.Center).Translate(0, 14.4)
 			dice.Children(func() {
-				d := ui.Row(c.Key("dice-btn")).Padding(3, 14).Radius(12).Background(p.bg).
+				// The 20px icon sits on the baseline of a 10px line: 28.8
+				// tall, half of it under the list.
+				d := ui.Row(c.Key("dice-btn")).Padding(3, 14, 5.8, 14).Radius(12).Background(p.bg).
 					Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, .06)).Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .03)).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Random Change")).TextColor(p.text)
+					// The browser's black, as the layer is outside the themed page,
+					// so the dice is black in the dark theme too.
+					TextColor(ui.RGB(0, 0, 0))
 				bwTip(c, p, d, T("Random Change"), tipBottom)
-				d.Children(func() { ui.Icon(c, riFaDice).Size(20, 20) })
-				if d.Clicked() {
-					v.selected = ""
-					v.words = a.Store.RandomWords(vocabRandomSize)
-				}
+				d.Children(func() {
+					// diceIcon, which takes the click: 1.15 and turned 15
+					// degrees under the pointer, .9 and .6 pressed.
+					ic := ui.Box(c.Key("dice-icon")).Size(20, 20).Cursor(ui.CursorPointer).
+						Role(ui.RoleButton).Label(T("Random Change"))
+					scale, turn, opacity := float32(1), float32(0), float32(1)
+					if ic.Hovered() {
+						scale, turn = 1.15, 15
+					}
+					if ic.Pressed() {
+						scale, turn, opacity = .9, 0, .6
+					}
+					ease := ui.Animation{Duration: 200 * time.Millisecond, Ease: wiFadeEase}
+					scale = ic.AnimateTo("scale", scale, ease)
+					ic.Transform(ui.Rotation(ic.AnimateTo("turn", turn, ease))).Scale(scale, scale).
+						Opacity(ic.AnimateTo("opacity", opacity, ease))
+					ic.Children(func() { ui.Icon(c, riFaDice).Size(20, 20) })
+					if ic.Clicked() {
+						v.selected = ""
+						v.words = a.Store.RandomWords(vocabRandomSize)
+					}
+				})
 			})
 		}
 		if v.kind == "article" && v.writing {
 			ui.Row(c.Key("writing")).Absolute().Bottom(0).Left(0).Right(0).Justify(ui.Center).Translate(0, 11).Children(func() {
 				ui.Row(c).Padding(4, 16).Gap(6).Radius(12).Background(p.pill).AlignItems(ui.Center).TextColor(p.secondary).Children(func() {
 					ui.Text(c, T("is writing")).FontSize(10).FontWeight(500).LetterSpacing(.3).SingleLine()
-					ui.Text(c, "✍️").FontSize(10).LineHeight(1).SingleLine()
+					// The pen, 3 to the right in a box 10 wide, moves 3 to
+					// the left and back, 1.3s a cycle, CSS's ease each way.
+					pen := ui.Box(c.Key("pen")).Margin(0, 0, 0, 3).Width(10)
+					x := float32(0)
+					if !c.Preferences().ReduceMotion {
+						x = -3 * cssEase(pingPong(pen.Loop("pen", 1300*time.Millisecond, ui.Linear)))
+					}
+					pen.Children(func() {
+						ui.Text(c, "✍️").FontSize(10).FontWeight(500).LetterSpacing(.3).SingleLine().Translate(x, 0)
+					})
 				})
 			})
 		}
@@ -330,12 +372,12 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 	if p.dark {
 		body = p.secondary
 	}
-	ui.Scroll(c.Key("vocab-display")).Grow(1).Children(func() {
+	ui.Column(c.Key("vocab-display")).Children(func() {
 		if v.kind == "vocabulary" {
-			ui.Column(c).Padding(16, 10, 10, 10).Gap(14).TextColor(body).Children(func() { a.vocabEntry(c, p) })
+			ui.Column(c).Padding(16, 10, 10, 10).TextColor(body).Children(func() { a.vocabEntry(c, p) })
 			return
 		}
-		ui.Column(c).Margin(16, 0, 0, 0).Padding(0, 10, 10, 10).TextColor(body).Selectable().Children(func() {
+		ui.Column(c).Margin(16, 0, 0, 0).Padding(16, 10, 10, 10).TextColor(body).Selectable().Children(func() {
 			var spans []ui.Span
 			for _, ch := range v.article {
 				sp := ui.Span{Text: ch.text}
@@ -352,7 +394,8 @@ func (a *App) vocabContent(c *ui.Context, p palette) {
 	if v.kind == "article" && !v.writing && len(v.article) > 0 {
 		ui.Row(c).Margin(10, 0, 0, 0).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Spacer(c)
-			if vocabActionButton(c, p, "article-insert", riRiPictureInPictureExitLine, 13, T("insert to editor"), tipTop).Clicked() {
+			// Base Web's auto placement, which takes the left here.
+			if vocabActionButton(c, p, "article-insert", riRiPictureInPictureExitLine, 13, T("insert to editor"), tipLeft).Clicked() {
 				a.insertArticle()
 			}
 			if vocabActionButton(c, p, "article-copy", riRxCopy, 13, T("Copy to clipboard"), tipLeft).Clicked() {
@@ -383,7 +426,15 @@ func (a *App) vocabEntry(c *ui.Context, p palette) {
 	}
 	ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, it.Word).SingleLine()
-		a.speakerButton(c, p, "vocab", it.Word, "en", 15)
+		// The speaker is in an actionButton here, not a round one.
+		sb := ui.Row(c.Key("speak-vocab")).Padding(6).Radius(8).Center().Cursor(ui.CursorPointer).
+			Role(ui.RoleButton).Label(T("Speak"))
+		bwTip(c, p, sb, T("Speak"), tipBottom)
+		actionMotion(sb, p)
+		sb.Children(func() { ui.Box(c).Size(15, 15).Center().Children(func() { a.speakerIcon(c, "vocab", 15) }) })
+		if sb.Clicked() {
+			a.speakWords("vocab", it.Word, "en", a.Settings.Get(), nil)
+		}
 		label, icon := T("Add to collection"), riMdOutlineGrade
 		if collected {
 			label, icon = T("Remove from collection"), riMdGrade
@@ -397,12 +448,22 @@ func (a *App) vocabEntry(c *ui.Context, p palette) {
 		}
 	})
 	for i, line := range strings.Split(it.Description, "\n") {
-		ui.Text(c.Key(i), line).Wrap().Selectable()
+		ui.Text(c.Key(i), line).Wrap().Selectable().MarginY(16)
 	}
+	// Each line is a <p> in a flex column: 16 above and below, uncollapsed.
 	if it.ReviewCount != 0 {
-		ui.Text(c, "["+T("review count")+"] "+strconv.Itoa(it.ReviewCount)).Wrap()
+		ui.Text(c, "["+T("review count")+"] "+strconv.Itoa(it.ReviewCount)).Wrap().MarginY(16)
 	}
 	if ms, err := strconv.ParseInt(it.UpdatedAt, 10, 64); err == nil && it.UpdatedAt != "" {
-		ui.Text(c, "["+T("last review")+"] "+time.UnixMilli(ms).Format("2006-01-02 15:04:05")).Wrap()
+		ui.Text(c, "["+T("last review")+"] "+time.UnixMilli(ms).Format("2006-01-02 15:04:05")).Wrap().MarginY(16)
 	}
+}
+
+// pingPong maps a loop's progress, 0 to 1, to there and back: 0 to 1 by
+// the middle, and back to 0 at the end.
+func pingPong(t float32) float32 {
+	if t < .5 {
+		return t * 2
+	}
+	return 2 - t*2
 }

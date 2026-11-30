@@ -21,7 +21,7 @@ func TestInlinePosition(t *testing.T) {
 		{"not above 1/6", mygo.Point{X: 100, Y: 500}, 240, 600, [2]int{100, 200}},
 	}
 	for _, c := range cases {
-		x, y := inlinePosition(c.p, d, c.w, c.h)
+		x, y := inlinePosition(c.p, d, c.w, c.h, inlineGap)
 		if [2]int{x, y} != c.wantXY {
 			t.Errorf("%s: got %d,%d want %v", c.name, x, y, c.wantXY)
 		}

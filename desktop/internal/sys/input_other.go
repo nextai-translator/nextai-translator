@@ -103,6 +103,11 @@ func pressCombo(c keyCombo) error {
 
 func selectAll() error { return pressCombo(keyCombo{mods: modCtrl, key: "a"}) }
 
+// typesText is false: TypeText pastes here, and typeChars is not used.
+const typesText = false
+
+func typeChars(string, time.Duration) error { return errors.ErrUnsupported }
+
 // Linux has no accessibility API this package reads: AT-SPI would need
 // D-Bus.
 func axFocusedText() (string, bool)  { return "", false }

@@ -2,11 +2,13 @@ package sys
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 )
 
@@ -27,6 +29,7 @@ var (
 	procGetMonitorInfo     = user32.NewProc("GetMonitorInfoW")
 	procGetCurrentThreadID = syscall.NewLazyDLL("kernel32.dll").NewProc("GetCurrentThreadId")
 	procGetDpiForMonitor   = syscall.NewLazyDLL("shcore.dll").NewProc("GetDpiForMonitor")
+	procSendInput          = user32.NewProc("SendInput")
 )
 
 // Virtual keys of the keys keyCombo names, and whether they are extended
@@ -156,7 +159,71 @@ func pressCombo(c keyCombo) error {
 	return nil
 }
 
-func selectAll() error { return pressCombo(keyCombo{mods: modCtrl, key: "a"}) }
+// selectAll presses Ctrl+A once the user has let go of the hotkey that
+// started the writing: pressed among the user's own keys going up, Ctrl
+// may be up by the time the A goes down, which then types an "a".
+func selectAll() error {
+	waitModifiersUp(500 * time.Millisecond)
+	return pressCombo(keyCombo{mods: modCtrl, key: "a"})
+}
+
+// waitModifiersUp waits up to limit for every modifier key to be up.
+func waitModifiersUp(limit time.Duration) {
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		held := false
+		for _, vk := range []uintptr{0x10, 0x11, 0x12, 0x5B, 0x5C} {
+			if r, _, _ := procGetAsyncKey.Call(vk); r&0x8000 != 0 {
+				held = true
+			}
+		}
+		if !held {
+			return
+		}
+	}
+}
+
+// typesText is true: TypeText types here, with typeChars.
+const typesText = true
+
+// keyInput is INPUT holding a KEYBDINPUT, padded to the size of the
+// union's largest member, MOUSEINPUT.
+type keyInput struct {
+	typ         uint32
+	_           [unsafe.Sizeof(uintptr(0)) - 4]byte
+	vk, scan    uint16
+	flags, time uint32
+	extra       uintptr
+	_           [8]byte
+}
+
+const (
+	inputKeyboard = 1
+	keyUnicode    = 4
+)
+
+// typeChars types s as characters, not keys, as enigo's text does: each
+// UTF-16 unit goes down and up as a VK_PACKET, so that no keyboard layout
+// or modifier changes it, a character every pace. The modifiers the user
+// still holds go up first.
+func typeChars(s string, pace time.Duration) error {
+	waitModifiersUp(500 * time.Millisecond)
+	releaseHeld(0)
+	for i, r := range s {
+		if i > 0 && pace > 0 {
+			time.Sleep(pace)
+		}
+		var in []keyInput
+		for _, u := range utf16.Encode([]rune{r}) {
+			in = append(in, keyInput{typ: inputKeyboard, scan: u, flags: keyUnicode},
+				keyInput{typ: inputKeyboard, scan: u, flags: keyUnicode | keyUp})
+		}
+		n, _, err := procSendInput.Call(uintptr(len(in)), uintptr(unsafe.Pointer(&in[0])), unsafe.Sizeof(in[0]))
+		if int(n) != len(in) {
+			return fmt.Errorf("SendInput: %v", err)
+		}
+	}
+	return nil
+}
 
 func axFocusedText() (string, bool) {
 	var text string

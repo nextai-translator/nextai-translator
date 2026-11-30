@@ -348,7 +348,7 @@ func insertIntoForeground(text string) error {
 		return err
 	}
 	time.Sleep(200 * time.Millisecond)
-	return sys.TypeText(text, "")
+	return sys.TypeText(text, "", 0)
 }
 
 // blurOn reports whether the translator shows the desktop through it:

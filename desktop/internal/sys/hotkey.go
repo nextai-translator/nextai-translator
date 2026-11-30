@@ -4,6 +4,7 @@
 package sys
 
 import (
+	"slices"
 	"strings"
 	"sync"
 
@@ -63,6 +64,27 @@ func Accelerator(hotkey string) (string, bool) {
 	return strings.Join(append(mods, key), "+"), true
 }
 
+// tauriModifiers are the names the Tauri app took for modifiers.
+var tauriModifiers = []string{"OPTION", "ALT", "CONTROL", "CTRL", "COMMAND", "CMD", "SUPER", "SHIFT",
+	"COMMANDORCONTROL", "COMMANDORCTRL", "CMDORCTRL", "CMDORCONTROL"}
+
+// missingNormalKey reports whether a stored hotkey is modifiers alone, which
+// the Tauri app told of rather than bound (isMissingNormalKey).
+func missingNormalKey(hotkey string) bool {
+	for _, t := range strings.Split(hotkey, "+") {
+		if !slices.Contains(tauriModifiers, strings.ToUpper(strings.TrimSpace(t))) {
+			return false
+		}
+	}
+	return true
+}
+
+// notifyHotkey shows a system notification.
+var notifyHotkey = func(title, body string) {
+	n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body})
+	go func() { _ = n.Show() }()
+}
+
 // Hotkeys keeps a set of named global hotkeys registered, swapping them as
 // the settings change.
 type Hotkeys struct {
@@ -78,6 +100,11 @@ func (h *Hotkeys) Set(hotkeys map[string]string, actions map[string]func()) (fai
 	defer h.mu.Unlock()
 	want := map[string]string{}
 	for name, hk := range hotkeys {
+		if hk != "" && missingNormalKey(hk) && actions[name] != nil {
+			// As the Tauri app did each time it bound its hotkeys.
+			notifyHotkey("Cannot bind hotkey", "Hotkey must contain at least one normal key: "+hk)
+			continue
+		}
 		if acc, ok := Accelerator(hk); ok && actions[name] != nil {
 			want[name] = acc
 		}

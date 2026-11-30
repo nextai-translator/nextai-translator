@@ -57,7 +57,7 @@ func (a *App) translatorView(c *ui.Context) {
 			a.tr.card.hide()
 		}
 	}
-	w, h := c.Size()
+	w, _ := c.Size()
 	bg, footerPad := p.bg, float32(0)
 	if blurOn(s) {
 		bg = ui.Color{}
@@ -107,7 +107,7 @@ func (a *App) translatorView(c *ui.Context) {
 		a.pinButton(c, p)
 	}
 	a.wordCard(c, p, !a.tr.running)
-	a.vocabModal(c, p, w, h)
+	a.vocabModal(c, p)
 	toastViewport(c, &a.tr.toasts)
 	a.ttsNotifier(c, p)
 }
@@ -244,7 +244,9 @@ func (a *App) header(c *ui.Context, p palette, w float32) {
 // chosen, else only its icon.
 func (a *App) actionButton(c *ui.Context, p palette, act store.Action, active bool) ui.Element {
 	label := actionLabel(act)
-	b := ui.Row(c).Height(27).Padding(6, 8).Gap(4).Radius(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
+	b := ui.Row(c).Height(27).Padding(6, 8).Gap(4).Radius(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Focusable().Role(ui.RoleButton).Label(label)
+	bwRing(b)
 	bwTip(c, p, b, label, tipBottom)
 	switch {
 	case active:
@@ -265,6 +267,26 @@ func (a *App) actionButton(c *ui.Context, p palette, act store.Action, active bo
 		}
 	})
 	return b
+}
+
+// bwRing is Base Web's ring of a button focused from the keyboard: 3px of
+// the accent inside it.
+func bwRing(b ui.Element) {
+	b.FocusRing(false)
+	if b.FocusVisible() {
+		b.InsetShadow(0, 0, 0, 3, bwAccent)
+	}
+}
+
+// chromeRing is Chromium's own ring of an element without a style of its
+// own focused from the keyboard (outline: auto): 2px of near black astride
+// its edge, in 1px of white that shows on a dark page.
+func chromeRing(e ui.Element) ui.Element {
+	e.FocusRingColor(ui.RGB(16, 16, 16)).FocusRingOffset(-1)
+	if e.FocusVisible() {
+		e.Shadow(0, 0, 0, 2, ui.RGB(255, 255, 255))
+	}
+	return e
 }
 
 // langSelect is the Tauri app's language select: 110 wide, its value and
@@ -296,7 +318,8 @@ func langSelect(c *ui.Context, p palette, value *string, codes, names []string) 
 	}
 	sel := ui.SelectBase(c, value)
 	t := sel.Trigger.Row().Size(110, 32).Padding(0, 12).Gap(4).Radius(4).AlignItems(ui.Center).
-		Background(p.control).Border(2, p.control).Cursor(ui.CursorText) // Base Web's search input
+		// Base Web's search input, whose border is its ring.
+		Background(p.control).Border(2, p.control).Cursor(ui.CursorText).FocusRing(false)
 	if t.Focused() {
 		t.BorderColor(p.focus)
 	}
@@ -361,21 +384,34 @@ func highlightRanges(text string, words []string) [][2]int {
 // actionIconButton is the Tauri translator's actionButton: an icon padded
 // 6 on a rounded hover, gray until hovered.
 func actionIconButton(c *ui.Context, p palette, key string, icon *ui.SVG, size float32, label string, side ...tipSide) ui.Element {
-	hover := ui.RGBA(0, 0, 0, .05)
-	if p.dark {
-		hover = ui.RGBA(255, 255, 255, .08)
-	}
 	b := ui.Row(c.Key(key)).Padding(6).Radius(8).Center().Cursor(ui.CursorPointer).Shrink(0).
-		Role(ui.RoleButton).Label(label).TextColor(p.secondary)
+		Role(ui.RoleButton).Label(label)
 	bwTip(c, p, b, label, append(side, tipBottom)[0])
-	if b.Hovered() {
-		b.Background(hover).TextColor(p.text)
-	}
+	actionMotion(b, p)
 	if icon != nil {
 		// A button without an icon takes its content from the caller.
 		b.Children(func() { ui.Icon(c, icon).Size(size, size) })
 	}
 	return b
+}
+
+// actionMotion is styles.actionButton's states: contentPrimary on a faint
+// fill and 1.08 under the pointer, .92 pressed, all eased over 200ms by
+// cubic-bezier(.4, 0, .2, 1).
+func actionMotion(b ui.Element, p palette) {
+	scale, bg, fg := float32(1), ui.RGBA(0, 0, 0, 0), p.secondary
+	if b.Hovered() {
+		scale, bg, fg = 1.08, ui.RGBA(0, 0, 0, .05), p.text
+		if p.dark {
+			bg = ui.RGBA(255, 255, 255, .08)
+		}
+	}
+	if b.Pressed() {
+		scale = .92
+	}
+	ease := ui.Animation{Duration: 200 * time.Millisecond, Ease: wiFadeEase}
+	scale = b.AnimateTo("scale", scale, ease)
+	b.Scale(scale, scale).Background(b.AnimateColor("bg", bg, ease)).TextColor(b.AnimateColor("fg", fg, ease))
 }
 
 // disabledIconButton is actionButtonDisabled: the icon faded, taking no
@@ -400,7 +436,10 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 		top = 33
 	}
 	ui.Column(c.Key("editor")).Padding(top, 18, 14, 18).Children(func() {
-		drag := ui.Column(c.Key("drop-zone")).Children(func() {
+		// The Dropzone's root takes the focus by Tab (tabIndex 0), ringed
+		// by Chromium; Enter or Space there opens a file picker, which a
+		// click does not (noClick).
+		drag := chromeRing(ui.Column(c.Key("drop-zone")).Focusable()).Children(func() {
 			// The textarea and its resize grip (resize='vertical').
 			ui.Column(c.Key("input-box")).Children(func() {
 				height := editorHeight(editorRows)
@@ -512,6 +551,9 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 			})
 			a.submitRow(c, p, s)
 		})
+		if drag.Clicked() && drag.FocusVisible() {
+			a.uploadImage()
+		}
 		if files := drag.DroppedFiles(); len(files) > 0 {
 			a.dropImages(files)
 		}
@@ -588,7 +630,8 @@ func (a *App) submitRow(c *ui.Context, p palette, s settings.Settings) {
 			plainText(ui.Text(c, "Press <Enter> to submit, <Shift+Enter> for a new line.")).FontSize(11).
 				TextColor(p.tertiary).Opacity(.7).SingleLine().Shrink(1).Ellipsis("…")
 			b := ui.Row(c.Key("submit")).Height(28).Padding(4, 8).Gap(6).Radius(4).AlignItems(ui.Center).
-				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Submit")).Shrink(0)
+				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(T("Submit")).Shrink(0)
+			bwRing(b)
 			if b.Hovered() {
 				b.Background(p.primaryBg.Mix(p.primaryFg, .2))
 			}
@@ -607,7 +650,30 @@ func (a *App) submitRow(c *ui.Context, p palette, s settings.Settings) {
 // word book on the left; stop or retry, speak, copy and clear on the right.
 func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 	ui.Row(c.Key("editor-buttons")).Margin(4, 0, 0, 0).Gap(4).AlignItems(ui.Center).Children(func() {
-		if actionIconButton(c, p, "upload", riBsTextareaT, 15, T("Upload an image for OCR translation")).Clicked() {
+		// The upload is a Dropzone's root, which Tab reaches; the other
+		// buttons are divs, which it passes over. Its tip is the pointer's
+		// only: the Tooltip's focus handler does not reach the root.
+		upload := false
+		root := chromeRing(ui.Row(c.Key("upload-root")).Radius(8).Shrink(0).Focusable())
+		root.Children(func() {
+			label := T("Upload an image for OCR translation")
+			tip := label
+			if a.tr.img.tipOff {
+				tip = ""
+			}
+			b := actionIconButton(c, p, "upload", riBsTextareaT, 15, tip).Label(label)
+			upload = b.Clicked()
+			// The tip comes back once the pointer is off the button, given
+			// the moment the window takes to see it again after the dialog.
+			if a.tr.img.tipOff && !a.tr.img.picking && !b.Hovered() {
+				if wait := 300*time.Millisecond - c.Now().Sub(a.tr.img.pickedAt); wait > 0 {
+					c.After(wait)
+				} else {
+					a.tr.img.tipOff = false
+				}
+			}
+		})
+		if upload || root.Clicked() {
 			a.uploadImage()
 		}
 		total := strconv.Itoa(a.Store.CountWords())
@@ -1073,15 +1139,23 @@ func (a *App) outputButtons(c *ui.Context, p palette, s settings.Settings) {
 }
 
 func (a *App) footer(c *ui.Context, p palette, s settings.Settings) {
-	// Half the page's color over the page, with a backdrop blur that
-	// leaves little of the settings it floats over to see: MyGo has no
-	// backdrop filter, so the bar takes the page's color.
-	bg := p.bg
+	// Half the page's color over the page, none with the window's blur,
+	// with a 20px backdrop blur, and Base Web's shadow700 while the page
+	// goes on under the bar.
+	bg := ui.RGBA(p.bg.R, p.bg.G, p.bg.B, .5)
 	if blurOn(s) {
 		bg = ui.Color{}
 	}
-	plainText(ui.Row(c.Key("footer"))).Height(42).Padding(0, 14).Gap(10).AlignItems(ui.Center).Background(bg).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
+	sc := &a.tr.bodyScroll
+	if a.tr.settings {
+		sc = &a.tr.setScroll
+	}
+	bar := plainText(ui.Row(c.Key("footer"))).Height(42).Padding(0, 14).Gap(10).AlignItems(ui.Center).Material(frosted{20, bg}).
+		BorderWidth(1, 0, 0, 0).BorderColor(p.line)
+	if sc.Y < sc.MaxY-.5 {
+		bar.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .16))
+	}
+	bar.Children(func() {
 		if a.tr.settings {
 			if goBackButton(c, p).Clicked() {
 				a.toggleSettings()
@@ -1185,7 +1259,7 @@ func toastViewport(c *ui.Context, queue *[]ui.Toast) {
 			toast := ui.ToastBase(c, t)
 			text := ui.RGB(26, 26, 26)
 			plainText(toast.Root.Row()).MaxWidth(360).Padding(12, 16).Radius(14).AlignItems(ui.Center).
-				Background(ui.RGBA(255, 255, 255, .92)).TextColor(text).
+				Material(frosted{16, ui.RGBA(255, 255, 255, .92)}).TextColor(text).
 				Shadow(0, 4, 24, 0, ui.RGBA(0, 0, 0, .1)).Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, .04)).
 				Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .03)).
 				Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: ease,
@@ -1203,7 +1277,9 @@ func toastViewport(c *ui.Context, queue *[]ui.Toast) {
 
 // footerButton is Base Web's mini tertiary button holding an icon.
 func footerButton(c *ui.Context, p palette, icon *ui.SVG, label string, side tipSide) ui.Element {
-	b := ui.Row(c.Key(label)).Size(31, 27).Center().Radius(8).Cursor(ui.CursorPointer).Label(label)
+	b := ui.Row(c.Key(label)).Size(31, 27).Center().Radius(8).Cursor(ui.CursorPointer).
+		Focusable().Role(ui.RoleButton).Label(label)
+	bwRing(b)
 	bwTip(c, p, b, label, side)
 	if b.Hovered() {
 		b.Background(p.hover)

@@ -20,7 +20,7 @@ const (
 	inlineMinW, inlineMaxW = 180, 500
 	inlineMinH, inlineMaxH = 48, 400
 	inlineResultMax        = 340 // the result's text, without its padding
-	inlineGap              = 8   // between the pointer and the popup
+	inlineGap              = 8   // between the pointer and the popup, in pixels (points on macOS)
 )
 
 type inlineState struct {
@@ -46,6 +46,9 @@ func (a *App) ShowInlineLookup(text string) {
 			Frameless:   true,
 			SkipTaskbar: true,
 			Hidden:      true,
+			// Sizes of the page, as Tauri's inner sizes: Windows keeps
+			// the resizable frame's borders outside it.
+			UseContentSize: true,
 		})
 		a.inlineWin.SetVisibleOnAllWorkspaces(true)
 		a.inlineWin.OnClose(func(e *mygo.CloseEvent) {
@@ -88,26 +91,49 @@ func (a *App) InlineLookupShown() bool {
 }
 
 // placeInline puts a popup of w by h by the pointer it opened by, as the
-// Tauri app does: moved left to stay on its display, 8 points below the
-// pointer, or above it when that would cross the line 5/6 down the
-// display, but not above the line 1/6 down.
+// Tauri app does: moved left to stay on its display, 8 pixels below the
+// pointer (points on macOS), or above it when that would cross the
+// line 5/6 down the display, but not above the line 1/6 down.
 func (a *App) placeInline(w, h int) {
 	p := a.inl.anchor
-	d := mygo.Screen.DisplayNearestPoint(p).Bounds
-	x, y := inlinePosition(p, d, w, h)
+	disp := mygo.Screen.DisplayNearestPoint(p)
+	gap := inlineGap
+	if mygoGOOS != "darwin" && disp.ScaleFactor > 0 {
+		gap = int(math.Round(inlineGap / disp.ScaleFactor))
+	}
+	x, y := inlinePosition(p, disp.Bounds, w, h, gap)
 	a.inlineWin.SetPosition(x, y)
 	a.inl.placedAt = mygo.Point{X: x, Y: y}
 }
 
-func inlinePosition(p mygo.Point, d mygo.Rectangle, w, h int) (int, int) {
+// webMarkdown is the theme of the Tauri app's <Markdown>, which keeps a
+// browser's defaults, in text fs high in lines lh times that: an em
+// between blocks, none between a list's items (zero would mean the
+// default), items 40 from the edge after discs, bold at 700, and code in
+// the theme's secondary colors, as large as the text.
+func webMarkdown(c *ui.Context, p palette, fs, lh float32, text ui.Color) *markdown.Theme {
+	codeBg := ui.RGB(246, 246, 246) // backgroundSecondary
+	if p.dark {
+		codeBg = ui.RGB(41, 41, 41)
+	}
+	th := markdown.DefaultTheme(c.Theme())
+	th.FontSize, th.LineHeight, th.Text = fs, lh, text
+	th.BlockSpacing, th.ItemSpacing = 1, 1e-6
+	th.ListIndent, th.ListDiscs, th.StrongWeight = 40/fs, true, 700
+	th.Code, th.CodeBackground, th.CodeSize = p.secondary, codeBg, 1
+	th.CodePadding = 3.2 / fs // padding: 0.2rem
+	return th
+}
+
+func inlinePosition(p mygo.Point, d mygo.Rectangle, w, h, gap int) (int, int) {
 	x := p.X
 	if x+w > d.X+d.Width {
 		x = d.X + d.Width - w
 	}
 	zone16, zone56 := d.Y+d.Height/6, d.Y+d.Height*5/6
-	y := p.Y + inlineGap
+	y := p.Y + gap
 	if y+h > zone56 {
-		y = max(p.Y-h-inlineGap, zone16)
+		y = max(p.Y-h-gap, zone16)
 	}
 	return x, y
 }
@@ -124,7 +150,7 @@ func (a *App) resizeInline(w, h int) {
 	}
 	x, y := a.inlineWin.Position()
 	a.inl.w, a.inl.h = w, h
-	a.inlineWin.SetSize(w, h)
+	a.inlineWin.SetContentSize(w, h)
 	if (mygo.Point{X: x, Y: y}) == a.inl.placedAt {
 		a.placeInline(w, h)
 	}
@@ -204,7 +230,13 @@ func (a *App) inlineView(c *ui.Context) {
 			}
 		})
 		ui.Scroll(c.Key("result")).Width(float32(w)).MaxHeight(inlineResultMax + 28).Grow(1).Children(func() {
-			content = ui.Column(c.Key("content")).Padding(14, 16).TextColor(p.body).Children(func() {
+			// The paragraphs' and lists' margins of an em, as on the web,
+			// hold off the first and the last.
+			pad := float32(14)
+			if !loading && text != "" {
+				pad += fs
+			}
+			content = ui.Column(c.Key("content")).Padding(pad, 16).TextColor(p.body).Children(func() {
 				if loading {
 					ui.Row(c).Center().Padding(20, 0).TextColor(p.tertiary).Children(func() {
 						ui.Spinner(c).Size(20, 20)
@@ -212,9 +244,7 @@ func (a *App) inlineView(c *ui.Context) {
 					return
 				}
 				if text != "" {
-					th := markdown.DefaultTheme(c.Theme())
-					th.FontSize, th.LineHeight, th.Text = fs, 1.6, p.body
-					o := &markdown.Options{Theme: th}
+					o := &markdown.Options{Theme: webMarkdown(c, p, fs, 1.6, p.body)}
 					if running {
 						markdown.Stream(c, text, o)
 					} else {

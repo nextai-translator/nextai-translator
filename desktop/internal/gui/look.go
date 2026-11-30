@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"sync/atomic"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/sys"
 )
@@ -29,6 +30,10 @@ var webFont = func() string {
 	return "Segoe UI"
 }()
 
+// bodyFont is the family of text the Tauri app styles nowhere, as in
+// Base Web's layers outside the page: WebView2's default, 16px.
+var bodyFont = sys.BodyFont()
+
 // pageSpacing is the Tauri page's letter spacing, -0.01em of its 14px,
 // which its divs inherit and its buttons, inputs and popups do not. It is
 // 0 while a modal draws (modal): Base Web's layers are outside the page.
@@ -42,6 +47,16 @@ func plainText(e ui.Element) ui.Element {
 	}
 	return e.LetterSpacing(pageSpacing)
 }
+
+// buttonFont is the family a webview draws a <button> in that sets none,
+// which does not inherit the page's: Arial in WebView2, the system's in
+// WebKit.
+var buttonFont = func() string {
+	if runtime.GOOS == "windows" {
+		return "Arial"
+	}
+	return "system-ui"
+}()
 
 // webMono is the family the Tauri app's webview draws CSS monospace in:
 // Consolas in WebView2, Courier in WebKit on macOS; fontconfig's
@@ -170,16 +185,33 @@ func pal(c *ui.Context) palette {
 	}
 }
 
+// frosted is CSS's backdrop-filter: blur(radius) under a background,
+// tint: what is painted under the element shows through it blurred, the
+// tint over it. It fills an element in place of its Background.
+type frosted struct {
+	radius float32
+	tint   ui.Color
+}
+
+func (f frosted) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	glass.Blur{Radius: f.radius}.PaintMaterial(p, box, radii)
+	if f.tint.A > 0 {
+		p.FillRadii(box, radii, f.tint)
+	}
+}
+
 // The Tauri pages scroll the document, with index.html's thin bar
 // (scrollbar-color rgba(0,0,0,.15) on a transparent track). On Windows,
 // WebView2 draws it in a 10 DIP gutter the page gives up while it
 // overflows: a 6 DIP pill 2 DIPs in from either side, between an arrow at
-// each end, the same at rest, hovered and dragged, in both themes. The
-// other systems' web views lay their bars over the page, as MyGo does.
+// each end, in both themes, which turns solid grey while the pointer is
+// over it or drags it. The other systems' web views lay their bars over
+// the page, as MyGo does.
 const pageGutterWidth = 10
 
 var (
 	pageBarColor = ui.RGBA(0, 0, 0, .15)
+	pageBarHover = ui.RGB(90, 90, 90)
 	pageArrowUp  = svg(`<svg viewBox="0 0 7 4.2" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M3.5 0 7 4.2H0z"/></svg>`)
 	pageArrowDn  = svg(`<svg viewBox="0 0 7 4.2" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M0 0h7L3.5 4.2z"/></svg>`)
 )
@@ -217,7 +249,8 @@ func pageScroll(e ui.Element, s *ui.ScrollState) ui.Element {
 		return e
 	}
 	return e.KeepScrollbars(true).ScrollbarInsets(10, 0, 10, 0).
-		ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: pageGutterWidth, ThumbWidth: 6, Thumb: pageBarColor})
+		ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: pageGutterWidth, ThumbWidth: 6, Thumb: pageBarColor,
+			Hover: pageBarHover, Active: pageBarHover, ThumbHover: true})
 }
 
 // pageArrows draws the arrows at the ends of the bar of the page's scroll

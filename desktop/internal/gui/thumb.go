@@ -2,6 +2,8 @@ package gui
 
 import (
 	"log"
+	"math"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,13 +14,14 @@ import (
 )
 
 // The selection icon is the Tauri app's ThumbWindow: a 20x20 window with
-// the app's icon that shows 7 points from the pointer when the user has
+// the app's icon that shows by the pointer when the user has
 // just selected text anywhere, and translates that text when clicked. The
 // global mouse hook (sys.WatchMouse) tells it when; it hides on the next
 // click elsewhere, scroll or key.
 
 // thumbOffset is how far the icon sits from the pointer, and thumbSize its
-// side, as the Tauri app's.
+// side, as the Tauri app's. The offset is in points on macOS and in device
+// pixels elsewhere, where the Tauri app placed the icon physically.
 const (
 	thumbOffset = 7
 	thumbSize   = 20
@@ -178,7 +181,13 @@ func (a *App) showThumb(x, y float64, text string) {
 		a.thumbWin.SetVisibleOnAllWorkspaces(true)
 		sys.DropCaption(a.thumbWin.NativeHandle())
 	}
-	r := mygo.Rectangle{X: int(x) + thumbOffset, Y: int(y) + thumbOffset, Width: thumbSize, Height: thumbSize}
+	off := thumbOffset
+	if runtime.GOOS != "darwin" {
+		if f := mygo.Screen.DisplayNearestPoint(mygo.Point{X: int(x), Y: int(y)}).ScaleFactor; f > 0 {
+			off = int(math.Round(thumbOffset / f))
+		}
+	}
+	r := mygo.Rectangle{X: int(x) + off, Y: int(y) + off, Width: thumbSize, Height: thumbSize}
 	a.thumbWin.SetBounds(r)
 	a.thumbWin.SetAlwaysOnTop(true)
 	a.thumbWin.ShowInactive()

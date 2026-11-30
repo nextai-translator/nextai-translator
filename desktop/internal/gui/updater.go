@@ -2,6 +2,7 @@ package gui
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"log"
 	"regexp"
@@ -22,6 +23,8 @@ type updaterState struct {
 	err         string
 	downloading bool
 	progress    float64
+	scroll      ui.ScrollState
+	monkey      *ui.VideoPlayer // while it checks
 }
 
 // CheckForUpdates checks once in the background, and shows the updater when
@@ -73,6 +76,7 @@ func (a *App) OpenUpdater() {
 			MinWidth:    200,
 			MinHeight:   200,
 			SkipTaskbar: true,
+			Transparent: pageSeeThrough,
 		}, 90))
 	} else {
 		a.updaterWin.Show()
@@ -156,63 +160,46 @@ func updateItems(body string) []string {
 
 func (a *App) updaterView(c *ui.Context) {
 	p := pal(c)
-	if c.Shortcut(0, ui.KeyEscape) && !a.upd.downloading {
-		a.updaterWin.Hide()
-		return
-	}
+	// The theme's positive, as the Tauri app's computed it.
 	bar := ui.RGBA(255, 255, 255, .5)
-	positive := ui.RGB(5, 148, 79)
+	positive := ui.RGB(3, 112, 60)
 	if p.dark {
-		bar, positive = ui.RGBA(31, 31, 31, .5), ui.RGB(6, 193, 103)
+		bar, positive = ui.RGBA(31, 31, 31, .5), ui.RGB(4, 136, 72)
 	}
-	ui.Column(c).Fill().Background(p.bg).TextColor(p.text).CaretColor(p.text).Children(func() {
-		header := ui.Row(c).Height(90).Gap(10).Background(bar).BorderWidth(0, 0, 1, 0).BorderColor(p.line).DragWindow()
-		if mygoGOOS == "darwin" {
-			header.Center()
-		} else {
-			// The window's own buttons sit at the right of the header here.
-			header.AlignItems(ui.Center).Padding(0, 120, 0, 20)
+	checking := a.upd.checking || !a.upd.checked
+	if !checking && a.upd.monkey != nil {
+		a.upd.monkey.Close()
+		a.upd.monkey = nil
+	}
+	// The page scrolls under its header and footer, which stay over it,
+	// the bar too, frosted. The browser composites each of them on its
+	// own, and draws their text in grayscale.
+	st := &a.upd.scroll
+	gutter := modalGutter(st)
+	ui.Box(c).Fill().Background(p.bg).TextColor(p.text).CaretColor(p.text).GrayscaleText().Children(func() {
+		sc := ui.Scroll(c.Key("body")).Fill().TrackScroll(st)
+		if gutter > 0 {
+			browserBars(sc, ui.Color{})
 		}
-		header.Children(func() {
-			ui.Image(c, logo).Size(20, 20)
-			ui.Text(c, "NextAI Translator "+T("Updater")).FontSize(20).FontWeight(700).SingleLine()
-		})
-		ui.Scroll(c.Key("body")).Grow(1).Children(func() {
-			ui.Column(c).Padding(20, 20, 20, 20).Gap(10).AlignItems(ui.Center).Children(func() {
-				switch u := a.upd.update; {
-				case a.upd.checking || !a.upd.checked:
-					ui.Column(c).Gap(10).AlignItems(ui.Center).Padding(40, 0).Children(func() {
-						ui.Spinner(c).Size(24, 24)
-						ui.Text(c, T("Checking for the latest version ...")).FontSize(16)
-					})
-				case u == nil:
-					ui.Text(c, T("Congratulations! You are now using the latest version!")).FontSize(16).LineHeight(1.6).Wrap()
-				default:
-					ui.Column(c).Gap(16).Children(func() {
-						ui.Row(c).Wrap().Children(func() {
-							ui.Text(c, T("A new version is available!")+" ").FontSize(16).FontWeight(700).LineHeight(1.6)
-							ui.Text(c, strings.ReplaceAll(T("The current version is {{0}}, and the latest version is"), "{{0}}", mygo.App.Version())+" ").
-								FontSize(16).LineHeight(1.6).Wrap()
-							ui.Text(c, u.Version).Margin(0, 0, 0, 4).FontSize(16).FontWeight(700).LineHeight(1.6).TextColor(positive)
-							ui.Text(c, ".").FontSize(16).LineHeight(1.6)
-						})
-						ui.Text(c, T("The update content:")).FontSize(16).LineHeight(1.6)
-					})
-					ui.Column(c).Padding(0, 0, 0, 40).Children(func() {
-						for i, item := range updateItems(u.Notes) {
-							ui.Row(c.Key(i)).Gap(12).AlignItems(ui.Start).Children(func() {
-								ui.Box(c).Size(6, 6).Margin(11, 0, 0, 0).Background(p.text)
-								ui.Text(c, item).FontSize(16).LineHeight(1.8).Wrap().Grow(1)
-							})
-						}
-					})
-				}
-				if a.upd.err != "" {
-					ui.Text(c, a.upd.err).FontSize(13).TextColor(p.errText).Selectable().Wrap()
-				}
+		sc.Children(func() {
+			ui.Row(c).Padding(90, 20+gutter, 97, 20).Justify(ui.Center).Children(func() {
+				ui.Column(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					a.updaterBody(c, p, positive, checking)
+				})
 			})
 		})
-		ui.Row(c).Padding(20).Gap(20).AlignItems(ui.Center).Background(bar).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
+		if gutter > 0 {
+			browserBarArrows(c, true, false, ui.Color{})
+		}
+		header := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(90).Gap(10).Center().
+			Material(frosted{10, bar}).BorderWidth(0, 0, 1, 0).BorderColor(p.line).DragWindow()
+		header.Children(func() {
+			ui.Image(c, logo).Size(20, 20)
+			plainText(ui.Text(c, "NextAI Translator "+T("Updater")).FontSize(20).FontWeight(700).LineHeight(1.6).SingleLine())
+		})
+		footer := ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Padding(20).Gap(20).AlignItems(ui.Center).
+			Material(frosted{10, bar}).BorderWidth(1, 0, 0, 0).BorderColor(p.line)
+		footer.Children(func() {
 			ui.Spacer(c)
 			cancel := ui.Row(c.Key("close")).Height(36).Padding(10, 12).Gap(6).Radius(8).AlignItems(ui.Center).
 				Background(p.secondaryBtn).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton)
@@ -241,4 +228,62 @@ func (a *App) updaterView(c *ui.Context) {
 			}
 		})
 	})
+}
+
+// updaterBody is the updater page's content: the monkey while it checks,
+// then the news, in the page's font.
+func (a *App) updaterBody(c *ui.Context, p palette, positive ui.Color, checking bool) {
+	switch u := a.upd.update; {
+	case checking:
+		ui.Column(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			if m := a.updaterMonkey(); m != nil {
+				ui.Video(c, m).Size(40, 40)
+			}
+			plainText(ui.Text(c, T("Checking for the latest version ...")).FontSize(14).LineHeight(1.6))
+		})
+	case u == nil:
+		plainText(ui.Text(c, T("Congratulations! You are now using the latest version!")).FontSize(16).LineHeight(1.6).Wrap())
+	default:
+		// Two paragraphs, 16 apart and from what is around them.
+		ui.Column(c).Padding(16, 0).Gap(16).Children(func() {
+			plainText(ui.RichText(c,
+				ui.Span{Text: T("A new version is available!"), Weight: 700},
+				ui.Span{Text: " " + strings.ReplaceAll(T("The current version is {{0}}, and the latest version is"), "{{0}}", mygo.App.Version()) + " "},
+				ui.Span{Text: u.Version, Weight: 700, Color: positive},
+				ui.Span{Text: "."},
+			).FontSize(16).LineHeight(1.6).Wrap())
+			plainText(ui.Text(c, T("The update content:")).FontSize(16).LineHeight(1.6).Wrap())
+		})
+		// A list of square bullets, 40 in, each 14 before its text.
+		ui.Column(c).Padding(0, 0, 0, 26).Children(func() {
+			for i, item := range updateItems(u.Notes) {
+				ui.Row(c.Key(i)).AlignItems(ui.Start).Children(func() {
+					ui.Box(c).Size(5.6, 5.6).Margin(12.4, 8.4, 0, 0).Background(p.text)
+					plainText(ui.Text(c, item).FontSize(16).LineHeight(1.8).Wrap().Grow(1))
+				})
+			}
+		})
+	}
+	if a.upd.err != "" {
+		ui.Text(c, a.upd.err).FontSize(13).TextColor(p.errText).Selectable().Wrap()
+	}
+}
+
+//go:embed assets/monkey.gif
+var monkeyGIF []byte
+
+// updaterMonkey is the monkey the page shows while it checks, playing.
+func (a *App) updaterMonkey() *ui.VideoPlayer {
+	if a.upd.monkey == nil {
+		d, err := ui.NewGIFDecoder(monkeyGIF)
+		if err != nil {
+			return nil
+		}
+		m, err := ui.NewVideoPlayer(d)
+		if err != nil {
+			return nil
+		}
+		a.upd.monkey = m.SetLoop(true)
+	}
+	return a.upd.monkey
 }

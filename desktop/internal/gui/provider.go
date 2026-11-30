@@ -23,9 +23,21 @@ func providerLabel(p string) string {
 	return p
 }
 
+// menuProviders are the providers the menus offer, as the Tauri app's
+// desktop menu did: all but ChatGPT (Web), which it left out.
+var menuProviders = func() []string {
+	var out []string
+	for _, p := range engine.Providers {
+		if p != engine.ChatGPT {
+			out = append(out, p)
+		}
+	}
+	return out
+}()
+
 func providerLabels() []string {
-	out := make([]string, len(engine.Providers))
-	for i, p := range engine.Providers {
+	out := make([]string, len(menuProviders))
+	for i, p := range menuProviders {
 		out[i] = providerLabel(p)
 	}
 	return out

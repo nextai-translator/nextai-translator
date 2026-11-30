@@ -70,7 +70,7 @@ func (a *App) historyView(c *ui.Context) {
 			ui.Column(c).MinHeight(h).Padding(170, 32+g, 32, 32).Gap(16).Children(func() {
 				ui.Column(c).Grow(1).Padding(0, 4, 0, 0).Gap(12).Children(func() {
 					if len(items) == 0 {
-						ui.Text(c, T("No History Yet")).Padding(48, 0).FontSize(14).LineHeight(1.6).LetterSpacing(-.14).
+						plainText(ui.Text(c, T("No History Yet"))).Padding(48, 0).FontSize(14).LineHeight(1.6).LetterSpacing(-.14).
 							TextColor(p.secondary).Opacity(.6).AlignSelf(ui.Stretch).TextAlign(ui.Center)
 					}
 					for _, it := range items {
@@ -110,15 +110,15 @@ func (a *App) historyHeader(c *ui.Context, p palette, n int, acts []store.Action
 		bg, line = ui.RGBA(20, 20, 20, .92), ui.RGBA(226, 226, 226, .08)
 	}
 	ui.Column(c).Absolute().Top(0).Left(0).Right(gutter).Padding(40, 32, 20, 32).Gap(14).
-		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(line).DragWindow().Children(func() {
+		Material(frosted{10, bg}).BorderWidth(0, 0, 1, 0).BorderColor(line).DragWindow().Children(func() {
 		ui.Column(c).Gap(4).Children(func() {
 			title := T("History")
 			if n > 0 {
 				title += " (" + strconv.Itoa(n) + ")"
 			}
-			ui.Text(c, title).FontSize(18).FontWeight(600).LineHeight(1.6).LetterSpacing(-.14).SingleLine()
-			ui.Text(c, T("Browse, search, and restore translation entries.")).FontSize(12).LineHeight(1.6).
-				LetterSpacing(-.14).TextColor(p.secondary).SingleLine()
+			plainText(ui.Text(c, title)).FontSize(18).FontWeight(600).LineHeight(1.6).SingleLine()
+			plainText(ui.Text(c, T("Browse, search, and restore translation entries."))).FontSize(12).LineHeight(1.6).
+				TextColor(p.secondary).SingleLine()
 		})
 		ui.Row(c).Height(36).Gap(12).AlignItems(ui.Center).Children(func() {
 			historySearch(c, p, &a.hist.query)
@@ -179,7 +179,7 @@ func (a *App) historyCard(c *ui.Context, p palette, acts []store.Action, h store
 			if name := historyActionName(acts, h); name != "" {
 				meta += " · " + name
 			}
-			ui.Text(c, meta).FontSize(12).LineHeight(1.6).LetterSpacing(-.14).SingleLine()
+			plainText(ui.Text(c, meta)).FontSize(12).LineHeight(1.6).SingleLine()
 			ui.Spacer(c)
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				star, tip := riLuStarOff, T("Add to favorites")
@@ -243,9 +243,9 @@ func historyActionName(acts []store.Action, h store.HistoryItem) string {
 
 func historyText(c *ui.Context, p palette, label, text string) {
 	ui.Column(c).Gap(4).Children(func() {
-		ui.Text(c, strings.ToUpper(label)).FontSize(10).FontWeight(600).LineHeight(1.6).LetterSpacing(1).
+		plainText(ui.Text(c, strings.ToUpper(label))).FontSize(10).FontWeight(600).LineHeight(1.6).LetterSpacing(1).
 			TextColor(p.tertiary).Opacity(.7).SingleLine()
-		ui.Text(c, text).FontSize(14).LineHeight(1.6).LetterSpacing(-.14).TextColor(p.text).Wrap()
+		plainText(ui.Text(c, text)).FontSize(14).LineHeight(1.6).TextColor(p.text).Wrap()
 	})
 }
 
@@ -288,7 +288,7 @@ func (a *App) historyFooter(c *ui.Context, p palette, has bool) {
 	if p.dark {
 		bg, line = ui.RGBA(20, 20, 20, .92), ui.RGBA(226, 226, 226, .08)
 	}
-	ui.Row(c).Padding(12, 0).Gap(8).AlignItems(ui.Center).Background(bg).BorderWidth(1, 0, 0, 0).BorderColor(line).
+	ui.Row(c).Padding(12, 0).Gap(8).AlignItems(ui.Center).Material(frosted{10, bg}).BorderWidth(1, 0, 0, 0).BorderColor(line).
 		Children(func() {
 			ui.Spacer(c)
 			if textButton(c, p, "close", T("Close"), false).Clicked() && a.historyWin != nil {

@@ -89,7 +89,7 @@ func (a *App) StartWriting() {
 						time.Sleep(50 * time.Millisecond)
 					}
 				}
-				err = sys.TypeText(c, s.WritingNewlineHotkey)
+				err = sys.TypeText(c, s.WritingNewlineHotkey, 20*time.Millisecond)
 			}
 			typed <- err
 		}()

@@ -129,7 +129,7 @@ func (a *App) perActionModel(c *ui.Context, p palette, d *settings.Settings) {
 		}
 		ui.Column(c).Margin(0, 0, 8, 0).Children(func() {
 			smallLabel(c, p, T("Action Provider"))
-			if formSelect(c, p, "per-action-provider", &st.provider, engine.Providers, providerLabels(),
+			if formSelect(c, p, "per-action-provider", &st.provider, menuProviders, providerLabels(),
 				func(v string) { providerIcon(c, p, v) }, false) {
 				st.model, st.customName = "", false
 				save()
@@ -348,7 +348,8 @@ func (a *App) testProxy(d settings.Settings) {
 			req.Header.Set("User-Agent", "")
 			resp, err := client.Do(req)
 			if err != nil {
-				return err
+				// Said as the Tauri app's HTTP client said it.
+				return fmt.Errorf("error sending request for url (%s)", req.URL)
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode < 200 || resp.StatusCode > 299 {

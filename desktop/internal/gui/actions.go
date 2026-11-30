@@ -214,7 +214,7 @@ func (a *App) actionsHeader(c *ui.Context, p palette, g float32) {
 		title = p.secondary
 	}
 	ui.Row(c).Absolute().Top(0).Left(0).Right(g).Height(89).Padding(40, 24, 20, 24).Gap(12).
-		AlignItems(ui.Start).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(p.line).DragWindow().Children(func() {
+		AlignItems(ui.Start).Material(frosted{20, bg}).BorderWidth(0, 0, 1, 0).BorderColor(p.line).DragWindow().Children(func() {
 		ui.Row(c).Height(22.4).Margin(2.8, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Image(c, logo).Size(16, 16)
 			// The page's font, as the header is a plain div.
@@ -224,10 +224,11 @@ func (a *App) actionsHeader(c *ui.Context, p palette, g float32) {
 		ui.Spacer(c)
 		create := miniButton(c, p, "create", nil, T("Create"))
 		if a.act.wasOpen && !a.act.form && a.act.fromCreate {
-			// The browser shows the focus given back as from the keyboard
-			// when the keyboard closed the modal, as Escape does.
+			// The browser shows the focus given back when Escape closed the
+			// modal and the keyboard was in use before it (:focus-visible):
+			// after Tab or Enter, not after a click on Create.
 			create.Focus()
-			a.act.createRing = c.KeyDown(ui.KeyEscape)
+			a.act.createRing = c.KeyDown(ui.KeyEscape) && create.FocusVisible()
 		}
 		if !create.Focused() {
 			a.act.createRing = false
@@ -435,12 +436,20 @@ func formatStamp(ms string) string {
 // and 16 from its edges at most, its content scrolling, with a close button
 // at its corner.
 func modal(c *ui.Context, p palette, key string, open *bool, title string, body func()) {
-	w, h := c.Size()
 	// Base Web's modalCloseColor and modalCloseColorHover.
 	bg, closeCol, closeHot := p.bg, p.text, ui.RGB(84, 84, 84)
 	if p.dark {
 		closeCol, closeHot = ui.RGB(107, 107, 107), ui.RGB(84, 84, 84)
 	}
+	modalLayer(c, p, key, open, func(float32) ui.Element {
+		return modalCard(c, bg, closeCol, closeHot, open, title, body)
+	})
+}
+
+// modalLayer is Base Web's modal without its card: card builds the card,
+// at most maxWidth wide, which it centers.
+func modalLayer(c *ui.Context, p palette, key string, open *bool, card func(maxWidth float32) ui.Element) {
+	w, h := c.Size()
 	if !*open {
 		delete(modalScrolls, key)
 		return
@@ -462,16 +471,20 @@ func modal(c *ui.Context, p palette, key string, open *bool, title string, body 
 		// card, 16 from its top and bottom when taller. A press on the
 		// container, outside the card, closes it.
 		gutter := modalGutter(st)
-		panel.Width(w).Height(h).TextColor(p.text).CaretColor(p.text)
+		// The browser composites the layer on its own, and draws its text
+		// in grayscale.
+		panel.Width(w).Height(h).TextColor(p.text).CaretColor(p.text).GrayscaleText()
 		sc := ui.Scroll(c.Key("body")).Width(w).Height(h).TrackScroll(st)
 		if gutter > 0 {
 			browserBars(sc, ui.Color{})
 		}
 		sc.Children(func() {
+			// The bar is outside the layer's content: the card's shadow
+			// stops short of it.
 			dim := ui.Column(c.Key("dim")).Width(w - gutter).MinHeight(h).Justify(ui.Center).AlignItems(ui.Center).
-				Background(ui.RGBA(0, 0, 0, .5))
+				Background(ui.RGBA(0, 0, 0, .5)).ClipX()
 			dim.Children(func() {
-				card := modalCard(c, bg, closeCol, closeHot, open, title, body)
+				card := card(max(0, w-gutter-32))
 				if dim.PressedInside() && !card.PressedInside() {
 					*open = false
 				}
@@ -546,14 +559,14 @@ func (a *App) actionForm(c *ui.Context, p palette) {
 				// a chosen format, so clearing kept it.
 				kept := d.OutputRenderingFormat
 				formSelectLook(c, p, "format", &d.OutputRenderingFormat, []string{"text", "markdown", "latex"},
-					[]string{"Text", "Markdown", "LaTeX"}, nil, selectLook{height: 48, fontSize: 16, clearable: true})
+					[]string{"Text", "Markdown", "LaTeX"}, nil, selectLook{height: 48, fontSize: 16, clearable: true, searchable: true})
 				if d.OutputRenderingFormat == "" {
 					d.OutputRenderingFormat = kept
 				}
 			})
 		}
 		formItem(c, p, T("Action Provider")+" (Optional)", false, nil, func() {
-			formSelectLook(c, p, "provider", &d.Provider, engine.Providers, providerLabels(),
+			formSelectLook(c, p, "provider", &d.Provider, menuProviders, providerLabels(),
 				func(v string) { providerIcon(c, p, v) }, selectLook{height: 36, fontSize: 14, placeholder: T("Select...")})
 		})
 		if d.Provider != "" {

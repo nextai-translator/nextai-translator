@@ -27,6 +27,12 @@ import (
 //go:embed resources/tray.png
 var trayIcon []byte
 
+// trayIconWindows is the Tauri app's tray icon on Windows, the 64 px image
+// of its favicon.ico, which Tao shows in color.
+//
+//go:embed resources/tray-windows.png
+var trayIconWindows []byte
+
 // stats sends the app's usage events to Aptabase, as the Tauri app's
 // plugin did, unless the user turned collecting statistics off.
 var stats *analytics.Client
@@ -189,9 +195,9 @@ func applyDock(s settings.Settings) {
 var tray *mygo.Tray
 
 // makeTray builds the tray icon's menu, again whenever its labels change.
-// It keeps the Tauri app's items and order, then adds the Action Manager
-// and History. As there, a left click shows the translator and a right
-// click opens the menu; Linux panels open the menu on any click.
+// It keeps the Tauri app's items and order. As there, a left click shows
+// the translator and a right click opens the menu; Linux panels open the
+// menu on any click.
 func makeTray(app *gui.App) {
 	T := i18n.T
 	s := app.Settings.Get()
@@ -207,19 +213,21 @@ func makeTray(app *gui.App) {
 		{Label: update, Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenUpdater() }},
 		{Label: T("Settings"), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenSettings() }},
 	}
+	// Tauri's predefined Hide item shows its shortcut on Windows.
+	hideAccel := ""
+	if runtime.GOOS == "windows" {
+		hideAccel = "CmdOrCtrl+H"
+	}
 	if runtime.GOOS != "linux" {
 		items = append(items, &mygo.MenuItem{Label: "OCR", Accelerator: s.OCRHotkey, Click: func(*mygo.MenuItem, *mygo.Window) { app.StartOCR() }})
 	}
 	menu := mygo.NewMenu(append(items, []*mygo.MenuItem{
 		{Label: T("Show"), Accelerator: s.DisplayWindowHotkey, Click: func(*mygo.MenuItem, *mygo.Window) { app.ShowTranslator(false) }},
-		{Label: T("Hide"), Click: func(*mygo.MenuItem, *mygo.Window) { app.HideTranslator() }},
+		{Label: T("Hide"), Accelerator: hideAccel, Click: func(*mygo.MenuItem, *mygo.Window) { app.HideTranslator() }},
 		{Label: pin, Click: func(*mygo.MenuItem, *mygo.Window) {
 			app.SetPinned(!app.Pinned())
 			makeTray(app)
 		}},
-		mygo.Separator(),
-		{Label: T("Action Manager"), Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenActions() }},
-		{Label: T("History"), Click: func(*mygo.MenuItem, *mygo.Window) { app.OpenHistory() }},
 		mygo.Separator(),
 		{Label: T("Quit"), Role: mygo.RoleQuit},
 	}...))
@@ -231,6 +239,10 @@ func makeTray(app *gui.App) {
 		return
 	}
 	opts := mygo.TrayOptions{ID: "main", Icon: trayIcon, ToolTip: "NextAI Translator"}
+	if runtime.GOOS == "windows" {
+		// As Tauri's icon there: its favicon, no tooltip, and a Win32 menu.
+		opts.Icon, opts.ToolTip, opts.ClassicMenu = trayIconWindows, "", true
+	}
 	if runtime.GOOS != "darwin" {
 		// Windows opens an attached menu on a right click only.
 		opts.Menu = menu

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -90,6 +91,8 @@ func formSelect(c *ui.Context, p palette, key string, value *string, values, lab
 type selectLook struct {
 	height, fontSize float32
 	chevron          bool           // a chevron for the caret
+	searchable       bool           // Base Web's default, which sets the value 2 nearer the border
+	autoFocus        bool           // takes the focus as it appears
 	placeholder      string         // shown while *value is ""
 	clearable        bool           // a clear button while *value is set
 	border           *ui.Color      // a border color kept with the focus too
@@ -112,12 +115,20 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 	}
 	sel := ui.SelectBase(c.Key(key), value)
 	t := sel.Trigger.Row()
+	if look.autoFocus {
+		t.AutoFocus()
+	}
 	fieldBox(t, p, t.Focused())
 	if look.border != nil {
 		t.BorderColor(*look.border)
 	}
-	// Base Web's value container is 10 from the border, its icons 12.
-	t.Height(look.height).Padding(0, 12, 0, 10).Gap(8).
+	// Base Web's value container is 12 from the border, as are its icons,
+	// as the Tauri app draws it; a searchable select's is 10.
+	left := float32(12)
+	if look.searchable {
+		left = 10
+	}
+	t.Height(look.height).Padding(0, 12, 0, left).Gap(8).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.text)
 	cleared := false
 	t.Children(func() {
@@ -142,14 +153,38 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 			ui.Icon(c, iconCaret).Size(16, 16)
 		}
 	})
+	// Base Web's menu opens on its first option when none is chosen.
+	if was := ui.Local(t, "was-open", func() bool { return false }); sel.Open() != *was {
+		*was = !*was
+		if *was && len(values) > 0 && !slices.Contains(values, *value) {
+			sel.Highlight(values[0])
+		}
+	}
 	sel.Popup(func(panel ui.Element) {
 		menuBg, hiBg, dim := menuColors(p)
 		panel.Background(menuBg).Radius(8).Clip().Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
 		// As wide as the field, as Base Web's menu: a window-wide menu
 		// under a narrow field had to be pushed back from the window's
 		// edge, away from its field.
-		ui.Scroll(c.Key("options")).MaxHeight(336).Width(max(t.LayoutBounds().W, 100)).Children(func() {
-			ui.Column(c).Padding(8, 0).Children(func() {
+		// A list taller than the menu gives up the browser's bar on
+		// Windows, as the WebView2 one did, its items stopping short of it.
+		st := ui.Local(panel, "scroll", func() ui.ScrollState { return ui.ScrollState{} })
+		bars := mygoGOOS == "windows" && st.MaxY >= .5
+		gutter := float32(0)
+		if bars {
+			gutter = browserBarWidth
+		}
+		sc := ui.Scroll(c.Key("options")).MaxHeight(336).Width(max(t.LayoutBounds().W, 100)).TrackScroll(st)
+		if bars {
+			browserBars(sc, ui.Color{})
+		}
+		defer func() {
+			if bars {
+				browserBarArrows(c, true, false, ui.Color{})
+			}
+		}()
+		sc.Children(func() {
+			ui.Column(c).Padding(8, gutter, 8, 0).Children(func() {
 				for i, v := range values {
 					it := sel.Item(v).Padding(8, 16).Gap(8).AlignItems(ui.Center)
 					col, weight := dim, 400
@@ -158,6 +193,7 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 					}
 					if it.Highlighted() || v == *value {
 						it.Background(hiBg)
+						col = p.text
 					}
 					it.TextColor(col)
 					it.Children(func() {

@@ -384,7 +384,8 @@ func (a *App) ttsSettings(c *ui.Context, p palette, d *settings.Settings) {
 			ttsSlider(c, p, "rate", T("Rate"), &d.TTS.Rate, 10, 1, 20, T("Slow"), T("Fast"))
 			ttsSlider(c, p, "volume", T("Volume"), &d.TTS.Volume, 100, 0, 100, T("Quiet"), T("Loud"))
 			ui.Column(c).Gap(10).Children(func() {
-				plainText(ui.Text(c, T("Voice"))).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
+				// 0.8 more under it, as the Tauri app's label measures.
+				plainText(ui.Text(c, T("Voice"))).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text).Margin(0, 0, 0.8, 0)
 				a.voiceRows(c, p, d, provider)
 			})
 		})
@@ -400,10 +401,10 @@ func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def
 	ui.Column(c).Margin(0, 0, 1.3, 0).Children(func() {
 		plainText(ui.Text(c, label)).FontSize(14).LineHeight(1.5).FontWeight(500).TextColor(p.text)
 		// Its track is 2 high in 16 of padding, primary up to the thumb
-		// and borderOpaque after; the thumb is sliderHandleFill.
+		// and borderOpaque after; the thumb is sliderHandleFill, primaryA.
 		s := ui.SliderBase(c.Key(key), &v, lo, hi).Step(1).Height(24).PaddingX(16).Margin(14.8, 0, 0, 0)
 		frac := float32((v - lo) / (hi - lo))
-		track, fill, thumb := ui.RGB(238, 238, 238), p.text, ui.RGB(255, 255, 255)
+		track, fill, thumb := ui.RGB(238, 238, 238), p.text, ui.RGB(0, 0, 0)
 		if p.dark {
 			track, thumb = ui.RGB(51, 51, 51), ui.RGB(226, 226, 226)
 		}
@@ -441,7 +442,8 @@ func (a *App) voiceRows(c *ui.Context, p palette, d *settings.Settings, provider
 			ui.Text(c, a.sp.errVoices).FontSize(12).TextColor(p.errText).Wrap()
 		}
 	}
-	mini := selectLook{height: 28, fontSize: 12}
+	// Base Web's mini select is 32 tall, 4 taller than its mini button.
+	mini := selectLook{height: 32, fontSize: 12, searchable: true}
 	// langCodes is getLangOptions: the languages some voice speaks, less
 	// those another row has.
 	langCodes := func(keep string) ([]string, []string) {
@@ -489,6 +491,7 @@ func (a *App) voiceRows(c *ui.Context, p palette, d *settings.Settings, provider
 					}
 					look := mini
 					look.placeholder = T("Please select a voice")
+					look.autoFocus = voice == ""
 					l := v.Lang
 					if formSelectLook(c, p, "voice", &voice, ids, labels, func(id string) { a.voicePreview(c, p, d, l, id) }, look) {
 						v.Voice = voice
@@ -507,12 +510,13 @@ func (a *App) voiceRows(c *ui.Context, p palette, d *settings.Settings, provider
 	if remove >= 0 {
 		d.TTS.Voices = slices.Delete(slices.Clone(d.TTS.Voices), remove, remove+1)
 	}
-	ui.Row(c).Gap(10).Margin(9.5, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(10).Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 		if a.sp.adding {
 			codes, names := langCodes("")
-			ui.Column(c).Width(160).Children(func() {
+			ui.Column(c).Grow(1).Children(func() {
 				look := mini
 				look.placeholder = T("Please select a language")
+				look.autoFocus = true
 				if formSelectLook(c, p, "add-lang", &a.sp.addLang, codes, names, nil, look) && a.sp.addLang != "" {
 					d.TTS.Voices = append(slices.Clone(d.TTS.Voices), settings.TTSVoice{Lang: a.sp.addLang})
 					a.sp.adding, a.sp.addLang = false, ""
@@ -630,7 +634,7 @@ func (a *App) ttsNotifier(c *ui.Context, p palette) {
 func (a *App) ttsToastView(c *ui.Context, t *ttsToast) {
 	text := ui.RGB(26, 26, 26)
 	card := ui.Row(c.Key("toast-"+t.lang)).MaxWidth(360).Padding(12, 16).Radius(14).AlignItems(ui.Center).
-		Background(ui.RGBA(255, 255, 255, .92)).TextColor(text).
+		Material(frosted{16, ui.RGBA(255, 255, 255, .92)}).TextColor(text).
 		Shadow(0, 4, 24, 0, ui.RGBA(0, 0, 0, .1)).Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, .04)).
 		Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .03)).
 		Transition(ui.ElementTransition{
@@ -701,7 +705,7 @@ func (a *App) ttsToastView(c *ui.Context, t *ttsToast) {
 func (a *App) writingSettings(c *ui.Context, p palette, d *settings.Settings) {
 	tc, tn := langOptions(lang.Targets(), "")
 	formItem(c, p, T("Writing target language"), false, nil, func() {
-		formSelect(c, p, "writing-target", &d.WritingTargetLanguage, tc[1:], tn[1:], nil, false)
+		formSelectLook(c, p, "writing-target", &d.WritingTargetLanguage, tc[1:], tn[1:], nil, selectLook{height: 36, fontSize: 14, searchable: true})
 	})
 	a.hotkeyItem(c, p, T("Writing Hotkey"), "writingHotkey", &d.WritingHotkey,
 		T("Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language."))

@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +29,6 @@ type settingsState struct {
 	autoLoaded map[string]bool // providers whose models were asked for on their own
 	hotkeyErrs map[string]error
 	saveErr    string
-	toasts     []ui.Toast     // Saved, for the window's toaster
 	scroll     ui.ScrollState // the window's page
 	keyFocused string         // the provider whose API key input took the focus
 	recorder   recorder       // the hotkey recorder recording
@@ -271,13 +271,12 @@ func (a *App) settingsView(c *ui.Context) {
 		// Tauri window, transparent, does on Windows.
 		pageBackdrop(c, p.bg, pageGutter(&a.set.scroll))
 		a.settingsPage(c, p, &a.set.scroll)
-		a.settingsFooter(c, p, pageGutter(&a.set.scroll))
+		a.settingsFooter(c, p, &a.set.scroll)
 	})
 	if overlayTitleBar {
 		a.settingsPin(c, p)
 	}
 	a.settingsDialogs(c, p)
-	toastViewport(c, &a.set.toasts)
 }
 
 // settingsDialogs are what the settings page opens over itself.
@@ -336,9 +335,10 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 		ui.Row(c).ZIndex(1).Height(83.4).Padding(15, 25, 0, 25).Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
 			ui.Image(c, logo).Size(22, 22)
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "NextAI Translator").FontSize(21).FontWeight(700).LetterSpacing(-.14).TextColor(ui.RGB(51, 51, 51)).SingleLine()
+				// The page's h2: 1.5em of its 13px.
+				ui.Text(c, "NextAI Translator").FontSize(19.5).FontWeight(700).LetterSpacing(-.14).TextColor(ui.RGB(51, 51, 51)).SingleLine()
 				ui.Link(c, appVersion(), "https://github.com/nextai-translator/nextai-translator/releases").
-					FontSize(21).FontWeight(700).LetterSpacing(-.14).TextColor(ui.RGB(51, 51, 51)).Underline().Opacity(.8)
+					FontSize(19.5).FontWeight(700).LetterSpacing(-.14).TextColor(ui.RGB(51, 51, 51)).Underline().Opacity(.8)
 			})
 			ui.Spacer(c)
 			b := ui.Row(c.Key("coffee")).Height(28).Padding(6, 8).Radius(4).AlignItems(ui.Center).
@@ -438,17 +438,21 @@ func settingsTabWidths(c *ui.Context, width float32, labels []string) []float32 
 	}
 }
 
-func (a *App) settingsFooter(c *ui.Context, p palette, gutter float32) {
+func (a *App) settingsFooter(c *ui.Context, p palette, sc *ui.ScrollState) {
+	gutter := pageGutter(sc)
 	// rgba(255,255,255,.65) or rgba(31,31,31,.65) over the page, with a
-	// 20px backdrop blur that leaves little of the form under it to see:
-	// MyGo has no backdrop filter, so the bar takes the color it makes
-	// over the page and hides the form under it.
-	bg := ui.RGB(255, 255, 255)
+	// 20px backdrop blur.
+	bg := ui.RGBA(255, 255, 255, .65)
 	if p.dark {
-		bg = ui.RGB(27, 27, 27)
+		bg = ui.RGBA(31, 31, 31, .65)
 	}
-	ui.Row(c).Absolute().Left(0).Right(gutter).Bottom(0).Height(42).Padding(0, 25).Gap(10).AlignItems(ui.Center).
-		Background(bg).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
+	bar := ui.Row(c).Absolute().Left(0).Right(gutter).Bottom(0).Height(42).Padding(0, 25).Gap(10).AlignItems(ui.Center).
+		Material(frosted{20, bg}).BorderWidth(1, 0, 0, 0).BorderColor(p.line)
+	// Base Web's shadow700, while the form goes on under the bar.
+	if sc.Y < sc.MaxY-.5 {
+		bar.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .16))
+	}
+	bar.Children(func() {
 		ui.Spacer(c)
 		if a.set.saveErr != "" {
 			ui.Text(c, a.set.saveErr).FontSize(12).TextColor(p.errText).SingleLine()
@@ -524,15 +528,21 @@ func (a *App) saveSettings(inline bool) {
 		return
 	}
 	s := a.Settings.Get()
+	// The translator takes up the Default Action as it changes, as the
+	// Tauri app's did.
+	if s.DefaultTranslateMode != a.set.base.DefaultTranslateMode {
+		if act, ok := defaultAction(a.Store, s.DefaultTranslateMode); ok {
+			a.tr.actionID = act.ID
+		}
+	}
 	a.set.draft, a.set.base = s, s
 	ApplyAppearance(s)
 	if a.OnSettingsSaved != nil {
 		a.set.hotkeyErrs = a.OnSettingsSaved(s)
 	}
+	// The Tauri app toasts Saved, but its toaster, in the page, shows
+	// nothing in either place.
 	a.set.saveErr = ""
-	if !inline {
-		a.set.toasts = append(a.set.toasts, ui.Toast{ID: "saved", Title: T("Saved"), Timeout: 3 * time.Second, Data: "👍"})
-	}
 	a.track("save_settings", nil)
 	a.redraw()
 }
@@ -586,7 +596,7 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 		}
 	}
 	formItemBadge(c, p, T("Default service provider"), dot, true, provCap, func() {
-		if formSelectLook(c, p, "provider", &d.Provider, engine.Providers, providerLabels(),
+		if formSelectLook(c, p, "provider", &d.Provider, menuProviders, providerLabels(),
 			func(v string) { providerIcon(c, p, v) }, look) {
 			a.set.models, a.set.modelsErr = nil, ""
 		}
@@ -595,23 +605,31 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 	formItem(c, p, T("Enable Thinking"), false,
 		plain(T("Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.")),
 		func() { formCheckbox(c, p, "thinking", &d.ThinkingEnabled) })
-	modes := []string{"translate", "polishing", "summarize", "analyze", "explain-code"}
+	// Nop, then every action: a built-in one by its mode, another by its
+	// id.
+	modes, modeNames := []string{"nop"}, []string{T("Nop")}
+	for _, act := range a.Store.Actions() {
+		if act.Mode != "" {
+			modes, modeNames = append(modes, act.Mode), append(modeNames, T(act.Name))
+		} else {
+			modes, modeNames = append(modes, strconv.FormatInt(act.ID, 10)), append(modeNames, act.Name)
+		}
+	}
 	formItem(c, p, T("Default Action"), false, nil, func() {
-		formSelect(c, p, "mode", &d.DefaultTranslateMode, modes,
-			[]string{T("Translate"), T("Polishing"), T("Summarize"), T("Analyze"), T("Explain Code")}, nil, false)
+		formSelect(c, p, "mode", &d.DefaultTranslateMode, modes, modeNames, nil, false)
 	})
 	a.perActionModel(c, p, d)
 	tc, tn := langOptions(lang.Targets(), "")
 	formItem(c, p, T("Default target language"), false, nil, func() {
-		formSelect(c, p, "target", &d.DefaultTargetLanguage, tc[1:], tn[1:], nil, false)
+		formSelectLook(c, p, "target", &d.DefaultTargetLanguage, tc[1:], tn[1:], nil, selectLook{height: 36, fontSize: 14, searchable: true})
 	})
 	formItem(c, p, T("Language detection engine"), false, nil, func() {
 		formSelect(c, p, "detect", &d.LanguageDetection, []string{"baidu", "google", "bing", "local"},
 			[]string{"Baidu", "Google", "Bing", T("Local")}, nil, false)
 	})
 	formItem(c, p, T("Theme"), false, nil, func() {
-		formSelect(c, p, "theme", &d.ThemeType, []string{"followTheSystem", "light", "dark"},
-			[]string{T("Follow the System"), T("Light"), T("Dark")}, nil, false)
+		formSelect(c, p, "theme", &d.ThemeType, []string{"followTheSystem", "dark", "light"},
+			[]string{T("Follow the System"), T("Dark"), T("Light")}, nil, false)
 	})
 	formItem(c, p, T("Window background blur"), false, plain(T("If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.")), func() {
 		formCheckbox(c, p, "blur", &d.EnableBackgroundBlur)

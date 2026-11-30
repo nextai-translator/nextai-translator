@@ -6,6 +6,7 @@ import (
 	"context"
 	"image"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -167,13 +168,26 @@ func New(st *settings.Store, data *store.Store) *App {
 	mygo.App.OnQuitCanceled(func() { a.quitting = false })
 	s := st.Get()
 	i18n.Set(s.I18n)
-	if act, ok := data.ActionByMode(s.DefaultTranslateMode); ok {
+	if act, ok := defaultAction(data, s.DefaultTranslateMode); ok {
 		a.tr.actionID = act.ID
 	} else if acts := data.Actions(); len(acts) > 0 {
 		a.tr.actionID = acts[0].ID
 	}
 	data.OnChange(func() { a.refresh(a.historyWin, a.actionsWin, a.translator) })
 	return a
+}
+
+// defaultAction is the action the Default Action setting names, as the
+// Tauri app read it: a built-in action's mode, or another's id; "nop"
+// names none.
+func defaultAction(data *store.Store, mode string) (store.Action, bool) {
+	if mode == "" || mode == "nop" {
+		return store.Action{}, false
+	}
+	if id, err := strconv.ParseInt(mode, 10, 64); err == nil {
+		return data.Action(id)
+	}
+	return data.ActionByMode(mode)
 }
 
 // post runs fn on the main thread and redraws the windows.

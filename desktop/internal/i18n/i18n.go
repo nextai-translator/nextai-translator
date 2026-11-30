@@ -29,9 +29,9 @@ var Locales = []Locale{
 	{"zh-Hant", "繁體中文"},
 	{"ja", "日本語"},
 	{"ko", "한국어"},
-	{"pt-BR", "Português (Brasil)"},
 	{"th", "ไทย"},
 	{"tr", "Türkçe"},
+	{"pt-BR", "Português (Brasil)"},
 }
 
 var (

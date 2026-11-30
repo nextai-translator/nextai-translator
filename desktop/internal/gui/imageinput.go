@@ -33,6 +33,13 @@ type imageInputState struct {
 	// dragOver is whether files are dragged over the editor, for the drop
 	// area above it.
 	dragOver bool
+	// picking is whether the upload's file dialog shows. tipOff keeps the
+	// upload's tip away from its opening until the pointer has left the
+	// button: Chromium sends no mouseenter as the dialog closes over it, so
+	// Base Web's tip waits for the pointer to come back. pickedAt is when
+	// the dialog closed.
+	picking, tipOff bool
+	pickedAt        time.Time
 }
 
 // errImage are the alerts of the Tauri translator's image input.
@@ -100,13 +107,16 @@ func (a *App) dropImages(files []string) {
 // uploadImage asks for an image to read.
 func (a *App) uploadImage() {
 	parent := a.translator
+	a.tr.img.picking, a.tr.img.tipOff = true, true
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent,
 			Filters: []mygo.FileFilter{{Name: "Images", Extensions: imageExts}}})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		a.post(func() { a.dropImages(paths) })
+		a.post(func() {
+			a.tr.img.picking, a.tr.img.pickedAt = false, time.Now()
+			if err == nil && len(paths) > 0 {
+				a.dropImages(paths)
+			}
+		})
 	}()
 }
 

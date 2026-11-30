@@ -115,17 +115,22 @@ func ReplaceFocusedText(text string) error {
 }
 
 // TypeText inserts text at the caret of the focused input, replacing its
-// selection if it has one. It pastes the text, so that input methods and
-// keyboard layouts cannot mangle it, and puts the clipboard back once
-// typing pauses; a stream of chunks can call it chunk by chunk.
+// selection if it has one; a stream of chunks can call it chunk by chunk.
+// On Windows it types the text, as the Tauri app's enigo does there, a
+// character every pace (the Tauri app's writing types one every 20ms), and
+// leaves the clipboard alone: a stream of pastes races the clipboard, and
+// an app that reads it late pastes the next chunk, or nothing. Elsewhere it
+// pastes the text, so that input methods and keyboard layouts cannot
+// mangle it, and puts the clipboard back once typing pauses; pace is
+// unused there.
 //
 // newlineCombo is the writing settings' line break shortcut
 // (writingNewlineHotkey, such as "shift+enter"): when it is set, every
 // line break in text is that shortcut pressed instead, for chat inputs in
 // which Enter would send the message. When it is empty, line breaks are
-// pasted with the text, which inserts them without sending anything.
+// pasted, which inserts them without sending anything.
 // Call it off the main thread.
-func TypeText(text, newlineCombo string) error {
+func TypeText(text, newlineCombo string, pace time.Duration) error {
 	if text == "" {
 		return nil
 	}
@@ -142,17 +147,29 @@ func TypeText(text, newlineCombo string) error {
 	}
 	inputMu.Lock()
 	defer inputMu.Unlock()
-	for i, seg := range typeSegments(text, newlineCombo != "") {
+	for i, seg := range typeSegments(text, newlineCombo != "" || typesText) {
 		if i > 0 {
-			if err := pressCombo(newline); err != nil {
-				return err
+			if newlineCombo == "" {
+				if err := pasteText("\n"); err != nil {
+					return err
+				}
+			} else {
+				if err := pressCombo(newline); err != nil {
+					return err
+				}
+				time.Sleep(20 * time.Millisecond)
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 		if seg == "" {
 			continue
 		}
-		if err := pasteText(seg); err != nil {
+		var err error
+		if typesText {
+			err = typeChars(seg, pace)
+		} else {
+			err = pasteText(seg)
+		}
+		if err != nil {
 			return err
 		}
 	}

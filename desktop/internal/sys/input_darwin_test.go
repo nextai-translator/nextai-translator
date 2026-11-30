@@ -149,7 +149,7 @@ func TestInputRoundTrip(t *testing.T) {
 
 	// Chunks as a stream sends them, a line break pressed as Enter.
 	for _, chunk := range []string{" !", "\nsecond", " line"} {
-		if err := TypeText(chunk, "enter"); err != nil {
+		if err := TypeText(chunk, "enter", 0); err != nil {
 			t.Fatalf("TypeText(%q): %v", chunk, err)
 		}
 	}

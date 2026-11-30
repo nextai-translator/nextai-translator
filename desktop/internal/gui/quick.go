@@ -47,7 +47,7 @@ func (a *App) ShowQuickTranslator() {
 	if a.quickWin == nil || a.quickWin.IsDestroyed() {
 		a.quickWin = mygo.NewWindow(mygo.WindowOptions{
 			Title:        "",
-			Content:      ui.View(themed(a.quickView, "")),
+			Content:      ui.View(themed(a.quickView, bodyFont)),
 			Width:        560,
 			Height:       320,
 			MinWidth:     420,
@@ -61,6 +61,9 @@ func (a *App) ShowQuickTranslator() {
 			CornerRadius: 14,
 			SkipTaskbar:  true,
 			Hidden:       true,
+			// Sizes of the page, as Tauri's inner sizes: Windows keeps
+			// the resizable frame's borders outside it.
+			UseContentSize: true,
 		})
 		// Shown without the focus (below), which GTK gives a window it
 		// shows unless told not to.
@@ -376,7 +379,9 @@ func (a *App) quickView(c *ui.Context) {
 		return
 	}
 	hairline, subtle, hover, activeFill := quickColors(p.dark)
-	root := ui.Column(c).Fill().TextColor(p.text)
+	// Lines 1.5 times the text and letters -0.005em of 13 apart, which
+	// the panel's text inherits and its buttons do not.
+	root := ui.Column(c).Fill().TextColor(p.text).LineHeight(1.5).LetterSpacing(-.065)
 	if !c.Vibrancy() {
 		root.Background(p.bg)
 	}
@@ -410,7 +415,9 @@ func (a *App) quickView(c *ui.Context) {
 				ease := ui.Animation{Duration: 150 * time.Millisecond, Ease: cssEase}
 				scale = b.AnimateTo("scale", scale, ease)
 				b.Scale(scale, scale).Opacity(b.AnimateTo("opacity", opacity, ease)).Background(b.AnimateColor("bg", bg, ease))
-				b.Children(func() { ui.Icon(c, riRxCross2).Size(13, 13) })
+				// The 13 of the cross shrinks to the 10 a <button>'s
+				// default padding leaves of its 22.
+				b.Children(func() { ui.Icon(c, riRxCross2).Size(10, 10) })
 				if b.Clicked() {
 					a.HideQuickTranslator()
 				}
@@ -428,7 +435,7 @@ func (a *App) quickView(c *ui.Context) {
 				}
 				for i, cd := range a.qt.candidates {
 					chip := ui.Row(c.Key(i)).Padding(5, 10, 5, 8).Gap(6).Radius(999).AlignItems(ui.Baseline).
-						Border(1, hairline).Background(subtle).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(cd.reason)
+						Font(buttonFont).LetterSpacing(0).Border(1, hairline).Background(subtle).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(cd.reason)
 					switch {
 					case i == a.qt.active:
 						border := ui.RGBA(0, 0, 0, .14)
@@ -461,7 +468,13 @@ func (a *App) quickView(c *ui.Context) {
 			// The translation.
 			fs := float32(s.FontSize)
 			ui.Scroll(c.Key("out")).Grow(1).Children(func() {
-				ui.Column(c).Padding(14, 16, 12, 16).Selectable().Children(func() {
+				// The paragraphs' and lists' margins of an em, as on the
+				// web, hold off the first and the last.
+				pad := float32(0)
+				if a.qt.output != "" {
+					pad = fs
+				}
+				ui.Column(c).Padding(14+pad, 16, 12+pad, 16).Selectable().Children(func() {
 					if a.qt.trErr != "" {
 						ui.Text(c, a.qt.trErr).FontSize(12.5).TextColor(p.errText).Wrap()
 					}
@@ -476,9 +489,7 @@ func (a *App) quickView(c *ui.Context) {
 						})
 					}
 					if a.qt.output != "" {
-						th := markdown.DefaultTheme(c.Theme())
-						th.FontSize, th.LineHeight, th.Text = fs, 1.65, p.text
-						o := &markdown.Options{Theme: th}
+						o := &markdown.Options{Theme: webMarkdown(c, p, fs, 1.65, p.text)}
 						if a.qt.running {
 							markdown.Stream(c, a.qt.output, o)
 						} else {
@@ -490,7 +501,8 @@ func (a *App) quickView(c *ui.Context) {
 			// Footer: esc closes; wider context; re-detect.
 			ui.Row(c).Padding(8, 14, 10, 14).Gap(10).AlignItems(ui.Center).TextColor(p.tertiary).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Opacity(.85).Grow(1).Children(func() {
-					ui.Row(c).Height(16).MinWidth(16).Padding(0, 4).Radius(4).Center().Border(1, hairline).Background(subtle).
+					// 16 high inside its border, as CSS's content box.
+					ui.Row(c).Height(18).MinWidth(16).Padding(0, 4).Radius(4).Center().Border(1, hairline).Background(subtle).
 						TextColor(p.secondary).Children(func() { ui.Text(c, "esc").FontSize(10).FontWeight(600) })
 					ui.Text(c, T("close")).FontSize(11)
 					if a.qt.ctx.Truncated {
@@ -517,7 +529,8 @@ func (a *App) quickView(c *ui.Context) {
 type quickShow int
 
 func quickAction(c *ui.Context, p palette, key, label string, hover ui.Color, disabled bool) bool {
-	b := ui.Row(c.Key(key)).Padding(3, 8).Radius(6).TextColor(p.secondary).Role(ui.RoleButton)
+	b := ui.Row(c.Key(key)).Padding(3, 8).Radius(6).TextColor(p.secondary).Role(ui.RoleButton).
+		Font(buttonFont).LetterSpacing(0).LineHeight(1.15)
 	if disabled {
 		b.Opacity(.35)
 	} else {
