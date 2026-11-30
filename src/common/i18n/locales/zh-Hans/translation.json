@@ -282,5 +282,12 @@
     "Could not create the app folder on WebDAV (HTTP {{status}}).": "无法创建 WebDAV 应用目录（HTTP {{status}}）。",
     "Use the same passphrase of at least {{length}} characters on each device to protect API keys and settings.": "请在每台设备上使用相同且至少 {{length}} 个字符的口令来保护 API 密钥和设置。",
     "Action: {{name}} ({{key}})": "操作：{{name}}（{{key}}）",
-    "Open full translator": "打开完整翻译窗口"
+    "Open full translator": "打开完整翻译窗口",
+    "Automatic sync interval": "自动同步间隔",
+    "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.": "开启自动同步后，WebDAV 密码和加密口令会保存在本设备的应用或浏览器配置中。",
+    "Off": "关闭",
+    "{{minutes}} min": "{{minutes}} 分钟",
+    "1 hour": "1 小时",
+    "Last successful sync: {{time}}": "上次同步成功时间：{{time}}",
+    "Automatic sync found a conflict. Select Sync now to review it.": "自动同步发现冲突。点击「立即同步」查看并处理。"
 }

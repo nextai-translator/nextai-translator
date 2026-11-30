@@ -75,6 +75,7 @@ import NumberInput from './NumberInput'
 import { WebDAVSettings } from './WebDAVSettings'
 import { settingKeys } from '../settings-schema'
 import { SyncError, type SettingsChanges } from '../webdav-sync'
+import { applyWebDAVChanges, getWebDAVState, withWebDAVLock } from '../webdav-schedule'
 import { DurationPicker } from './DurationPicker'
 import {
     getRecommendedOpenAIAPIPath,
@@ -1934,6 +1935,7 @@ export function InnerSettings({
     }, [refetchPromotions])
 
     const isTauri = utils.isTauri()
+    const showWebDAV = isTauri || utils.isBrowserExtensionOptions()
     const registerFocusListener = useCallback(
         async (handler: () => void): Promise<UnlistenFn | undefined> => {
             if (!isTauri) {
@@ -2019,6 +2021,24 @@ export function InnerSettings({
     }, [prevValues])
 
     const [form] = useForm()
+    const lastWebDAVSync = useLiveQuery(
+        async () => (showWebDAV ? (await getWebDAVState())?.lastSuccess : undefined),
+        [showWebDAV]
+    )
+
+    useEffect(() => {
+        if (!lastWebDAVSync) return
+        void (async () => {
+            if (isTauri) (await import('../polyfills/tauri')).invalidateTauriSettingsCache()
+            const synced = await utils.getSettings()
+            setSettings(synced)
+            refreshThemeType()
+            if (synced.i18n && _.isEqual(valuesRef.current, prevValuesRef.current)) {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                await (i18n as any).changeLanguage(synced.i18n)
+            }
+        })().catch(() => console.warn('Could not refresh synced settings.'))
+    }, [i18n, isTauri, lastWebDAVSync, refreshThemeType, setSettings])
 
     useEffect(() => {
         form.setFieldsValue(values)
@@ -2077,8 +2097,49 @@ export function InnerSettings({
         [form]
     )
 
+    const updateSavedForm = useCallback(
+        (saved: ISettings, submitted: ISettings) => {
+            const edits = Object.fromEntries(
+                Object.entries(valuesRef.current).filter(
+                    ([key, value]) => !_.isEqual(value, submitted[key as keyof ISettings])
+                )
+            )
+            const next = { ...saved, ...edits }
+            form.setFields(settingKeys.map((name) => ({ name, value: next[name] })))
+            valuesRef.current = next
+            prevValuesRef.current = saved
+            setValues(next)
+            setPrevValues(saved)
+        },
+        [form]
+    )
+
+    const saveFormSettings = useCallback(
+        async (data: ISettings, submitted: ISettings) => {
+            if (!showWebDAV) {
+                await utils.setSettings(data)
+                return data
+            }
+            // A background pull may have updated other fields after this form was opened.
+            const changes = Object.fromEntries(
+                Object.entries(data).filter(
+                    ([key, value]) => !_.isEqual(value, prevValuesRef.current[key as keyof ISettings])
+                )
+            )
+            return withWebDAVLock(async () => {
+                if (isTauri) (await import('../polyfills/tauri')).invalidateTauriSettingsCache()
+                if (Object.keys(changes).length) await utils.setSettings(changes)
+                const saved = await utils.getSettings()
+                updateSavedForm(saved, submitted)
+                return saved
+            })
+        },
+        [isTauri, showWebDAV, updateSavedForm]
+    )
+
     const onSubmit = useCallback(
         async (data: ISettings) => {
+            const submitted = valuesRef.current
             setLoading(true)
             const oldSettings = await utils.getSettings()
             if (isTauri) {
@@ -2098,9 +2159,9 @@ export function InnerSettings({
                     console.log('err', e)
                 }
             }
-            await utils.setSettings(data)
+            const saved = await saveFormSettings(data, submitted)
 
-            if (data.themeType) {
+            if (saved.themeType) {
                 refreshThemeType()
             }
 
@@ -2111,23 +2172,19 @@ export function InnerSettings({
                 duration: 3000,
             })
             setLoading(false)
-            setSettings(data)
+            setSettings(saved)
             onSave?.(oldSettings)
         },
-        [isTauri, onSave, setSettings, refreshThemeType, t, trackTauriEvent]
+        [isTauri, onSave, saveFormSettings, setSettings, refreshThemeType, t, trackTauriEvent]
     )
 
     const applySyncedSettings = useCallback(
-        async ({ actionChanges, ...changes }: SettingsChanges) => {
+        async (changes: SettingsChanges) => {
             if (!_.isEqual(valuesRef.current, prevValuesRef.current)) {
                 throw new SyncError('local-changed')
             }
             const oldSettings = await utils.getSettings()
-            if (actionChanges) {
-                const mode = await actionService.applySyncedActions(actionChanges)
-                if (mode !== undefined) changes.defaultTranslateMode = mode
-            }
-            if (Object.keys(changes).length) await utils.setSettings(changes)
+            await applyWebDAVChanges((await utils.getBrowser()).storage.sync, changes)
             const synced = await utils.getSettings()
             // The form's usual merge would retain members deleted from nested settings.
             form.setFields(settingKeys.map((name) => ({ name, value: synced[name] })))
@@ -2146,10 +2203,10 @@ export function InnerSettings({
 
     const onBlur = useCallback(async () => {
         if (values.apiKeys && !_.isEqual(values, prevValues)) {
-            await utils.setSettings(values)
-            setPrevValues(values)
+            const saved = await saveFormSettings(values, values)
+            if (!showWebDAV) setPrevValues(saved)
         }
-    }, [prevValues, values])
+    }, [prevValues, saveFormSettings, showWebDAV, values])
 
     const isDesktopApp = utils.isDesktopApp()
 
@@ -2194,7 +2251,6 @@ export function InnerSettings({
     const [showBuyMeACoffee, setShowBuyMeACoffee] = useState(false)
 
     const [activeTab, setActiveTab] = useState('general')
-    const showWebDAV = isTauri || utils.isBrowserExtensionOptions()
 
     const [isScrolled, setIsScrolled] = useState(window.scrollY > 0)
 

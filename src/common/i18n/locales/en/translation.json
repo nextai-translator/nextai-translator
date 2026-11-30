@@ -254,5 +254,13 @@
     "{{voice}} is ready": "{{voice}} is ready",
     "Failed to download {{voice}}": "Failed to download {{voice}}",
     "Back": "Back",
-    "Forward": "Forward"
+    "Forward": "Forward",
+    "Sync now": "Sync now",
+    "Automatic sync interval": "Automatic sync interval",
+    "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.": "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.",
+    "Off": "Off",
+    "{{minutes}} min": "{{minutes}} min",
+    "1 hour": "1 hour",
+    "Last successful sync: {{time}}": "Last successful sync: {{time}}",
+    "Automatic sync found a conflict. Select Sync now to review it.": "Automatic sync found a conflict. Select Sync now to review it."
 }
