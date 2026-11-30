@@ -251,5 +251,13 @@
     "Preview unavailable": "미리보기를 사용할 수 없습니다",
     "Source: Wiktionary": "출처: 위키낱말사전",
     "Back": "뒤로",
-    "Forward": "앞으로"
+    "Forward": "앞으로",
+    "Sync now": "지금 동기화",
+    "Automatic sync interval": "자동 동기화 간격",
+    "Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.": "자동 동기화를 켜면 WebDAV 비밀번호와 암호화 암호문이 이 기기의 앱 또는 브라우저 프로필에 저장됩니다.",
+    "Off": "끄기",
+    "{{minutes}} min": "{{minutes}}분",
+    "1 hour": "1시간",
+    "Last successful sync: {{time}}": "마지막 동기화 성공: {{time}}",
+    "Automatic sync found a conflict. Select Sync now to review it.": "자동 동기화 중 충돌이 발견되었습니다. 지금 동기화를 선택하여 확인하세요."
 }

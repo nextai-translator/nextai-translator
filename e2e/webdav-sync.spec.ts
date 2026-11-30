@@ -187,3 +187,88 @@ test('requests permission for a new WebDAV host before making a network request'
     await expect(page.locator('html')).toHaveAttribute('data-webdav-requested-origins', JSON.stringify(origins))
     expect(requests).toBe(0)
 })
+
+test('syncs on a background alarm, reports conflicts, and disables the schedule', async ({
+    context,
+    page,
+    extensionId,
+}) => {
+    const url = 'https://api.openai.com/automatic-settings.json'
+    const passphrase = 'browser test passphrase'
+    const alarmName = 'webdav-settings-sync'
+    const optionsURL = getOptionsPageUrl(extensionId)
+    const [worker] = context.serviceWorkers()
+    let remote: string | null = null
+    await page.route(url, async (route) => {
+        if (route.request().method() === 'PUT') {
+            remote = route.request().postData()
+            await route.fulfill({ status: 201 })
+        } else {
+            await route.fulfill({ status: 404 })
+        }
+    })
+    await page.goto(optionsURL)
+    await page.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await page.locator('#webdav-url').fill(url)
+    await page.locator('#webdav-passphrase').fill(passphrase)
+    const intervals = page.getByRole('radiogroup', { name: 'Automatic sync interval' })
+    await expect(intervals.getByRole('radio', { name: 'Off' })).toBeChecked()
+    await intervals.getByText('15 min', { exact: true }).click()
+    await expect(intervals.getByRole('radio', { name: '15 min' })).toBeChecked()
+    expect(remote).toBeTruthy()
+
+    const alarm = () =>
+        worker.evaluate(
+            (name) => new Promise<chrome.alarms.Alarm>((resolve) => chrome.alarms.get(name, resolve)),
+            alarmName
+        )
+    expect((await alarm()).periodInMinutes).toBe(15)
+    await intervals.getByText('30 min', { exact: true }).click()
+    await expect(intervals.getByRole('radio', { name: '30 min' })).toBeChecked()
+    await expect.poll(async () => (await alarm()).periodInMinutes).toBe(30)
+    await page.close()
+
+    if (!globalThis.crypto) Object.defineProperty(globalThis, 'crypto', { value: webcrypto })
+    const sendRemoteOnAlarm = async (fontSize: number) => {
+        const body = await encryptSettings({ fontSize, actionSettings: defaultActionSettings }, passphrase)
+        await worker.evaluate(
+            ({ url, body, alarmName }) => {
+                const fetch = globalThis.fetch
+                globalThis.fetch = (input, init) => {
+                    if (input !== url) return fetch(input, init)
+                    if (init?.method && init.method !== 'GET') throw new Error('Unexpected automatic write')
+                    return Promise.resolve(new Response(body, { headers: { ETag: '"test-revision"' } }))
+                }
+                chrome.alarms.create(alarmName, { when: Date.now() + 200, periodInMinutes: 30 })
+            },
+            { url, body, alarmName }
+        )
+    }
+    const localFontSize = () =>
+        worker.evaluate(
+            () => new Promise<number>((resolve) => chrome.storage.sync.get('fontSize', (s) => resolve(s.fontSize)))
+        )
+    await sendRemoteOnAlarm(23)
+    await expect.poll(localFontSize).toBe(23)
+
+    // Changes on both sides need a manual choice.
+    await worker.evaluate(() => new Promise<void>((resolve) => chrome.storage.sync.set({ fontSize: 24 }, resolve)))
+    await sendRemoteOnAlarm(25)
+    const reopened = await context.newPage()
+    await reopened.goto(optionsURL)
+    await reopened.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await expect(reopened.getByRole('status')).toHaveText(
+        'Automatic sync found a conflict. Select Sync now to review it.'
+    )
+    expect(await localFontSize()).toBe(24)
+
+    await expect(reopened.getByRole('radio', { name: '30 min' })).toBeChecked()
+    await reopened.getByText('Off', { exact: true }).click()
+    await expect(reopened.getByRole('radio', { name: 'Off' })).toBeChecked()
+    await expect.poll(alarm).toBeUndefined()
+    await reopened.reload()
+    await reopened.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await expect(reopened.locator('#webdav-passphrase')).toHaveValue('')
+    await expect(reopened.locator('#webdav-url')).toHaveValue(url)
+    await expect(reopened.getByRole('radio', { name: 'Off' })).toBeChecked()
+})
