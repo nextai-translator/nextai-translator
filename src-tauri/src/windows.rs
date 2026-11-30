@@ -962,7 +962,9 @@ pub fn show_inline_lookup_window(
     _set_focus: bool,
 ) -> tauri::WebviewWindow {
     let window = get_inline_lookup_window();
-    if to_mouse_position {
+    let keep_position =
+        window.is_visible().unwrap_or(false) && window.is_always_on_top().unwrap_or(false);
+    if to_mouse_position && !keep_position {
         let (mouse_logical_x, mouse_logical_y): (i32, i32) = get_mouse_location().unwrap();
         let scale_factor = window.scale_factor().unwrap_or(1.0);
         let current_monitor = get_current_monitor();

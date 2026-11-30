@@ -1,4 +1,4 @@
-import { containerID, documentPadding, popupCardID, popupThumbID, zIndex } from './consts'
+import { containerID, documentPadding, popupThumbID, zIndex } from './consts'
 
 function attachEventsToContainer($container: HTMLElement) {
     $container.addEventListener('mousedown', (event) => {
@@ -54,11 +54,6 @@ export async function getContainer(): Promise<HTMLElement> {
 export async function queryPopupThumbElement(): Promise<HTMLDivElement | null> {
     const $container = await getContainer()
     return $container.shadowRoot?.querySelector(`#${popupThumbID}`) as HTMLDivElement | null
-}
-
-export async function queryPopupCardElement(): Promise<HTMLDivElement | null> {
-    const $container = await getContainer()
-    return $container.shadowRoot?.querySelector(`#${popupCardID}`) as HTMLDivElement | null
 }
 
 export function calculateMaxXY($popupCard: HTMLElement): number[] {

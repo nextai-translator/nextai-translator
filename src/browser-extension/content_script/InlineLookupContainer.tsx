@@ -4,14 +4,13 @@ import { translate } from '@/common/translate'
 import { useSettings } from '@/common/hooks/useSettings'
 import { actionService } from '@/common/services/action'
 import { Action } from '@/common/internal-services/db'
-import { InlineLookup } from '@/common/components/InlineLookup'
+import { InlineLookup, type InlineLookupProps } from '@/common/components/InlineLookup'
 
-export interface InlineLookupContainerProps {
+type InlineLookupContainerProps = Pick<InlineLookupProps, 'pinned' | 'onTogglePin' | 'onExpand' | 'onClose'> & {
     text: string
-    onClose?: () => void
 }
 
-export function InlineLookupContainer({ text, onClose }: InlineLookupContainerProps) {
+export function InlineLookupContainer({ text, ...controls }: InlineLookupContainerProps) {
     const { settings } = useSettings()
     const [translatedText, setTranslatedText] = useState('')
     const [isLoading, setIsLoading] = useState(false)
@@ -94,5 +93,5 @@ export function InlineLookupContainer({ text, onClose }: InlineLookupContainerPr
         }
     }, [text, doTranslate])
 
-    return <InlineLookup translatedText={translatedText} isLoading={isLoading} onClose={onClose} />
+    return <InlineLookup translatedText={translatedText} isLoading={isLoading} {...controls} />
 }
