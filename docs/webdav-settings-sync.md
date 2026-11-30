@@ -9,7 +9,7 @@ The first sync creates `nextai-translator/nextai-settings.json` under that direc
 
 The file includes portable preferences, provider API keys, custom actions, per-action model settings and the default action. Device-specific preferences such as proxy settings, shortcuts, startup, local Ollama and LiteLLM settings, and TTS stay on each device. The app encrypts the file on the device before upload. The WebDAV password and encryption passphrase are kept in the open settings view. Translation history and vocabulary remain on each device.
 
-The server must support HTTPS, `GET`, conditional `PUT`, `MKCOL` for folder creation, and strong `ETag` responses for updates. HTTP is accepted for loopback testing. Use the final directory URL if the server normally redirects.
+The server must support HTTPS, `GET`, conditional `PUT`, `MKCOL` for folder creation, and version tags for conditional updates. Nutstore uses an unquoted version tag. Other servers need to return a strong HTTP `ETag`. HTTP is accepted for loopback testing. Use the final directory URL if the server normally redirects.
 
 # WebDAV 设置同步
 
@@ -22,4 +22,4 @@ The server must support HTTPS, `GET`, conditional `PUT`, `MKCOL` for folder crea
 
 同步范围包括可跨设备使用的偏好、服务商 API 密钥、自定义操作、操作模型设置和默认操作。代理、快捷键、开机启动、本地 Ollama 和 LiteLLM 设置、语音设置等设备相关的偏好保留在各设备上。文件在设备上加密后再上传。WebDAV 密码和加密口令保留在当前打开的设置界面中。翻译历史和生词本保留在各设备上。
 
-服务器需支持 HTTPS、`GET`、带条件的 `PUT`、用于建目录的 `MKCOL`，以及更新所需的强 `ETag`。本机回环地址可以使用 HTTP 测试。如果服务器会重定向，请直接填写最终的目录 URL。
+服务器需支持 HTTPS、`GET`、带条件的 `PUT`、用于建目录的 `MKCOL`，以及用于条件更新的版本标记。坚果云使用不带引号的版本标记，其他服务器需返回标准的强 `ETag`。本机回环地址可以使用 HTTP 测试。如果服务器会重定向，请直接填写最终的目录 URL。

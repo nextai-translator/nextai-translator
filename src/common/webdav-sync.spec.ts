@@ -21,7 +21,7 @@ const connection = {
     passphrase: 'sync passphrase',
 }
 
-function createServer() {
+function createServer(formatETag = (revision: number) => `"${revision}"`) {
     let body: string | undefined
     let revision = 0
     let sendETag = true
@@ -32,10 +32,12 @@ function createServer() {
         if (options.method !== 'PUT') {
             if (rejectGet) return new Response(null, { status: 401 })
             return body
-                ? new Response(body, { headers: sendETag ? { ETag: `"${revision}"` } : {} })
+                ? new Response(body, { headers: sendETag ? { ETag: formatETag(revision) } : {} })
                 : new Response(null, { status: 404 })
         }
-        const validCondition = body ? headers.get('If-Match') === `"${revision}"` : headers.get('If-None-Match') === '*'
+        const validCondition = body
+            ? headers.get('If-Match') === formatETag(revision)
+            : headers.get('If-None-Match') === '*'
         if (!validCondition || rejectedStatus) {
             return new Response(null, { status: rejectedStatus ?? 412 })
         }
@@ -294,6 +296,36 @@ describe('WebDAV settings sync', () => {
         const updated = await getConflict(second.sync())
         await second.sync({ resolution: { preference: 'local', snapshot: updated.snapshot } })
         expect(second.local).toEqual({ ...withActions({ ...action, name: 'Local edit' }), fontSize: 30 })
+    })
+
+    const nutstore = { ...connection, url: 'https://dav.jianguoyun.com/dav/' }
+    const nutstoreTag = '-test_Tag-0123456789AB'
+
+    it('passes the Nutstore version token verbatim in If-Match', async () => {
+        const server = createServer(() => nutstoreTag)
+        const client = device(server, { fontSize: 17 })
+        await client.sync({ connection: nutstore })
+        client.local.fontSize = 23
+        await client.sync({ connection: nutstore })
+        const [url, update] = server.fetch.mock.calls[server.fetch.mock.calls.length - 1]
+        expect(url).toBe('https://dav.jianguoyun.com/dav/nextai-translator/nextai-settings.json')
+        expect(new Headers(update.headers).get('If-Match')).toBe(nutstoreTag)
+        expect(await decryptUploaded(server)).toEqual({ fontSize: 23 })
+    })
+
+    it.each([
+        ['another WebDAV host', connection, nutstoreTag],
+        ['another path on the Nutstore host', { ...nutstore, url: 'https://dav.jianguoyun.com/other/' }, nutstoreTag],
+        ['a weak Nutstore tag', nutstore, 'W/"' + nutstoreTag + '"'],
+        ['a wildcard', nutstore, '*'],
+        ['a list of tags', nutstore, '"' + nutstoreTag + '", "unexpected"'],
+    ])('refuses to update with %s', async (_case, target, etag) => {
+        const server = createServer(() => etag)
+        const client = device(server, { fontSize: 17 })
+        await client.sync({ connection: target })
+        client.local.fontSize = 23
+        await expect(client.sync({ connection: target })).rejects.toMatchObject({ code: 'etag' })
+        expect(server.fetch.mock.calls.filter(([, request]) => request.method === 'PUT')).toHaveLength(1)
     })
 
     it('requires a strong ETag for updates and rejects a concurrent remote write', async () => {

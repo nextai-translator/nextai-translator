@@ -96,6 +96,21 @@ export function webdavURL(input: string): URL {
     return url
 }
 
+function canUpdateWithETag(etag: string | null, address: URL): boolean {
+    if (!etag) {
+        return false
+    }
+    if (/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(etag)) {
+        return true
+    }
+    // Nutstore sends an unquoted base64url tag and expects it verbatim in If-Match.
+    return (
+        address.origin === 'https://dav.jianguoyun.com' &&
+        address.pathname.startsWith('/dav/') &&
+        /^[A-Za-z0-9_-]{22}$/.test(etag)
+    )
+}
+
 function base64(bytes: Uint8Array): string {
     return btoa(Array.from(bytes, (value) => String.fromCharCode(value)).join(''))
 }
@@ -314,8 +329,8 @@ export async function synchronizeSettings({
         throw new SyncError('local-changed')
     }
     if (!isEqual(remote, merged)) {
-        // Updating an existing file without a strong ETag could overwrite another device's changes.
-        if (remote && !etag?.match(/^"[^"]*"$/)) {
+        // An existing file may only be replaced with an exact version match.
+        if (remote && !canUpdateWithETag(etag, address)) {
             throw new SyncError('etag')
         }
         const body = await encryptSettings(merged, connection.passphrase)
