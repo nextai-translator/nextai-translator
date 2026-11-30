@@ -6,12 +6,23 @@ import { getOptionsPageUrl } from './common'
 
 test('uploads and restores WebDAV settings from the extension options', async ({ page, extensionId }) => {
     // This origin already has a host permission in the production manifest.
-    const url = 'https://api.openai.com/nextai-webdav-test.json'
+    const url = 'https://api.openai.com/dav/'
+    const appFolder = url + 'nextai-translator/'
+    let directoryExists = false
+    await page.route(appFolder, async (route) => {
+        expect(route.request().method()).toBe('MKCOL')
+        directoryExists = true
+        await route.fulfill({ status: 201 })
+    })
     const passphrase = 'browser test passphrase'
     let uploaded: string | undefined
     let remote: string | undefined
     let revision = 0
-    await page.route(url, async (route) => {
+    await page.route(appFolder + 'nextai-settings.json', async (route) => {
+        if (!directoryExists) {
+            await route.fulfill({ status: 409 })
+            return
+        }
         if (route.request().method() === 'GET') {
             await route.fulfill(
                 remote ? { status: 200, body: remote, headers: { ETag: `"${revision}"` } } : { status: 404 }

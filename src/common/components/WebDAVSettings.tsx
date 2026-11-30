@@ -131,7 +131,7 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
     }
 
     const messages: Record<string, string> = {
-        'url': t('Enter the full HTTPS URL of the WebDAV settings file.'),
+        'url': t('Enter an HTTPS WebDAV directory URL.'),
         'credentials': t('Enter valid WebDAV credentials.'),
         'passphrase': t('Use an encryption passphrase of at least {{length}} characters.', {
             length: MIN_PASSPHRASE_LENGTH,
@@ -142,7 +142,10 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
         ),
         'conflict-changed': t('Settings changed after the conflict was shown. Sync again to review the new conflicts.'),
         'unauthorized': t('WebDAV rejected the credentials. Check the username and app password.'),
-        'missing-folder': t('Create the parent folder for the WebDAV settings file, then sync again.'),
+        'missing-folder': t('Use a WebDAV directory that exists and allows writing, then sync again.'),
+        'create-folder': t('Could not create the app folder on WebDAV (HTTP {{status}}).', {
+            status: message instanceof SyncError ? message.status : undefined,
+        }),
         'etag': t('This WebDAV server must return a strong ETag to update an existing settings file.'),
         'file': t('Unable to read the settings file. Verify the encryption passphrase and file format.'),
         'http': t('WebDAV returned HTTP {{status}}.', {
@@ -158,12 +161,12 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
     const conflict = message instanceof SyncConflict ? message : undefined
     return (
         <section aria-label={t('WebDAV Sync')}>
-            <FormControl label={t('WebDAV file URL')}>
+            <FormControl label={t('WebDAV URL')}>
                 <Input
                     id='webdav-url'
                     type='url'
                     value={connection.url}
-                    placeholder='https://dav.jianguoyun.com/dav/NextAI/nextai-settings.json'
+                    placeholder='https://dav.jianguoyun.com/dav/'
                     onChange={(event) => edit('url', event.currentTarget.value)}
                     disabled={loading}
                 />

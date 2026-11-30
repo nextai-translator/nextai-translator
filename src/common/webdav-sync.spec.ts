@@ -320,13 +320,91 @@ describe('WebDAV settings sync', () => {
         expect(first.writeLocal).not.toHaveBeenCalled()
     })
 
+    it('creates the app folder and file from a directory URL on servers that return 409', async () => {
+        const server = createServer()
+        const directory = 'https://dav.example.com/dav/nextai-translator/'
+        const file = directory + 'nextai-settings.json'
+        const requests: [string, string, string | null][] = []
+        let directoryExists = false
+        const client = device(server, { fontSize: 15 })
+        const folderConnection = { ...connection, url: 'https://dav.example.com/dav/' }
+
+        const fetch = async (url: string, options: RequestInit) => {
+            const method = options.method ?? 'GET'
+            const headers = new Headers(options.headers)
+            requests.push([method, url, headers.get('If-Match') ?? headers.get('If-None-Match')])
+            if (method === 'MKCOL') {
+                expect(headers.get('Authorization')).toBe('Basic YWxpY2U6ZGF2LXBhc3N3b3Jk')
+                directoryExists = true
+                return new Response(null, { status: 201 })
+            }
+            if (!directoryExists) return new Response(null, { status: 409 })
+            return server.fetch(url, options)
+        }
+
+        await client.sync({ connection: folderConnection, fetch })
+        client.local.fontSize = 18
+        await client.sync({ connection: folderConnection, fetch })
+        expect(requests).toEqual([
+            ['GET', file, null],
+            ['PUT', file, '*'],
+            ['MKCOL', directory, null],
+            ['PUT', file, '*'],
+            ['GET', file, null],
+            ['PUT', file, '"1"'],
+        ])
+        expect(await decryptUploaded(server)).toEqual({ fontSize: 18 })
+    })
+
+    it.each([404, 409])('reports a missing base directory when MKCOL returns %i', async (status) => {
+        const server = createServer()
+        const client = device(server, { fontSize: 15 })
+        const fetch = vi.fn(
+            async (_url: string, options: RequestInit) =>
+                new Response(null, { status: options.method === 'MKCOL' ? status : 409 })
+        )
+        await expect(
+            client.sync({
+                connection: { ...connection, url: 'https://dav.example.com/missing/' },
+                fetch,
+            })
+        ).rejects.toMatchObject({ code: 'missing-folder', status })
+        expect(fetch.mock.calls.map(([, options]) => options.method ?? 'GET')).toEqual(['GET', 'PUT', 'MKCOL'])
+    })
+
+    it('retains the create precondition after a concurrent client creates the folder', async () => {
+        const server = createServer()
+        const client = device(server, { fontSize: 15 })
+        let createdElsewhere = false
+        const fetch = vi.fn(async (_url: string, options: RequestInit) => {
+            if (options.method === 'MKCOL') {
+                createdElsewhere = true
+                return new Response(null, { status: 405 })
+            }
+            if (options.method === 'PUT') {
+                expect(new Headers(options.headers).get('If-None-Match')).toBe('*')
+            }
+            return new Response(null, { status: createdElsewhere ? 412 : 409 })
+        })
+        await expect(
+            client.sync({
+                connection: { ...connection, url: 'https://dav.example.com/dav/' },
+                fetch,
+            })
+        ).rejects.toMatchObject({ code: 'remote-changed' })
+        expect(fetch.mock.calls.map(([, options]) => options.method ?? 'GET')).toEqual(['GET', 'PUT', 'MKCOL', 'PUT'])
+    })
+
     it('requires HTTPS except on the local machine and rejects credentials embedded in URLs', () => {
         expect(webdavURL('http://127.0.0.1:8080/local.json').port).toBe('8080')
         expect(webdavURL('http://[::1]:8080/local.json').hostname).toBe('[::1]')
+        expect(webdavURL('https://dav.example.com/dav').pathname).toBe('/dav/')
+        expect(webdavURL('https://dav.example.com/dav/archive.json/').pathname).toBe('/dav/archive.json/')
+        expect(webdavURL('https://dav.example.com/dav/old.json').pathname).toBe('/dav/old.json')
         for (const url of [
             'http://dav.example.com/file.json',
             'https://user:pass@dav.example.com/file.json',
-            'https://dav.example.com/',
+            'https://dav.example.com/dav/?token=secret',
         ]) {
             expect(() => webdavURL(url)).toThrow('url')
         }

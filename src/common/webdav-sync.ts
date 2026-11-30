@@ -54,6 +54,8 @@ export class SyncError extends Error {
 const FILE_VERSION = 1
 const MAX_FILE_BYTES = 512 * 1024
 const REQUEST_TIMEOUT_MS = 15000
+const SETTINGS_DIRECTORY = 'nextai-translator/'
+const SETTINGS_FILENAME = 'nextai-settings.json'
 export const MIN_PASSPHRASE_LENGTH = 12
 
 export function isSyncBaseline(value: unknown): value is SyncBaseline {
@@ -83,10 +85,13 @@ export function webdavURL(input: string): URL {
         url.username ||
         url.password ||
         url.search ||
-        url.hash ||
-        url.pathname.endsWith('/')
+        url.hash
     ) {
         throw new SyncError('url')
+    }
+    // The earlier settings screen accepted a complete JSON file URL.
+    if (!url.pathname.endsWith('/') && !/\.json$/i.test(url.pathname)) {
+        url.pathname += '/'
     }
     return url
 }
@@ -250,7 +255,9 @@ export async function synchronizeSettings({
     baseline,
     resolution,
 }: SyncOptions): Promise<SyncBaseline> {
-    const url = webdavURL(connection.url).href
+    const address = webdavURL(connection.url)
+    const collection = address.pathname.endsWith('/') ? new URL(SETTINGS_DIRECTORY, address).href : undefined
+    const url = collection ? new URL(SETTINGS_FILENAME, collection).href : address.href
     if ([...connection.passphrase.trim()].length < MIN_PASSPHRASE_LENGTH) {
         throw new SyncError('passphrase')
     }
@@ -264,8 +271,12 @@ export async function synchronizeSettings({
     }
     const local = await readLocal()
     const { remote, etag } = await withResponse(fetch, url, { headers }, async (response) => {
-        if (response.status === 404) {
+        // Nutstore returns 409 when the app's folder has not been created yet.
+        if (response.status === 404 || response.status === 410 || (collection && response.status === 409)) {
             return { remote: undefined, etag: null }
+        }
+        if (response.status === 409) {
+            throw new SyncError('missing-folder', 409)
         }
         if (response.status === 401) {
             throw new SyncError('unauthorized', 401)
@@ -311,33 +322,53 @@ export async function synchronizeSettings({
         if (body.length > MAX_FILE_BYTES) {
             throw new SyncError('size')
         }
-        await withResponse(
-            fetch,
-            url,
-            {
-                method: 'PUT',
-                headers: {
-                    ...headers,
-                    'Content-Type': 'application/json',
-                    ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }),
+        const upload = () =>
+            withResponse(
+                fetch,
+                url,
+                {
+                    method: 'PUT',
+                    headers: {
+                        ...headers,
+                        'Content-Type': 'application/json',
+                        ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }),
+                    },
+                    body,
                 },
-                body,
-            },
-            async (response) => {
-                if (response.status === 401) {
-                    throw new SyncError('unauthorized', 401)
-                }
-                if (response.status === 409) {
-                    throw new SyncError('missing-folder', 409)
-                }
-                if (response.status === 412) {
-                    throw new SyncError('remote-changed')
-                }
-                if (![200, 201, 204].includes(response.status)) {
-                    throw new SyncError('http', response.status)
-                }
+                async (response) => response.status
+            )
+        let status = await upload()
+        if (!remote && collection && (status === 404 || status === 409)) {
+            const created = await withResponse(
+                fetch,
+                collection,
+                { method: 'MKCOL', headers },
+                async (response) => response.status
+            )
+            if (created === 401) {
+                throw new SyncError('unauthorized', created)
             }
-        )
+            // A concurrent client may already have created the collection.
+            if (created !== 201 && created !== 200 && created !== 204 && created !== 405) {
+                if (created === 404 || created === 409) {
+                    throw new SyncError('missing-folder', created)
+                }
+                throw new SyncError('create-folder', created)
+            }
+            status = await upload()
+        }
+        if (status === 401) {
+            throw new SyncError('unauthorized', status)
+        }
+        if (status === 409 || (collection && status === 404)) {
+            throw new SyncError('missing-folder', status)
+        }
+        if (status === 412) {
+            throw new SyncError('remote-changed', status)
+        }
+        if (![200, 201, 204].includes(status)) {
+            throw new SyncError('http', status)
+        }
     }
     if (Object.keys(changes).length) {
         if (!isEqual(local, await readLocal())) {
