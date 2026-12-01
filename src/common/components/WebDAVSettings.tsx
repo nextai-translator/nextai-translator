@@ -1,13 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from 'baseui-sd/button'
-import { FormControl } from 'baseui-sd/form-control'
+import { SettingsGroup, SettingsRow } from './SettingsRow'
+import settingsRowStyles from './SettingsRow.module.css'
 import { Input } from 'baseui-sd/input'
-import { createUseStyles } from 'react-jss'
+import { SegmentedControl } from './SegmentedControl'
 import { useTranslation } from 'react-i18next'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getBrowser, isTauri } from '../utils'
-import { useTheme } from '../hooks/useTheme'
-import type { IThemedStyleProps } from '../types'
 import {
     type ConflictPreference,
     type SettingsChanges,
@@ -30,54 +29,6 @@ import {
     withWebDAVLock,
 } from '../webdav-schedule'
 
-const useStyles = createUseStyles({
-    intervals: ({ theme }: IThemedStyleProps) => ({
-        display: 'inline-flex',
-        flexWrap: 'wrap',
-        gap: '3px',
-        padding: '3px',
-        maxWidth: '100%',
-        boxSizing: 'border-box',
-        borderRadius: '12px',
-        background: theme.colors.backgroundTertiary,
-    }),
-    interval: ({ theme }: IThemedStyleProps) => ({
-        'position': 'relative',
-        'flex': '1 0 auto',
-        '& input': {
-            position: 'absolute',
-            opacity: 0,
-            width: '1px',
-            height: '1px',
-        },
-        '& span': {
-            display: 'block',
-            textAlign: 'center',
-            whiteSpace: 'nowrap',
-            padding: '7px 12px',
-            borderRadius: '9px',
-            color: theme.colors.contentSecondary,
-            cursor: 'pointer',
-        },
-        '& input:enabled + span:hover': {
-            color: theme.colors.contentPrimary,
-        },
-        '& input:checked + span': {
-            background: theme.colors.backgroundPrimary,
-            color: theme.colors.contentPrimary,
-            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.22)',
-        },
-        '& input:focus-visible + span': {
-            outline: '2px solid currentColor',
-            outlineOffset: '-2px',
-        },
-        '& input:disabled + span': {
-            opacity: 0.65,
-            cursor: 'default',
-        },
-    }),
-})
-
 const emptyConnection: WebDAVConnection = { url: '', username: '', password: '', passphrase: '' }
 
 interface Props {
@@ -87,8 +38,6 @@ interface Props {
 
 export function WebDAVSettings({ disabled, applySettings }: Props) {
     const { t } = useTranslation()
-    const styles = useStyles(useTheme())
-    const intervalGroup = useId()
     const saved = useLiveQuery(async () => (await getWebDAVState()) ?? readLegacyWebDAVState() ?? null)
     const [draft, setDraft] = useState<Partial<WebDAVConnection>>({})
     const [loading, setLoading] = useState(false)
@@ -98,7 +47,13 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
     const running = useRef(false)
     const desktop = isTauri()
     const schedule = saved?.schedule
-    const intervalOptions = [undefined, ...WEBDAV_INTERVALS]
+    const intervalOptions = [
+        { id: undefined, label: t('Off') },
+        ...WEBDAV_INTERVALS.map((minutes) => ({
+            id: minutes,
+            label: minutes === 60 ? t('1 hour') : t('{{minutes}} min', { minutes }),
+        })),
+    ]
     const connection = {
         ...emptyConnection,
         url: saved?.url ?? '',
@@ -244,95 +199,86 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
     const conflict = message instanceof SyncConflict ? message : undefined
     return (
         <section aria-label={t('WebDAV Sync')}>
-            <FormControl label={t('WebDAV URL')}>
-                <Input
-                    id='webdav-url'
-                    type='url'
-                    value={connection.url}
-                    placeholder='https://dav.jianguoyun.com/dav/'
-                    onChange={(event) => edit('url', event.currentTarget.value)}
-                    disabled={inputsDisabled}
-                />
-            </FormControl>
-            <FormControl label={t('Username')}>
-                <Input
-                    id='webdav-username'
-                    value={connection.username}
-                    onChange={(event) => edit('username', event.currentTarget.value)}
-                    disabled={inputsDisabled}
-                />
-            </FormControl>
-            <FormControl label={t('Password')}>
-                <Input
-                    id='webdav-password'
-                    type='password'
-                    value={connection.password}
-                    onChange={(event) => edit('password', event.currentTarget.value)}
-                    disabled={inputsDisabled}
-                />
-            </FormControl>
-            <FormControl
-                label={t('Encryption passphrase')}
-                caption={t(
-                    'Use the same passphrase of at least {{length}} characters on each device to protect API keys and settings.',
-                    {
-                        length: MIN_PASSPHRASE_LENGTH,
-                    }
-                )}
-            >
-                <Input
-                    id='webdav-passphrase'
-                    type='password'
-                    value={connection.passphrase}
-                    onChange={(event) => edit('passphrase', event.currentTarget.value)}
-                    disabled={inputsDisabled}
-                />
-            </FormControl>
-            <Button
-                type='button'
-                size='compact'
-                isLoading={loading}
-                disabled={syncDisabled || loading}
-                onClick={() => void sync()}
-            >
-                {t('Sync now')}
-            </Button>
+            <SettingsGroup>
+                <SettingsRow label={t('WebDAV URL')}>
+                    <Input
+                        id='webdav-url'
+                        size='compact'
+                        type='url'
+                        value={connection.url}
+                        placeholder='https://dav.jianguoyun.com/dav/'
+                        onChange={(event) => edit('url', event.currentTarget.value)}
+                        disabled={inputsDisabled}
+                    />
+                </SettingsRow>
+                <SettingsRow label={t('Username')}>
+                    <Input
+                        id='webdav-username'
+                        size='compact'
+                        value={connection.username}
+                        onChange={(event) => edit('username', event.currentTarget.value)}
+                        disabled={inputsDisabled}
+                    />
+                </SettingsRow>
+                <SettingsRow label={t('Password')}>
+                    <Input
+                        id='webdav-password'
+                        size='compact'
+                        type='password'
+                        value={connection.password}
+                        onChange={(event) => edit('password', event.currentTarget.value)}
+                        disabled={inputsDisabled}
+                    />
+                </SettingsRow>
+                <SettingsRow
+                    label={t('Encryption passphrase')}
+                    caption={t(
+                        'Use the same passphrase of at least {{length}} characters on each device to protect API keys and settings.',
+                        {
+                            length: MIN_PASSPHRASE_LENGTH,
+                        }
+                    )}
+                >
+                    <Input
+                        id='webdav-passphrase'
+                        size='compact'
+                        type='password'
+                        value={connection.passphrase}
+                        onChange={(event) => edit('passphrase', event.currentTarget.value)}
+                        disabled={inputsDisabled}
+                    />
+                </SettingsRow>
+            </SettingsGroup>
             {navigator.locks && (
-                <div style={{ marginTop: '20px' }}>
-                    <FormControl
+                <SettingsGroup>
+                    <SettingsRow
                         label={t('Automatic sync interval')}
                         caption={t(
                             'Automatic sync stores your WebDAV password and encryption passphrase in this device’s app or browser profile.'
                         )}
                     >
-                        <div
-                            role='radiogroup'
+                        <SegmentedControl
                             aria-label={t('Automatic sync interval')}
                             aria-busy={loading}
-                            className={styles.intervals}
-                        >
-                            {intervalOptions.map((minutes) => (
-                                <label key={minutes ?? 'off'} className={styles.interval}>
-                                    <input
-                                        type='radio'
-                                        name={intervalGroup}
-                                        checked={minutes === schedule?.interval}
-                                        disabled={loading || saved === undefined || (!schedule && syncDisabled)}
-                                        onChange={() =>
-                                            void (schedule ? changeSchedule(minutes) : sync(undefined, minutes))
-                                        }
-                                    />
-                                    <span>
-                                        {minutes === undefined
-                                            ? t('Off')
-                                            : minutes === 60
-                                            ? t('1 hour')
-                                            : t('{{minutes}} min', { minutes })}
-                                    </span>
-                                </label>
-                            ))}
-                        </div>
-                    </FormControl>
+                            options={intervalOptions}
+                            value={schedule?.interval}
+                            disabled={loading || saved === undefined || (!schedule && syncDisabled)}
+                            onChange={(minutes) => void (schedule ? changeSchedule(minutes) : sync(undefined, minutes))}
+                        />
+                    </SettingsRow>
+                </SettingsGroup>
+            )}
+            <div
+                className={settingsRowStyles.actions}
+                style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                }}
+            >
+                <div style={{ fontSize: '0.85em' }}>
                     {schedule && saved?.lastSuccess && (
                         <p>
                             {t('Last successful sync: {{time}}', {
@@ -341,7 +287,16 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
                         </p>
                     )}
                 </div>
-            )}
+                <Button
+                    type='button'
+                    size='compact'
+                    isLoading={loading}
+                    disabled={syncDisabled || loading}
+                    onClick={() => void sync()}
+                >
+                    {t('Sync now')}
+                </Button>
+            </div>
             {disabled && <p>{t('Save your settings before syncing.')}</p>}
             <p role='status'>
                 {conflict
@@ -366,7 +321,10 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
                             </li>
                         ))}
                     </ul>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <div
+                        className={settingsRowStyles.actions}
+                        style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}
+                    >
                         <Button
                             type='button'
                             size='compact'

@@ -41,7 +41,7 @@ test('uploads and restores WebDAV settings from the extension options', async ({
         await route.fulfill({ status: 201 })
     })
     await page.goto(getOptionsPageUrl(extensionId))
-    await page.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await page.getByRole('tab', { name: 'Sync', exact: true }).click()
     await page.locator('#webdav-url').fill(url)
     await page.locator('#webdav-passphrase').fill(passphrase)
     await page.getByRole('button', { name: 'Sync now' }).click()
@@ -151,7 +151,7 @@ test('requests permission for a new WebDAV host before making a network request'
         await route.abort()
     })
     await page.goto(getOptionsPageUrl(extensionId))
-    await expect(page.getByRole('tab', { name: 'WebDAV Sync' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Sync', exact: true })).toBeVisible()
     const hasPermission = await page.evaluate(
         (origins) =>
             new Promise<boolean>((resolve) => {
@@ -169,7 +169,7 @@ test('requests permission for a new WebDAV host before making a network request'
             },
         })
     })
-    await page.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await page.getByRole('tab', { name: 'Sync', exact: true }).click()
     await page.locator('#webdav-url').fill(url)
     await page.locator('#webdav-passphrase').fill('short')
     await page.getByRole('button', { name: 'Sync now' }).click()
@@ -208,7 +208,7 @@ test('syncs on a background alarm, reports conflicts, and disables the schedule'
         }
     })
     await page.goto(optionsURL)
-    await page.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await page.getByRole('tab', { name: 'Sync', exact: true }).click()
     await page.locator('#webdav-url').fill(url)
     await page.locator('#webdav-passphrase').fill(passphrase)
     const intervals = page.getByRole('radiogroup', { name: 'Automatic sync interval' })
@@ -256,7 +256,7 @@ test('syncs on a background alarm, reports conflicts, and disables the schedule'
     await sendRemoteOnAlarm(25)
     const reopened = await context.newPage()
     await reopened.goto(optionsURL)
-    await reopened.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await reopened.getByRole('tab', { name: 'Sync', exact: true }).click()
     await expect(reopened.getByRole('status')).toHaveText(
         'Automatic sync found a conflict. Select Sync now to review it.'
     )
@@ -267,7 +267,7 @@ test('syncs on a background alarm, reports conflicts, and disables the schedule'
     await expect(reopened.getByRole('radio', { name: 'Off' })).toBeChecked()
     await expect.poll(alarm).toBeUndefined()
     await reopened.reload()
-    await reopened.getByRole('tab', { name: 'WebDAV Sync' }).click()
+    await reopened.getByRole('tab', { name: 'Sync', exact: true }).click()
     await expect(reopened.locator('#webdav-passphrase')).toHaveValue('')
     await expect(reopened.locator('#webdav-url')).toHaveValue(url)
     await expect(reopened.getByRole('radio', { name: 'Off' })).toBeChecked()

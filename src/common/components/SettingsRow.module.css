@@ -1,0 +1,145 @@
+.group {
+    margin-block-end: 18px;
+    container-type: inline-size;
+    color: var(--settings-text);
+}
+
+.heading {
+    margin: 0 0 8px;
+    padding-inline: 14px;
+    color: var(--settings-secondary);
+    font-size: 0.86em;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.card {
+    border: 1px solid var(--settings-border);
+    border-radius: 12px;
+    background: var(--settings-surface);
+}
+
+.row {
+    display: grid;
+    align-items: center;
+    gap: 9px 18px;
+    min-width: 0;
+    min-height: 54px;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    box-shadow: inset 0 -1px var(--settings-border);
+}
+
+.card > .row:last-child,
+.card > :last-child > .row:last-child {
+    box-shadow: none;
+}
+
+.description,
+.control {
+    min-width: 0;
+}
+
+.label {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.caption,
+.error {
+    margin-block-start: 4px;
+    font-size: 0.85em;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.caption {
+    color: var(--settings-secondary);
+}
+
+.error {
+    color: var(--settings-error);
+}
+
+/* Share the segmented picker's scale across settings controls and footer actions. */
+.control,
+.actions {
+    --settings-control-size: 30px;
+    --settings-control-font-size: 1em;
+    --settings-control-line-height: 1.25;
+    font-size: 0.95em;
+    line-height: var(--settings-control-line-height);
+}
+
+.control :is(:global([data-baseweb='input']), :global([data-baseweb='select']) > div, :global([data-baseweb='button'])),
+.actions :global([data-baseweb='button']) {
+    box-sizing: border-box;
+    height: var(--settings-control-size);
+    border-radius: 8px;
+}
+
+.control :is(:global([data-baseweb='input']), :global([data-baseweb='textarea']), :global([data-baseweb='base-input'])),
+.control :is(:global([data-baseweb='input']), :global([data-baseweb='textarea'])) :is(input, textarea),
+.control :global([data-baseweb='select']),
+.control :global([data-baseweb='select']) > div,
+.control :global([data-baseweb='select']) > div *,
+.control :global([data-baseweb='button']),
+.actions :global([data-baseweb='button']) {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+}
+
+.control :global([data-baseweb='select']) > div > div,
+.control :global([data-baseweb='input']) input,
+.control :global([data-baseweb='button']),
+.actions :global([data-baseweb='button']) {
+    padding-block: 0;
+}
+
+/* Let the selected value sit at the center of the now-shorter Select. */
+.control :global([data-baseweb='select']) > div > div:first-child > div {
+    height: auto;
+}
+
+.control :global([data-baseweb='input']) input {
+    height: 100%;
+}
+
+.control :global([data-baseweb='button']),
+.actions :global([data-baseweb='button']) {
+    padding-inline: 10px;
+}
+
+.control .modelRefresh {
+    flex-shrink: 0;
+    width: var(--settings-control-size);
+    padding-inline: 0;
+}
+
+.control :global([data-baseweb='checkbox']) > span:first-child {
+    width: 18px;
+    height: 18px;
+    border-width: 2px;
+    border-radius: 5px;
+}
+
+.control[data-compact] > :first-child {
+    max-width: 100%;
+    width: fit-content;
+}
+
+@container (min-width: 460px) {
+    .row:not([data-wide]) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 49%);
+    }
+
+    .row:not([data-wide]) .control[data-compact] {
+        justify-items: end;
+        display: grid;
+    }
+}

@@ -12,6 +12,7 @@ import { Validator, compose as composeValidator } from './validators'
 import { FormItem as RcField } from './item'
 import { NamePath, Paths, PathType } from './typings'
 import styles from './index.module.css'
+import { SettingsRow } from '../SettingsRow'
 
 export type FormInstance<S extends {} = Store, K extends keyof S = keyof S> = {
     getFieldValue(name: K): S[K]
@@ -53,6 +54,7 @@ interface BasicFormItemProps<S extends {} = Store> extends OmittedRcFieldProps {
     required?: boolean
     style?: React.CSSProperties
     caption?: ReactNode
+    compact?: boolean
 }
 
 type Deps<S> = Array<NamePath<S>>
@@ -113,8 +115,9 @@ const defaultFormItemClassName: Required<FormItemClassName> = {
 
 export function createForm<S extends {} = Store>({
     itemClassName,
+    layout,
     ...defaultProps
-}: Partial<FormItemProps<S>> & { itemClassName?: FormItemClassName } = {}) {
+}: Partial<FormItemProps<S>> & { itemClassName?: FormItemClassName; layout?: 'settings' } = {}) {
     const ClassNames = { ...defaultFormItemClassName, ...itemClassName }
 
     const FormItemLabel: React.FC<{ label: string; children: ReactNode }> = ({ children, label }) =>
@@ -135,6 +138,8 @@ export function createForm<S extends {} = Store>({
             label,
             style,
             caption,
+            compact,
+            required,
             ...props
         } = {
             ...defaultProps,
@@ -153,9 +158,7 @@ export function createForm<S extends {} = Store>({
                   ]
                 : [{ validator: composeValidator(validators) }]
 
-        // eslint-disable-next-line react/destructuring-assignment
-        // eslint-disable-next-line react/prop-types
-        if (props.required) {
+        if (required) {
             rules.push({ required: true, message: `${label} is required` })
         }
 
@@ -167,6 +170,7 @@ export function createForm<S extends {} = Store>({
                 style,
                 ...(deps.length ? { dependencies: deps, shouldUpdate: createShouldUpdate(deps) } : {}),
                 ...props,
+                className: layout === 'settings' ? styles.settingsField : undefined,
             },
             ((control: any, { errors }: FieldData, form: FormInstance<S>) => {
                 const { getFieldsValue } = form
@@ -183,6 +187,18 @@ export function createForm<S extends {} = Store>({
                 }
 
                 const error = errors && errors[0]
+
+                if (layout === 'settings') {
+                    // eslint-disable-next-line react/no-children-prop
+                    return React.createElement(SettingsRow, {
+                        label,
+                        caption,
+                        error,
+                        compact,
+                        required,
+                        children: childNode,
+                    })
+                }
 
                 const labelText = React.createElement(
                     'div',
@@ -202,8 +218,7 @@ export function createForm<S extends {} = Store>({
                     FormControl,
                     {
                         error,
-                        // eslint-disable-next-line react/prop-types
-                        label: props.required
+                        label: required
                             ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 4 } }, [
                                   React.createElement('div', {}, '*'),
                                   labelText,

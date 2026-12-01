@@ -1,6 +1,6 @@
 # WebDAV settings sync
 
-1. Open **Settings → WebDAV Sync** in the desktop app or on the browser extension's options page.
+1. Open **Settings → Sync** in the desktop app, the browser extension toolbar popup, or the extension options page.
 2. Enter the WebDAV directory URL. For [Nutstore](https://help.jianguoyun.com/?p=5677), use `https://dav.jianguoyun.com/dav/` with your account email and [third-party app password](https://help.jianguoyun.com/?p=2064). If the server exposes a read-only root, enter a writable directory inside it.
 3. Enter an encryption passphrase of at least 12 characters and select **Sync now**. In the browser, grant access to the WebDAV host when prompted.
 4. Use the same directory URL and passphrase on every device. Select **Sync now** after saving changes or to pull settings changed elsewhere.
@@ -15,7 +15,7 @@ The server must support HTTPS, `GET`, conditional `PUT`, `MKCOL` for folder crea
 
 # WebDAV 设置同步
 
-1. 在桌面端设置或浏览器扩展的选项页中打开 **设置 → WebDAV 同步**。
+1. 在桌面端设置、浏览器扩展的工具栏弹窗或选项页中打开 **设置 → 同步**。
 2. 填写 WebDAV 目录地址。使用[坚果云](https://help.jianguoyun.com/?p=5677)时，填写 `https://dav.jianguoyun.com/dav/`、账号邮箱和[第三方应用密码](https://help.jianguoyun.com/?p=2064)。如果服务器的根目录只读，请填写其下可写的目录地址。
 3. 输入至少 12 个字符的加密口令并点击 **立即同步**。浏览器弹出权限提示时，允许访问 WebDAV 服务器。
 4. 在每台设备上使用相同的目录 URL 和口令。保存设置后或需要获取其他设备的修改时，点击 **立即同步**。
