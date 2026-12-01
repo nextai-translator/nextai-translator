@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react'
 import _ from 'underscore'
 import { Tabs, Tab, StyledTabList, StyledTabPanel } from 'baseui-sd/tabs-motion'
 import icon from '../assets/images/icon-large.png'
@@ -13,11 +13,8 @@ import { BaseProvider, LightTheme } from 'baseui-sd'
 import { Input } from 'baseui-sd/input'
 import { createForm } from './Form'
 import { Button, ButtonProps } from 'baseui-sd/button'
-import { TranslateMode, APIModel } from '../translate'
+import { TranslateMode } from '../translate'
 import { Select, Value, Option, SelectProps, Options } from 'baseui-sd/select'
-import { Combobox } from 'baseui-sd/combobox'
-import TriangleDown from 'baseui-sd/icon/triangle-down'
-import { SpinnerIcon } from './SpinnerIcon'
 import { Checkbox } from 'baseui-sd/checkbox'
 import { LangCode, supportedLanguages } from '../lang'
 import { useRecordHotkeys } from 'react-hotkeys-hook'
@@ -69,7 +66,8 @@ import { usePromotionNeverDisplay } from '../hooks/usePromotionNeverDisplay'
 import { Textarea } from 'baseui-sd/textarea'
 import { ProxyTester } from './ProxyTester'
 import { CUSTOM_MODEL_ID } from '../constants'
-import { filterModelOptions } from './model-option-filter'
+import { filterModelOptions, isDatedModel, sortModelOptions } from './model-option-filter'
+import modelPickerStyles from './ModelPicker.module.css'
 import { isMacOS } from '../utils'
 import NumberInput from './NumberInput'
 import { WebDAVSettings } from './WebDAVSettings'
@@ -777,17 +775,19 @@ function Ii18nSelector({ value, onChange, onBlur }: Ii18nSelectorProps) {
 }
 
 interface APIModelSelectorProps {
-    currentProvider: Provider
-    provider: Provider
-    apiKey?: string
-    value?: string
-    onChange?: (value: string) => void
-    onBlur?: () => void
+    'currentProvider': Provider
+    'provider': Provider
+    'apiKey'?: string
+    'value'?: string
+    'onChange'?: (value: string) => void
+    'onBlur'?: () => void
+    'rowLabel'?: React.ReactNode
+    'rowCaption'?: React.ReactNode
+    'aria-labelledby'?: string
 }
 
 interface APIModelOption {
     id: string
-    label: string
     name: string
     description?: string
 }
@@ -799,6 +799,9 @@ export function APIModelSelector({
     value,
     onChange,
     onBlur,
+    rowLabel,
+    rowCaption,
+    'aria-labelledby': labelledBy,
 }: APIModelSelectorProps) {
     const { t } = useTranslation()
     const [isLoading, setIsLoading] = useState(false)
@@ -806,12 +809,16 @@ export function APIModelSelector({
     const [errMsg, setErrMsg] = useState<string>()
     const [isChatGPTNotLogin, setIsChatGPTNotLogin] = useState(false)
     const [refreshFlag, refresh] = useReducer((x: number) => x + 1, 0)
-    const { theme } = useTheme()
+    const [modelList, setModelList] = useState<'basic' | 'advanced'>('basic')
+    const groupName = useId()
+    const searchInput = useRef<HTMLInputElement>(null)
 
     useEffect(() => {
+        let current = true
         setIsChatGPTNotLogin(false)
         setErrMsg('')
         setOptions([])
+        setIsLoading(false)
         if (provider !== currentProvider) {
             return
         }
@@ -820,18 +827,17 @@ export function APIModelSelector({
         ;(async () => {
             try {
                 const models = await engine.listModels(apiKey)
+                if (!current) return
                 setOptions(
                     models.map((model: IModel) => ({
                         id: model.id,
-                        // label lets the creatable machinery detect an exact
-                        // match and skip the redundant "Custom" entry
-                        label: model.id,
                         name: model.name,
                         description: model.description,
                     }))
                 )
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } catch (e: any) {
+                if (!current) return
                 if (
                     provider === 'ChatGPT' &&
                     e.message &&
@@ -841,38 +847,21 @@ export function APIModelSelector({
                 }
                 setErrMsg(e.message)
             } finally {
-                setIsLoading(false)
+                if (current) setIsLoading(false)
             }
         })()
-    }, [apiKey, currentProvider, provider, refreshFlag, t, theme.colors.contentPrimary, theme.colors.contentTertiary])
+        return () => {
+            current = false
+        }
+    }, [apiKey, currentProvider, provider, refreshFlag])
 
-    // Once the user has touched the input, never auto-fill again: filling
-    // the default back in the moment the field is cleared makes it
-    // impossible to delete the last character while editing.
-    const userEditedRef = useRef(false)
-    useEffect(() => {
-        userEditedRef.current = false
-    }, [currentProvider, provider])
-
-    // Filtering has to be driven by what the user typed, never by the committed
-    // value. Deriving it from the value makes the option list change as a
-    // *result* of picking an option, while baseui still holds the index into
-    // the list that was on screen when the click happened - it then resolves
-    // that stale index against the new list and both shows and commits a
-    // different model than the one clicked.
     const [query, setQuery] = useState('')
     useEffect(() => {
         setQuery('')
     }, [currentProvider, provider])
 
     useEffect(() => {
-        if (provider !== currentProvider || options.length === 0) {
-            return
-        }
-        // Only fill in a default when nothing was ever set: the combobox
-        // accepts free-typed model names, so an empty or unlisted value
-        // during editing is legitimate and must not be overridden.
-        if (value || userEditedRef.current) {
+        if (provider !== currentProvider || options.length === 0 || value) {
             return
         }
         const optionIDs = options.map((option) => option.id)
@@ -885,164 +874,133 @@ export function APIModelSelector({
         }
     }, [currentProvider, onChange, options, provider, value])
 
+    const ordered = useMemo(() => sortModelOptions(options), [options])
+    const selected = ordered.find((option) => option.id === value)
+    const currentOption: APIModelOption | undefined =
+        value && !selected ? { id: value, name: value === CUSTOM_MODEL_ID ? t('Custom Model Name') : value } : undefined
+    const selectedName = (selected ?? currentOption)?.name
+    const available = currentOption ? sortModelOptions([...ordered, currentOption]) : ordered
+    const visible = filterModelOptions(
+        modelList === 'basic' ? available.filter((option) => !isDatedModel(option)) : available,
+        query
+    )
+    const custom = query.trim()
+    const canUseCustom = custom.length > 0 && !available.some((option) => option.id === custom)
+
+    function choose(model: string) {
+        setQuery('')
+        onChange?.(model)
+    }
+
     return (
-        <div>
-            <div
-                style={{
-                    display: 'flex',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                }}
-            >
-                <div style={{ flex: '1 1 0', minWidth: 0 }}>
-                    <Combobox
-                        // Every provider's selector is mounted inside a
-                        // display:none block, where baseui's listboxWidth memo
-                        // permanently caches '0px' (the ref identity never
-                        // changes, so it never re-measures). Remounting on
-                        // activation re-measures while the block is visible.
-                        key={provider === currentProvider ? 'active' : 'inactive'}
-                        size='compact'
-                        value={value ?? ''}
-                        onChange={(nextValue, option) => {
-                            userEditedRef.current = true
-                            // baseui passes the option only when one was picked
-                            // from the listbox; a null option means the user
-                            // typed, which is the only thing that may refilter.
-                            if (!option) {
-                                setQuery(String(nextValue ?? ''))
-                            }
-                            onChange?.(nextValue as APIModel)
-                        }}
-                        onBlur={onBlur}
-                        options={filterModelOptions(options, query)}
-                        mapOptionToString={(option: APIModelOption) => option.id}
-                        mapOptionToNode={({ option }: { isSelected: boolean; option: APIModelOption }) => (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 2,
-                                    minWidth: 0,
-                                    overflowWrap: 'anywhere',
-                                }}
-                            >
-                                <div>{option.name}</div>
-                                {option.description && (
-                                    <div
-                                        style={{
-                                            fontSize: '0.85em',
-                                            color: theme.colors.contentTertiary,
-                                        }}
-                                    >
-                                        {option.description}
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                        listBoxLabel={t('API Model')}
-                        overrides={{
-                            Input: {
-                                props: {
-                                    'aria-label': t('API Model'),
-                                    'endEnhancer': <TriangleDown size={16} aria-hidden='true' />,
-                                    'overrides': {
-                                        Root: {
-                                            // Base Web adds extra outer padding for input enhancers.
-                                            style: { paddingLeft: '0', paddingRight: '0' },
-                                        },
-                                        EndEnhancer: {
-                                            style: {
-                                                paddingLeft: theme.direction === 'rtl' ? theme.sizing.scale500 : '0',
-                                                paddingRight: theme.direction === 'rtl' ? '0' : theme.sizing.scale500,
-                                                color: theme.colors.contentPrimary,
-                                            },
-                                        },
-                                        Input: {
-                                            style: { paddingInlineStart: theme.sizing.scale400 },
-                                        },
-                                    },
-                                },
-                            },
-                            ListBox: {
-                                style: {
-                                    backgroundColor: theme.colors.menuFill,
-                                    borderRadius: theme.borders.popoverBorderRadius,
-                                    paddingBlock: theme.sizing.scale300,
-                                },
-                            },
-                            ListItem: {
-                                style: {
-                                    // The default list item height is fixed and
-                                    // too small for the two-line model entries,
-                                    // making rows overlap.
-                                    ...theme.typography.font200,
-                                    height: 'auto',
-                                    minHeight: '30px',
-                                    boxSizing: 'border-box',
-                                    padding: `${theme.sizing.scale300} ${theme.sizing.scale600}`,
-                                    color: theme.colors.menuFontDefault,
-                                    cursor: 'pointer',
-                                },
-                                props: {
-                                    // WebKit reports relatedTarget=null when a
-                                    // non-focusable list item is clicked, so the
-                                    // combobox mistakes the click for an outside
-                                    // blur; the blur-save then races the option
-                                    // click and reverts the picked value. Keep
-                                    // focus in the input instead.
-                                    onMouseDown: (event: React.MouseEvent) => {
-                                        event.preventDefault()
-                                    },
-                                },
-                            },
-                        }}
-                    />
+        <div
+            className={modelPickerStyles.picker}
+            onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.()
+            }}
+        >
+            {(rowLabel || selectedName) && (
+                <div className={modelPickerStyles.heading}>
+                    {rowLabel}
+                    {selectedName && (
+                        <span className={modelPickerStyles.selectedModel} title={selectedName}>
+                            {selectedName}
+                        </span>
+                    )}
                 </div>
-                {isLoading && <SpinnerIcon size={14} />}
+            )}
+            {rowCaption}
+            <div className={modelPickerStyles.searchControls}>
+                <SegmentedControl
+                    aria-label={t('Model list')}
+                    value={modelList}
+                    options={[
+                        { id: 'basic', label: t('Basic') },
+                        { id: 'advanced', label: t('Advanced') },
+                    ]}
+                    onChange={setModelList}
+                />
+                <Input
+                    size='compact'
+                    inputRef={searchInput}
+                    aria-label={t('Search or enter a model ID')}
+                    placeholder={t('Search or enter a model ID')}
+                    value={query}
+                    onChange={(event) => setQuery(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || event.nativeEvent.isComposing || !custom) return
+                        event.preventDefault()
+                        if (visible.some((option) => option.id === custom) || (canUseCustom && visible.length === 0)) {
+                            choose(custom)
+                        }
+                    }}
+                />
                 <Button
+                    type='button'
                     size='compact'
                     kind='secondary'
                     className={settingsRowStyles.modelRefresh}
-                    onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        refresh()
-                    }}
+                    aria-label={t('Refresh models')}
+                    title={t('Refresh models')}
+                    isLoading={isLoading}
+                    onClick={refresh}
                 >
-                    <IoRefreshSharp size={16} />
+                    <IoRefreshSharp size={15} aria-hidden='true' />
                 </Button>
             </div>
-            <div
-                style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                }}
-            >
-                {errMsg && (
-                    <div
-                        style={{
-                            color: 'red',
+            {visible.length > 0 && (
+                <div
+                    className={modelPickerStyles.options}
+                    role='radiogroup'
+                    aria-labelledby={labelledBy}
+                    aria-label={labelledBy ? undefined : t('API Model')}
+                >
+                    {visible.map((option) => (
+                        <label
+                            key={option.id}
+                            className={modelPickerStyles.option}
+                            title={option.description || option.id}
+                            onMouseDown={(event) => {
+                                // Keep the search field focused until the choice commits on WebKit.
+                                if (document.activeElement === searchInput.current) event.preventDefault()
+                            }}
+                        >
+                            <input
+                                type='radio'
+                                name={groupName}
+                                checked={option.id === value}
+                                onChange={() => choose(option.id)}
+                            />
+                            <span className={modelPickerStyles.chip}>{option.name}</span>
+                        </label>
+                    ))}
+                </div>
+            )}
+            {canUseCustom && (
+                <div className={modelPickerStyles.custom}>
+                    <button
+                        type='button'
+                        className={modelPickerStyles.chip}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                            searchInput.current?.focus()
+                            choose(custom)
                         }}
                     >
-                        {errMsg}
-                    </div>
-                )}
-                {isChatGPTNotLogin && (
-                    <div
-                        style={{
-                            color: theme.colors.contentPrimary,
-                        }}
-                    >
-                        <span>{t('Please login to ChatGPT Web')}: </span>
-                        <a href='https://chat.openai.com' target='_blank' rel='noreferrer' style={linkStyle}>
-                            Login
-                        </a>
-                    </div>
-                )}
-            </div>
+                        {t('Use {{model}}', { model: custom })}
+                    </button>
+                </div>
+            )}
+            {selected?.description && <p className={modelPickerStyles.description}>{selected.description}</p>}
+            {errMsg && <div role='alert'>{errMsg}</div>}
+            {isChatGPTNotLogin && (
+                <div>
+                    {t('Please login to ChatGPT Web')}{' '}
+                    <a href='https://chat.openai.com' target='_blank' rel='noreferrer' style={linkStyle}>
+                        Login
+                    </a>
+                </div>
+            )}
         </div>
     )
 }
@@ -1708,7 +1666,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                     }}
                                 />
                             </SettingsRow>
-                            <SettingsRow label={t('Action Model')}>
+                            <SettingsRow label={t('Action Model')} inlineLabel>
                                 <APIModelSelector
                                     currentProvider={actionProvider || settings.provider}
                                     provider={actionProvider || settings.provider}
@@ -2693,6 +2651,7 @@ export function InnerSettings({
                                 <DurationPicker size='compact' />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='ollamaAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'Ollama'}
@@ -2756,7 +2715,12 @@ export function InnerSettings({
                             >
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
-                            <FormItem name='groqAPIModel' label={t('API Model')} required={values.provider === 'Groq'}>
+                            <FormItem
+                                inlineLabel
+                                name='groqAPIModel'
+                                label={t('API Model')}
+                                required={values.provider === 'Groq'}
+                            >
                                 <APIModelSelector
                                     provider='Groq'
                                     currentProvider={values.provider}
@@ -2821,6 +2785,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='claudeAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'Claude'}
@@ -3016,6 +2981,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='geminiAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'Gemini'}
@@ -3055,6 +3021,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='cohereAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'Cohere'}
@@ -3094,6 +3061,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='deepSeekAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'DeepSeek'}
@@ -3196,7 +3164,12 @@ export function InnerSettings({
                             >
                                 <MyCheckbox onBlur={onBlur} />
                             </FormItem>
-                            <FormItem name='apiModel' label={t('API Model')} required={values.provider === 'OpenAI'}>
+                            <FormItem
+                                inlineLabel
+                                name='apiModel'
+                                label={t('API Model')}
+                                required={values.provider === 'OpenAI'}
+                            >
                                 <APIModelSelector
                                     provider='OpenAI'
                                     currentProvider={values.provider}
@@ -3257,6 +3230,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='azureAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'Azure'}
@@ -3293,6 +3267,7 @@ export function InnerSettings({
                             }}
                         >
                             <FormItem
+                                inlineLabel
                                 name='chatgptModel'
                                 label={t('API Model')}
                                 required={values.provider === 'ChatGPT'}
@@ -3342,6 +3317,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='miniMaxAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'MiniMax'}
@@ -3381,6 +3357,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='moonshotAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'Moonshot'}
@@ -3420,6 +3397,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='cerebrasAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'Cerebras'}
@@ -3459,6 +3437,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='teamoRouterAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'TeamoRouter'}
@@ -3498,6 +3477,7 @@ export function InnerSettings({
                                 <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='openRouterAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'OpenRouter'}
@@ -3532,6 +3512,7 @@ export function InnerSettings({
                                 <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
+                                inlineLabel
                                 name='liteLLMAPIModel'
                                 label={t('API Model')}
                                 required={values.provider === 'LiteLLM'}

@@ -248,5 +248,10 @@
     "Enable Thinking": "思考を有効にする",
     "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.": "思考を無効にすると翻訳が速くなります。推論モデルはデフォルトで思考を行うため、単純なタスクでも処理が大幅に遅くなります。",
     "Local TTS": "ローカル音声",
-    "System Default": "システムの既定"
+    "System Default": "システムの既定",
+    "Basic": "基本",
+    "Model list": "モデル一覧",
+    "Search or enter a model ID": "モデル ID を検索または入力",
+    "Refresh models": "モデル一覧を更新",
+    "Use {{model}}": "{{model}} を使用"
 }

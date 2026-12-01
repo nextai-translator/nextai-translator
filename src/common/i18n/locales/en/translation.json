@@ -270,5 +270,10 @@
     "Enable Thinking": "Enable Thinking",
     "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.": "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.",
     "Local TTS": "Local TTS",
-    "System Default": "System Default"
+    "System Default": "System Default",
+    "Basic": "Basic",
+    "Model list": "Model list",
+    "Search or enter a model ID": "Search or enter a model ID",
+    "Refresh models": "Refresh models",
+    "Use {{model}}": "Use {{model}}"
 }
