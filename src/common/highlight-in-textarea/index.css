@@ -43,7 +43,8 @@
 }
 
 .yetone-hit-content {
-    padding: 4px 8px;
+    /* Matches the translator textarea, which leaves room on the right for its clear button. */
+    padding: 4px 28px 4px 8px;
     background: none transparent !important;
 }
 
