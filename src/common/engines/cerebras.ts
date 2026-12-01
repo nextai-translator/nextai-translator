@@ -3,6 +3,7 @@ import { getUniversalFetch } from '../universal-fetch'
 import { getSettings } from '../utils'
 import { AbstractOpenAI } from './abstract-openai'
 import { IModel } from './interfaces'
+import { readModelList } from './model-list'
 
 export class Cerebras extends AbstractOpenAI {
     // The inherited listModels would return OpenAI's GPT list when the global
@@ -19,12 +20,8 @@ export class Cerebras extends AbstractOpenAI {
                 'Authorization': `Bearer ${apiKey}`,
             },
         })
-        if (!resp.ok) {
-            throw new Error(`Failed to fetch models: ${resp.statusText}`)
-        }
-        const data = await resp.json()
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return data.data.map((item: any) => ({ id: item.id, name: item.id }))
+        return (await readModelList(resp)).map((item: any) => ({ id: item.id, name: item.id }))
     }
 
     async getAPIModel(): Promise<string> {
