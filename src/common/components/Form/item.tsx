@@ -6,16 +6,24 @@ import styles from './index.module.css'
 export interface IFormItemProps extends FieldProps {
     label?: React.ReactNode
     required?: boolean
+    className?: string
     style?: React.CSSProperties
 }
 
-export const FormItem = ({ label: label_, required, style, children, ...restProps }: IFormItemProps) => {
+export const FormItem = ({
+    label: label_,
+    required,
+    style,
+    className = styles.formItem,
+    children,
+    ...restProps
+}: IFormItemProps) => {
     let label = label_
     if (required) {
         label = <span>{label} *</span>
     }
     return (
-        <div className={styles.formItem} style={style}>
+        <div className={className} style={style}>
             <Field {...restProps}>
                 {(control, meta, form) => {
                     const childNode =

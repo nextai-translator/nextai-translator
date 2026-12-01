@@ -525,6 +525,16 @@ fn main() {
                 }
             });
 
+            // The translator webview stays alive in the tray. Wake its scheduler
+            // from the native runtime so it does not depend on webview timers.
+            let webdav_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    let _ = webdav_handle.emit_to(TRANSLATOR_WIN_NAME, "webdav-sync-tick", ());
+                }
+            });
+
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 loop {

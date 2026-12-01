@@ -39,7 +39,7 @@ export function getManifest(browser: 'firefox' | 'chromium') {
             service_worker: 'src/browser-extension/background/index.ts',
         },
 
-        permissions: ['storage', 'contextMenus', 'webRequest'],
+        permissions: ['storage', 'contextMenus', 'webRequest', 'alarms'],
 
         commands: {
             'open-popup': {
@@ -74,6 +74,8 @@ export function getManifest(browser: 'firefox' | 'chromium') {
         ],
     }
 
+    const webdavHosts = ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*', 'http://[::1]/*']
+    Object.assign(manifest, { optional_host_permissions: webdavHosts })
     if (browser === 'firefox') {
         manifest.browser_specific_settings = {
             gecko: {

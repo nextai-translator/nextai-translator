@@ -265,7 +265,8 @@ pub fn get_thumb_window(x: i32, y: i32) -> tauri::WebviewWindow {
                 use windows::Win32::UI::WindowsAndMessaging::{
                     SetWindowLongPtrW, GWL_STYLE, WS_POPUP,
                 };
-                let hwnd = window.hwnd().unwrap();
+                // Tauri's hwnd() comes from its own `windows` version, which may differ from ours.
+                let hwnd = windows::Win32::Foundation::HWND(window.hwnd().unwrap().0);
                 unsafe {
                     // let mut style = GetWindowLongPtrW(hwnd, GWL_STYLE);
                     // style = style & !(0x00020000 | 0x00010000 | 0x00080000); // WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU
@@ -961,7 +962,9 @@ pub fn show_inline_lookup_window(
     _set_focus: bool,
 ) -> tauri::WebviewWindow {
     let window = get_inline_lookup_window();
-    if to_mouse_position {
+    let keep_position =
+        window.is_visible().unwrap_or(false) && window.is_always_on_top().unwrap_or(false);
+    if to_mouse_position && !keep_position {
         let (mouse_logical_x, mouse_logical_y): (i32, i32) = get_mouse_location().unwrap();
         let scale_factor = window.scale_factor().unwrap_or(1.0);
         let current_monitor = get_current_monitor();
@@ -1178,6 +1181,7 @@ pub fn get_quick_translator_window() -> tauri::WebviewWindow {
             state: Some(WindowEffectState::Active),
             radius: Some(14.0),
             color: None,
+            interactive: false,
         });
     }
     window
@@ -1341,6 +1345,7 @@ pub fn get_writing_indicator_window() -> tauri::WebviewWindow {
             state: Some(WindowEffectState::Active),
             radius: Some(14.0),
             color: None,
+            interactive: false,
         });
     }
 

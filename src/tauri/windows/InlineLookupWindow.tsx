@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { InlineLookup } from '../../common/components/InlineLookup'
 import { setupAnalysis } from '../../common/analysis'
 import { commands } from '../bindings'
@@ -21,6 +22,8 @@ export function InlineLookupWindow() {
     const [translatedText, setTranslatedText] = useState('')
     const [isLoading, setIsLoading] = useState(false)
     const [errorMessage, setErrorMessage] = useState('')
+    const [pinned, setPinned] = useState(false)
+    const updatingPin = useRef(false)
     const lastTextRef = useRef('')
 
     useEffect(() => {
@@ -71,20 +74,38 @@ export function InlineLookupWindow() {
         }
     }, [])
 
+    const handleClose = useCallback(async () => {
+        await commands.hideInlineLookupWindow()
+        setPinned(false)
+    }, [])
+
     useEffect(() => {
         const handler = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
-                commands.hideInlineLookupWindow()
+                handleClose().catch(console.error)
             }
         }
         document.addEventListener('keydown', handler)
         return () => {
             document.removeEventListener('keydown', handler)
         }
-    }, [])
+    }, [handleClose])
 
-    const handleClose = () => {
-        commands.hideInlineLookupWindow()
+    async function handleTogglePin() {
+        if (updatingPin.current) return
+        updatingPin.current = true
+        try {
+            await getCurrentWebviewWindow().setAlwaysOnTop(!pinned)
+            setPinned(!pinned)
+        } finally {
+            updatingPin.current = false
+        }
+    }
+
+    async function handleExpand() {
+        // The full translator already owns the text and in-flight translation.
+        await commands.showTranslatorWindowCommand()
+        await handleClose()
     }
 
     return (
@@ -107,7 +128,10 @@ export function InlineLookupWindow() {
                             translatedText={translatedText}
                             isLoading={isLoading}
                             errorMessage={errorMessage}
-                            onClose={handleClose}
+                            pinned={pinned}
+                            onTogglePin={() => handleTogglePin().catch(console.error)}
+                            onExpand={() => handleExpand().catch(console.error)}
+                            onClose={() => handleClose().catch(console.error)}
                         />
                     </div>
                 </BaseProvider>

@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: [ v\d+\.\d+\.\d+ ]
+  workflow_dispatch:
 
 jobs:
   create-release:
@@ -310,8 +311,10 @@ jobs:
           node-version: 18
           cache: 'pnpm'
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      # Pinned: Rust 1.100 no longer compiles screenshots 0.7.3 on Linux (never-type
+      # inference change, rust-lang/rust#148922). Unpin once that dependency is replaced.
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Get version
         id: get_version

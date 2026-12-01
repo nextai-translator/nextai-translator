@@ -23,7 +23,7 @@ import {
 } from '../lang'
 import { translate, TranslateMode } from '../translate'
 import { Select, Value, Option } from 'baseui-sd/select'
-import { RxEraser, RxEnter, RxReload, RxStop } from 'react-icons/rx'
+import { RxCross2, RxEraser, RxEnter, RxReload, RxStop } from 'react-icons/rx'
 import { LuStar, LuStarOff } from 'react-icons/lu'
 import { clsx } from 'clsx'
 import { Button } from 'baseui-sd/button'
@@ -196,8 +196,8 @@ const useStyles = createUseStyles({
         fontVariantNumeric: 'tabular-nums',
     },
     'poweredBy': (props: IThemedStyleProps) => ({
-        fontSize: props.theme.sizing.scale300,
-        color: props.theme.colors.contentInverseTertiary,
+        fontSize: '12px',
+        color: props.theme.colors.contentTertiary,
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
@@ -454,6 +454,31 @@ const useStyles = createUseStyles({
             transform: 'scale(0.92)',
         },
     }),
+    'clearInputButton': (props: IThemedStyleProps) => ({
+        'position': 'absolute',
+        'top': '4px',
+        'right': '4px',
+        'zIndex': 1,
+        'display': 'flex',
+        'alignItems': 'center',
+        'justifyContent': 'center',
+        'width': '22px',
+        'height': '22px',
+        'padding': 0,
+        'border': 'none',
+        'borderRadius': '6px',
+        'background': 'transparent',
+        'color': props.theme.colors.contentTertiary,
+        'cursor': 'pointer',
+        'transition': 'color 0.15s ease, background 0.15s ease',
+        '&:hover': {
+            color: props.theme.colors.contentPrimary,
+            background: props.themeType === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+        },
+        '&:active': {
+            transform: 'scale(0.97)',
+        },
+    }),
     'actionButtonDisabled': (props: IThemedStyleProps) => ({
         color: props.theme.colors.buttonDisabledText,
         cursor: 'default',
@@ -600,6 +625,7 @@ export interface IInnerTranslatorProps {
     containerStyle?: React.CSSProperties
     editorRows?: number
     showLogo?: boolean
+    showSync?: boolean
     onSettingsSave?: (oldSettings: ISettings) => void
     onSettingsShow?: (isShow: boolean) => void
 }
@@ -2008,6 +2034,18 @@ function InnerTranslator(props: IInnerTranslatorProps) {
 
     const editableTextSpeakingIconRef = useRef<HTMLDivElement>(null)
 
+    const clearInput = () => {
+        setEditableText('')
+        setTranslatedText('')
+        setTranslateDeps((v) => {
+            return {
+                ...v,
+                text: '',
+            }
+        })
+        editorRef.current?.focus()
+    }
+
     useEffect(() => {
         if (selectedWord === '' || settings?.readSelectedWordsFromInputElementsText === false) {
             return
@@ -2309,6 +2347,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
         >
             {showSettings && (
                 <InnerSettings
+                    showSync={props.showSync}
                     onSave={(oldSettings) => {
                         props.onSettingsSave?.(oldSettings)
                     }}
@@ -2614,86 +2653,114 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                 )}
                                             </div>
                                         )}
-                                        <Textarea
-                                            inputRef={editorRef}
-                                            autoFocus={autoFocus}
-                                            overrides={{
-                                                Root: {
-                                                    style: {
-                                                        fontSize: `${settings.fontSize}px !important`,
-                                                        width: '100%',
-                                                        borderRadius: '8px',
-                                                        background: settings.enableBackgroundBlur
-                                                            ? 'transparent !important'
-                                                            : undefined,
-                                                        borderWidth: settings.enableBackgroundBlur ? '1px' : undefined,
+                                        <div style={{ position: 'relative' }}>
+                                            {!!editableText && (
+                                                <button
+                                                    type='button'
+                                                    className={styles.clearInputButton}
+                                                    aria-label={t('Clear input')}
+                                                    title={t('Clear input')}
+                                                    onClick={clearInput}
+                                                >
+                                                    <RxCross2 size={14} />
+                                                </button>
+                                            )}
+                                            <Textarea
+                                                inputRef={editorRef}
+                                                autoFocus={autoFocus}
+                                                overrides={{
+                                                    Root: {
+                                                        style: ({ $isFocused }) => {
+                                                            // The stock dark theme focuses with a
+                                                            // near-white border; keep it visible
+                                                            // but quieter.
+                                                            const focusBorder =
+                                                                $isFocused && themeType === 'dark'
+                                                                    ? 'rgba(255, 255, 255, 0.4)'
+                                                                    : undefined
+                                                            return {
+                                                                fontSize: `${settings.fontSize}px !important`,
+                                                                width: '100%',
+                                                                borderRadius: '8px',
+                                                                background: settings.enableBackgroundBlur
+                                                                    ? 'transparent !important'
+                                                                    : undefined,
+                                                                borderWidth: settings.enableBackgroundBlur
+                                                                    ? '1px'
+                                                                    : undefined,
+                                                                borderTopColor: focusBorder,
+                                                                borderRightColor: focusBorder,
+                                                                borderBottomColor: focusBorder,
+                                                                borderLeftColor: focusBorder,
+                                                            }
+                                                        },
                                                     },
-                                                },
-                                                InputContainer: {
-                                                    style: settings.enableBackgroundBlur
-                                                        ? ({ $theme, $isFocused }) => ({
-                                                              background:
-                                                                  ($isFocused
-                                                                      ? $theme.colors.backgroundSecondary
-                                                                      : $theme.colors.backgroundTertiary) + '80',
-                                                          })
-                                                        : null,
-                                                },
-                                                Input: {
-                                                    style: {
-                                                        fontSize: `${settings.fontSize}px !important`,
-                                                        padding: '4px 8px',
-                                                        color:
-                                                            themeType === 'dark'
-                                                                ? theme.colors.contentSecondary
-                                                                : theme.colors.contentPrimary,
-                                                        fontFamily:
-                                                            currentTranslateMode === 'explain-code'
-                                                                ? 'monospace'
-                                                                : 'inherit',
-                                                        textalign: 'start',
+                                                    InputContainer: {
+                                                        style: settings.enableBackgroundBlur
+                                                            ? ({ $theme, $isFocused }) => ({
+                                                                  background:
+                                                                      ($isFocused
+                                                                          ? $theme.colors.backgroundSecondary
+                                                                          : $theme.colors.backgroundTertiary) + '80',
+                                                              })
+                                                            : null,
                                                     },
-                                                },
-                                            }}
-                                            value={editableText}
-                                            size='mini'
-                                            resize='vertical'
-                                            rows={
-                                                props.editorRows
-                                                    ? props.editorRows
-                                                    : Math.min(Math.max(editableText.split('\n').length, 3), 12)
-                                            }
-                                            onChange={(e) => setEditableText(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                e.stopPropagation()
-                                                if (e.key !== 'Enter' || e.shiftKey) {
-                                                    return
+                                                    Input: {
+                                                        style: {
+                                                            fontSize: `${settings.fontSize}px !important`,
+                                                            padding: '4px 28px 4px 8px',
+                                                            color:
+                                                                themeType === 'dark'
+                                                                    ? theme.colors.contentSecondary
+                                                                    : theme.colors.contentPrimary,
+                                                            fontFamily:
+                                                                currentTranslateMode === 'explain-code'
+                                                                    ? 'monospace'
+                                                                    : 'inherit',
+                                                            textalign: 'start',
+                                                        },
+                                                    },
+                                                }}
+                                                value={editableText}
+                                                size='mini'
+                                                resize='vertical'
+                                                rows={
+                                                    props.editorRows
+                                                        ? props.editorRows
+                                                        : Math.min(Math.max(editableText.split('\n').length, 3), 12)
                                                 }
-                                                // Chrome does not fire keypress
-                                                // while an IME is composing, so
-                                                // submitting from keypress made
-                                                // the Enter that commits a
-                                                // candidate disappear; submit
-                                                // from keydown and skip the
-                                                // composing Enter instead.
-                                                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
-                                                    return
-                                                }
-                                                handleSubmit(e)
-                                            }}
-                                            onKeyUp={(e) => {
-                                                e.stopPropagation()
-                                            }}
-                                            onKeyPress={(e) => {
-                                                e.stopPropagation()
-                                                if (e.key === 'Enter' && !e.shiftKey) {
-                                                    // Submitting already
-                                                    // happened on keydown; keep
-                                                    // the newline out.
-                                                    e.preventDefault()
-                                                }
-                                            }}
-                                        />
+                                                onChange={(e) => setEditableText(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    e.stopPropagation()
+                                                    if (e.key !== 'Enter' || e.shiftKey) {
+                                                        return
+                                                    }
+                                                    // Chrome does not fire keypress
+                                                    // while an IME is composing, so
+                                                    // submitting from keypress made
+                                                    // the Enter that commits a
+                                                    // candidate disappear; submit
+                                                    // from keydown and skip the
+                                                    // composing Enter instead.
+                                                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+                                                        return
+                                                    }
+                                                    handleSubmit(e)
+                                                }}
+                                                onKeyUp={(e) => {
+                                                    e.stopPropagation()
+                                                }}
+                                                onKeyPress={(e) => {
+                                                    e.stopPropagation()
+                                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                                        // Submitting already
+                                                        // happened on keydown; keep
+                                                        // the newline out.
+                                                        e.preventDefault()
+                                                    }
+                                                }}
+                                            />
+                                        </div>
                                         <div
                                             style={{
                                                 display: 'flex',
@@ -2856,20 +2923,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                         </Tooltip>
                                         <CopyButton text={editableText} styles={styles}></CopyButton>
                                         <Tooltip content={t('Clear input')} placement='bottom'>
-                                            <div
-                                                className={styles.actionButton}
-                                                onClick={() => {
-                                                    setEditableText('')
-                                                    setTranslatedText('')
-                                                    setTranslateDeps((v) => {
-                                                        return {
-                                                            ...v,
-                                                            text: '',
-                                                        }
-                                                    })
-                                                    editorRef.current?.focus()
-                                                }}
-                                            >
+                                            <div className={styles.actionButton} onClick={clearInput}>
                                                 <RxEraser size={15} />
                                             </div>
                                         </Tooltip>
