@@ -6,6 +6,7 @@ import { defaultAPIURL, defaultAPIURLPath, fetchSSE, getSettings } from '../util
 import { AbstractEngine } from './abstract-engine'
 import { IMessageRequest, IModel } from './interfaces'
 import { markPerf, setPerfMeta } from '../perf'
+import { readModelList } from './model-list'
 
 export abstract class AbstractOpenAI extends AbstractEngine {
     private isResponsesAPIPath(apiURLPath: string): boolean {
@@ -79,9 +80,8 @@ export abstract class AbstractOpenAI extends AbstractEngine {
             method: 'GET',
             headers,
         })
-        const data = await resp.json()
         return (
-            data.data
+            (await readModelList(resp))
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 .filter((model: any) => {
                     if (apiUrl === 'https://api.openai.com') {

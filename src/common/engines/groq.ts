@@ -4,6 +4,7 @@ import { getUniversalFetch } from '../universal-fetch'
 import { getSettings } from '../utils'
 import { AbstractOpenAI } from './abstract-openai'
 import { IModel } from './interfaces'
+import { readModelList } from './model-list'
 
 export class Groq extends AbstractOpenAI {
     supportCustomModel(): boolean {
@@ -26,8 +27,7 @@ export class Groq extends AbstractOpenAI {
             },
             method: 'GET',
         })
-        const data = await resp.json()
-        return data.data.map((model: { id: string; owned_by: string; active: boolean }) => {
+        return (await readModelList(resp)).map((model: { id: string; owned_by: string; active: boolean }) => {
             return {
                 id: model.id,
                 name: `${model.id} (${model.owned_by})`,
