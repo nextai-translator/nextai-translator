@@ -64,6 +64,8 @@ export const webdavSettingKeys = [
     'teamoRouterAPIModel',
     'openRouterAPIKey',
     'openRouterAPIModel',
+    'morseAPIKey',
+    'morseAPIModel',
     'fontSize',
     'uiFontSize',
     'iconSize',

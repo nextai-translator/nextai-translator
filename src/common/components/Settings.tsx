@@ -1449,6 +1449,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: 'TeamoRouter', id: 'TeamoRouter' },
               { label: 'OpenRouter', id: 'OpenRouter' },
               { label: 'LiteLLM', id: 'LiteLLM' },
+              { label: 'Morse', id: 'Morse' },
               { label: 'Claude', id: 'Claude' },
               { label: `Kimi (${t('Free')})`, id: 'Kimi' },
               { label: `${t('ChatGLM')} (${t('Free')})`, id: 'ChatGLM' },
@@ -1471,6 +1472,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: 'TeamoRouter', id: 'TeamoRouter' },
               { label: 'OpenRouter', id: 'OpenRouter' },
               { label: 'LiteLLM', id: 'LiteLLM' },
+              { label: 'Morse', id: 'Morse' },
               { label: 'Claude', id: 'Claude' },
               { label: `Kimi (${t('Free')})`, id: 'Kimi' },
               { label: `${t('ChatGLM')} (${t('Free')})`, id: 'ChatGLM' },
@@ -3521,6 +3523,46 @@ export function InnerSettings({
                                     provider='LiteLLM'
                                     currentProvider={values.provider}
                                     apiKey={values.liteLLMAPIKey}
+                                    onBlur={onBlur}
+                                />
+                            </FormItem>
+                        </div>
+                        <div
+                            style={{
+                                display: values.provider === 'Morse' ? 'block' : 'none',
+                            }}
+                        >
+                            <FormItem
+                                required={values.provider === 'Morse'}
+                                name='morseAPIKey'
+                                label='Morse API Key'
+                                caption={
+                                    <div>
+                                        {t('Go to the')}{' '}
+                                        <a
+                                            target='_blank'
+                                            href='https://console.trymorse.ai/keys'
+                                            rel='noreferrer'
+                                            style={linkStyle}
+                                        >
+                                            Morse Page
+                                        </a>{' '}
+                                        {t('to get your API Key.')}
+                                    </div>
+                                }
+                            >
+                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem
+                                inlineLabel
+                                name='morseAPIModel'
+                                label={t('API Model')}
+                                required={values.provider === 'Morse'}
+                            >
+                                <APIModelSelector
+                                    provider='Morse'
+                                    currentProvider={values.provider}
+                                    apiKey={values.morseAPIKey}
                                     onBlur={onBlur}
                                 />
                             </FormItem>
