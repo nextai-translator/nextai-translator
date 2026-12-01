@@ -248,5 +248,10 @@
     "Enable Thinking": "Düşünmeyi etkinleştir",
     "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.": "Daha hızlı çeviri için düşünmeyi kapatın. Akıl yürütme modelleri varsayılan olarak düşünür ve bu da basit görevleri belirgin biçimde yavaşlatır.",
     "Local TTS": "Yerel ses",
-    "System Default": "Sistem varsayılanı"
+    "System Default": "Sistem varsayılanı",
+    "Basic": "Temel",
+    "Model list": "Model listesi",
+    "Search or enter a model ID": "Model kimliği ara veya gir",
+    "Refresh models": "Model listesini yenile",
+    "Use {{model}}": "{{model}} kullan"
 }

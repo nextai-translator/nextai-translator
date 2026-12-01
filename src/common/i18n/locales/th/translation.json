@@ -247,5 +247,10 @@
     "Enable Thinking": "เปิดใช้การคิด",
     "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.": "ปิดการคิดเพื่อให้แปลได้เร็วขึ้น โมเดลให้เหตุผลใช้การคิดตามค่าเริ่มต้น จึงทำให้งานง่าย ๆ ช้าลงอย่างมาก",
     "Local TTS": "เสียงในเครื่อง",
-    "System Default": "ค่าเริ่มต้นของระบบ"
+    "System Default": "ค่าเริ่มต้นของระบบ",
+    "Basic": "พื้นฐาน",
+    "Model list": "รายการโมเดล",
+    "Search or enter a model ID": "ค้นหาหรือป้อน ID โมเดล",
+    "Refresh models": "รีเฟรชรายการโมเดล",
+    "Use {{model}}": "ใช้ {{model}}"
 }

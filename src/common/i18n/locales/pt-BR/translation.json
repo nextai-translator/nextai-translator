@@ -270,5 +270,10 @@
     "Enable Thinking": "Ativar raciocínio",
     "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.": "Desative o raciocínio para traduzir mais rápido. Modelos de raciocínio usam esse recurso por padrão, o que torna tarefas simples significativamente mais lentas.",
     "Local TTS": "Voz local",
-    "System Default": "Padrão do sistema"
+    "System Default": "Padrão do sistema",
+    "Basic": "Básico",
+    "Model list": "Lista de modelos",
+    "Search or enter a model ID": "Buscar ou inserir um ID de modelo",
+    "Refresh models": "Atualizar lista de modelos",
+    "Use {{model}}": "Usar {{model}}"
 }

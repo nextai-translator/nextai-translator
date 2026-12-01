@@ -155,35 +155,76 @@ test('short settings choices work as keyboard-accessible segments and persist', 
     expect(controlScale.input).toEqual(controlScale.segments)
     expect(controlScale.segments.height).toBe(30)
 
-    const modelInput = page.getByRole('textbox', { name: 'API Model', exact: true })
-    const model = await modelInput.evaluate((input) => {
-        const box = input.closest('[data-baseweb="input"]')!
-        const dropdown = document.querySelector('[data-baseweb="select"] > div')!
-        const metrics = (control: Element) => {
-            const bounds = control.getBoundingClientRect()
-            const arrow = control.querySelector('svg')!
-            const iconBounds = arrow.getBoundingClientRect()
-            return {
-                height: bounds.height,
-                radius: getComputedStyle(control).borderTopLeftRadius,
-                fill: getComputedStyle(control).backgroundColor,
-                arrow: arrow.querySelector('path')?.getAttribute('d'),
-                arrowInset: Math.round(bounds.right - iconBounds.right),
-                arrowCenterOffset: Math.round(
-                    iconBounds.top + iconBounds.height / 2 - (bounds.top + bounds.height / 2)
-                ),
-            }
-        }
-        return { model: metrics(box), dropdown: metrics(dropdown), fontSize: getComputedStyle(input).fontSize }
+    const modelInput = page.getByRole('textbox', { name: 'Search or enter a model ID', exact: true })
+    const modelOptions = page.getByRole('radiogroup', { name: 'API Model', exact: true })
+    const models = modelOptions.getByRole('radio')
+    await expect(modelOptions.getByText('gpt-6.2-sol', { exact: true })).toBeVisible()
+    await expect(modelOptions.locator('label').first()).toHaveText('gpt-6.2-sol')
+    await expect(modelOptions.getByRole('radio', { name: 'gpt-6-luna (recommended)' })).toBeChecked()
+    const modelListMode = page.getByRole('radiogroup', { name: 'Model list', exact: true })
+    await expect(modelListMode.getByRole('radio', { name: 'Basic' })).toBeChecked()
+    const refreshModels = page.getByRole('button', { name: 'Refresh models', exact: true })
+    const modelLabelId = await modelOptions.getAttribute('aria-labelledby')
+    const modelLabel = page.locator(`[id="${modelLabelId}"]`)
+    const selectedModelName = modelLabel.locator('xpath=following-sibling::span')
+    await expect(selectedModelName).toHaveText('gpt-6-luna (recommended)')
+    for (const width of [440, 820]) {
+        await page.setViewportSize({ width, height: 850 })
+        const label = (await modelLabel.boundingBox())!
+        const selection = (await selectedModelName.boundingBox())!
+        const filter = (await modelListMode.boundingBox())!
+        const search = (await modelInput.boundingBox())!
+        const refresh = (await refreshModels.boundingBox())!
+        const chips = (await modelOptions.boundingBox())!
+        expect(label.x + label.width).toBeLessThan(selection.x)
+        expect(Math.abs(selection.x + selection.width - refresh.x - refresh.width)).toBeLessThan(1)
+        expect(label.y + label.height).toBeLessThan(search.y)
+        expect(filter.x + filter.width).toBeLessThan(search.x)
+        expect(Math.abs(filter.y + filter.height / 2 - search.y - search.height / 2)).toBeLessThan(1)
+        expect(search.x + search.width).toBeLessThan(refresh.x)
+        expect(Math.abs(search.y + search.height / 2 - refresh.y - refresh.height / 2)).toBeLessThan(1)
+        expect(chips.y).toBeGreaterThan(refresh.y + refresh.height)
+        expect(chips.x + chips.width).toBeLessThanOrEqual(width)
+    }
+    await expect(modelOptions.locator('label:has(input:checked) svg')).toHaveCount(0)
+    await modelOptions.evaluate((list) => {
+        list.style.maxHeight = '52px'
+        list.scrollTop = list.scrollHeight
     })
-    expect(model.model).toEqual(model.dropdown)
-    expect(model.fontSize).toBe(controlScale.select.fontSize)
-    await modelInput.click()
-    const options = page.getByRole('listbox', { name: 'API Model' })
-    const miniModel = options.getByRole('option', { name: 'gpt-4.1-mini', exact: true })
-    await expect(miniModel).toBeVisible()
-    await miniModel.click()
-    await expect(modelInput).toHaveValue('gpt-4.1-mini')
+    await modelOptions.hover()
+    const pageScroll = await page.evaluate(() => window.scrollY)
+    await page.mouse.wheel(0, 400)
+    // Let the browser deliver the wheel input and process any scroll chaining.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll)
+    await modelOptions.evaluate((list) => list.style.removeProperty('max-height'))
+
+    await modelInput.fill('4.1-mini')
+    await expect(models).toHaveCount(1)
+    await modelOptions.getByText('gpt-4.1-mini', { exact: true }).click()
+    await expect(modelOptions.getByRole('radio', { name: 'gpt-4.1-mini', exact: true })).toBeChecked()
+    await expect(modelInput).toHaveValue('')
+    await expect(selectedModelName).toHaveText('gpt-4.1-mini')
+    await modelInput.fill('local-custom-model')
+    await page.getByRole('button', { name: 'Use local-custom-model' }).click()
+    await expect(modelOptions.getByRole('radio', { name: 'local-custom-model' })).toBeChecked()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.reload()
+    await expect(modelOptions.getByRole('radio', { name: 'local-custom-model' })).toBeChecked()
+
+    const datedModel = 'gpt-4.1-mini-2025-04-14'
+    await modelInput.fill(datedModel)
+    await page.getByRole('button', { name: `Use ${datedModel}` }).click()
+    await expect(selectedModelName).toHaveText(datedModel)
+    await expect(modelOptions.getByRole('radio', { name: datedModel })).toHaveCount(0)
+    await modelListMode.getByText('Advanced', { exact: true }).click()
+    await expect(modelOptions.getByRole('radio', { name: datedModel })).toBeChecked()
+    await modelInput.fill('2025-04-14')
+    await expect(models).toHaveCount(1)
+    await modelListMode.getByText('Basic', { exact: true }).click()
+    await expect(models).toHaveCount(0)
+    await expect(selectedModelName).toHaveText(datedModel)
+    await modelInput.fill('')
 
     const checkmark = page
         .getByRole('group', { name: 'Auto Translate', exact: true })

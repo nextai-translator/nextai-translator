@@ -268,5 +268,10 @@
     "Enable Thinking": "啟用思考",
     "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.": "關閉思考可加快翻譯速度。推理模型預設會進行思考，這會明顯拖慢簡單任務。",
     "Local TTS": "本機語音",
-    "System Default": "系統預設"
+    "System Default": "系統預設",
+    "Basic": "基礎",
+    "Model list": "模型清單",
+    "Search or enter a model ID": "搜尋或輸入模型 ID",
+    "Refresh models": "重新整理模型清單",
+    "Use {{model}}": "使用 {{model}}"
 }

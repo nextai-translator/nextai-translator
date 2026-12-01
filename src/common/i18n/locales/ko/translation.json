@@ -267,5 +267,10 @@
     "Enable Thinking": "사고 활성화",
     "Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.": "사고를 끄면 번역 속도가 빨라집니다. 추론 모델은 기본적으로 사고를 수행하므로 간단한 작업도 크게 느려집니다.",
     "Local TTS": "로컬 음성",
-    "System Default": "시스템 기본값"
+    "System Default": "시스템 기본값",
+    "Basic": "기본",
+    "Model list": "모델 목록",
+    "Search or enter a model ID": "모델 ID 검색 또는 입력",
+    "Refresh models": "모델 목록 새로 고침",
+    "Use {{model}}": "{{model}} 사용"
 }

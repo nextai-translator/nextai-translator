@@ -21,6 +21,8 @@ const useStyles = createUseStyles({
         minHeight: '100%',
     }),
     container: {
+        width: '100%',
+        minWidth: 0,
         maxWidth: '768px',
         height: '100%',
     },

@@ -55,6 +55,7 @@ interface BasicFormItemProps<S extends {} = Store> extends OmittedRcFieldProps {
     style?: React.CSSProperties
     caption?: ReactNode
     compact?: boolean
+    inlineLabel?: boolean
 }
 
 type Deps<S> = Array<NamePath<S>>
@@ -139,6 +140,7 @@ export function createForm<S extends {} = Store>({
             style,
             caption,
             compact,
+            inlineLabel,
             required,
             ...props
         } = {
@@ -195,6 +197,7 @@ export function createForm<S extends {} = Store>({
                         caption,
                         error,
                         compact,
+                        inlineLabel,
                         required,
                         children: childNode,
                     })
