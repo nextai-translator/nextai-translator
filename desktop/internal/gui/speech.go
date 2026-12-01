@@ -362,53 +362,39 @@ func (a *App) ttsSettings(c *ui.Context, p palette, d *settings.Settings) {
 	if provider == providerSystem {
 		a.loadVoices()
 	}
-	formItem(c, p, T("Read the selected words in input"), false, nil, func() {
-		formCheckbox(c, p, "read-selected", &d.ReadSelectedWordsFromInputElementsText)
-	})
-	// On macOS the measures are the stylesheet's, which WebKit keeps: the
-	// labels' 22.4 lines, 20 under the heading.
-	top, lh, voiceGap := float32(13), float32(1.5), float32(0.8)
-	if mygoGOOS == "darwin" {
-		top, lh, voiceGap = 12, 1.6, 0
-	}
-	formItem(c, p, T("TTS"), false, nil, func() {
-		ui.Column(c).Gap(20).Margin(top, 0, 0, 0).Children(func() {
-			ui.Column(c).Gap(10).Children(func() {
-				plainText(ui.Text(c, T("Provider"))).FontSize(14).LineHeight(lh).FontWeight(500).TextColor(p.text)
-				// The labels are not translated in the Tauri app either.
-				if formSelect(c, p, "provider", &provider, []string{providerLocal, providerSystem},
-					[]string{"Local TTS (MeloTTS / Kokoro)", "System Default"}, nil, false) {
-					d.TTS.Provider = provider
-				}
-			})
-			ttsSlider(c, p, "rate", T("Rate"), &d.TTS.Rate, 10, 1, 20, T("Slow"), T("Fast"))
-			ttsSlider(c, p, "volume", T("Volume"), &d.TTS.Volume, 100, 0, 100, T("Quiet"), T("Loud"))
-			ui.Column(c).Gap(10).Children(func() {
-				// 0.8 more under it, as the Tauri app's label measures.
-				plainText(ui.Text(c, T("Voice"))).FontSize(14).LineHeight(lh).FontWeight(500).TextColor(p.text).Margin(0, 0, voiceGap, 0)
-				a.voiceRows(c, p, d, provider)
-			})
+	settingsGroup(c, p, "tts", "", func() {
+		settingsRow(c, p, "read-selected", T("Read the selected words in input"), rowOpts{compact: true}, func() {
+			rowCheckbox(c, p, "read-selected", &d.ReadSelectedWordsFromInputElementsText)
+		})
+		settingsRow(c, p, "tts-provider", T("Provider"), rowOpts{}, func() {
+			if segmented(c, p, "tts-provider", &provider, []segOpt{
+				{id: providerLocal, label: T("Local TTS"), title: "MeloTTS / Kokoro"},
+				{id: providerSystem, label: T("System Default")},
+			}, T("Provider")) {
+				d.TTS.Provider = provider
+			}
+		})
+		settingsRow(c, p, "rate", T("Rate"), rowOpts{}, func() {
+			ttsSlider(c, p, "rate", &d.TTS.Rate, 10, 1, 20, T("Slow"), T("Fast"))
+		})
+		settingsRow(c, p, "volume", T("Volume"), rowOpts{}, func() {
+			ttsSlider(c, p, "volume", &d.TTS.Volume, 100, 0, 100, T("Quiet"), T("Loud"))
+		})
+		settingsRow(c, p, "voice", T("Voice"), rowOpts{wide: true}, func() {
+			a.voiceRows(c, p, d, provider)
 		})
 	})
 }
 
-func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def, lo, hi float64, left, right string) {
+// ttsSlider is Base Web's Slider in a row: a 2 high track in 16 of
+// padding, the thumb 24 round, and the two ends' words under it.
+func ttsSlider(c *ui.Context, p palette, key string, value **float64, def, lo, hi float64, left, right string) {
 	v := def
 	if *value != nil {
 		v = **value
 	}
-	// Spaced as Base Web's slider measures in the Tauri app's settings:
-	// on macOS, the label's and the ends' 22.4 lines, the thumb 15 under
-	// the label in its 34 high track, the rail 11 under the thumb's top.
-	lh, above, below, after, trackY := float32(1.5), float32(14.8), float32(6.7), float32(1.3), float32(12)
-	if mygoGOOS == "darwin" {
-		lh, above, below, after, trackY = 1.6, 15, 5, 0, 11
-	}
-	ui.Column(c).Margin(0, 0, after, 0).Children(func() {
-		plainText(ui.Text(c, label)).FontSize(14).LineHeight(lh).FontWeight(500).TextColor(p.text)
-		// Its track is 2 high in 16 of padding, primary up to the thumb
-		// and borderOpaque after; the thumb is sliderHandleFill, primaryA.
-		s := ui.SliderBase(c.Key(key), &v, lo, hi).Step(1).Height(24).PaddingX(16).Margin(above, 0, 0, 0)
+	ui.Column(c).Children(func() {
+		s := ui.SliderBase(c.Key(key), &v, lo, hi).Step(1).Height(24).PaddingX(16).Margin(5, 0, 0, 0)
 		frac := float32((v - lo) / (hi - lo))
 		track, fill, thumb := ui.RGB(238, 238, 238), p.text, ui.RGB(0, 0, 0)
 		if p.dark {
@@ -416,8 +402,8 @@ func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def
 		}
 		s.Draw(func(pt *ui.Painter, r ui.Rect) {
 			w := r.W - 32
-			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + trackY, W: w, H: 2}, track, 1)
-			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + trackY, W: w * frac, H: 2}, fill, 1)
+			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + 11, W: w, H: 2}, track, 1)
+			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y + 11, W: w * frac, H: 2}, fill, 1)
 			knob := ui.Rect{X: r.X + 16 + w*frac - 12, Y: r.Y, W: 24, H: 24}
 			pt.Shadow(knob, 12, 0, 1, 4, 0, ui.RGBA(0, 0, 0, .12))
 			pt.Fill(knob, thumb, 12)
@@ -426,10 +412,10 @@ func ttsSlider(c *ui.Context, p palette, key, label string, value **float64, def
 			nv := v
 			*value = &nv
 		}
-		plainText(ui.Row(c)).Padding(0, 16).Margin(below, 0, 0, 0).Children(func() {
-			ui.Text(c, left).FontSize(14).LineHeight(lh).TextColor(p.text)
+		plainText(ui.Row(c)).Padding(0, 16).Margin(5, 0, 0, 0).Children(func() {
+			ui.Text(c, left).FontSize(ctlFont).LineHeight(ctlLH).TextColor(p.text)
 			ui.Spacer(c)
-			ui.Text(c, right).FontSize(14).LineHeight(lh).TextColor(p.text)
+			ui.Text(c, right).FontSize(ctlFont).LineHeight(ctlLH).TextColor(p.text)
 		})
 	})
 }
@@ -448,8 +434,8 @@ func (a *App) voiceRows(c *ui.Context, p palette, d *settings.Settings, provider
 			ui.Text(c, a.sp.errVoices).FontSize(12).TextColor(p.errText).Wrap()
 		}
 	}
-	// Base Web's mini select is 32 tall, 4 taller than its mini button.
-	mini := selectLook{height: 32, fontSize: 12, searchable: true}
+	// The row's controls are 30 tall, in its 0.95em.
+	mini := selectLook{height: ctlSize, fontSize: ctlFont, searchable: true, row: true}
 	// langCodes is getLangOptions: the languages some voice speaks, less
 	// those another row has.
 	langCodes := func(keep string) ([]string, []string) {
@@ -473,9 +459,9 @@ func (a *App) voiceRows(c *ui.Context, p palette, d *settings.Settings, provider
 	ui.Column(c).Gap(10).Children(func() {
 		for i := range d.TTS.Voices {
 			v := &d.TTS.Voices[i]
-			ui.Row(c.Key("voice-" + v.Lang)).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("voice-" + v.Lang)).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
 				codes, names := langCodes(v.Lang)
-				ui.Column(c).Width(115).Shrink(0).Children(func() {
+				ui.Column(c).Grow(1).Shrink(1).Basis(128).MinWidth(0).Children(func() {
 					look := mini
 					look.placeholder = T("Please select a language")
 					l := v.Lang
@@ -486,7 +472,7 @@ func (a *App) voiceRows(c *ui.Context, p palette, d *settings.Settings, provider
 						v.Lang, v.Voice = l, ""
 					}
 				})
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(215).Children(func() {
+				ui.Column(c).Grow(2).Shrink(1).Basis(180).MinWidth(0).Children(func() {
 					var ids, labels []string
 					for _, sv := range voicesFor(voices, v.Lang) {
 						ids, labels = append(ids, sv.ID), append(labels, sv.Name)
@@ -710,11 +696,13 @@ func (a *App) ttsToastView(c *ui.Context, t *ttsToast) {
 
 func (a *App) writingSettings(c *ui.Context, p palette, d *settings.Settings) {
 	tc, tn := langOptions(lang.Targets(), "")
-	formItem(c, p, T("Writing target language"), false, nil, func() {
-		formSelectLook(c, p, "writing-target", &d.WritingTargetLanguage, tc[1:], tn[1:], nil, selectLook{height: 36, fontSize: 14, searchable: true})
+	settingsGroup(c, p, "writing", "", func() {
+		settingsRow(c, p, "writing-target", T("Writing target language"), rowOpts{}, func() {
+			rowSelect(c, p, "writing-target", &d.WritingTargetLanguage, tc[1:], tn[1:], nil, selectLook{searchable: true})
+		})
+		a.hotkeyRow(c, p, T("Writing Hotkey"), "writingHotkey", &d.WritingHotkey,
+			T("Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language."))
+		a.hotkeyRow(c, p, T("Writing line break shortcut"), "writingNewlineHotkey", &d.WritingNewlineHotkey,
+			T("When writing, which key should be pressed when encountering a line break?"))
 	})
-	a.hotkeyItem(c, p, T("Writing Hotkey"), "writingHotkey", &d.WritingHotkey,
-		T("Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language."))
-	a.hotkeyItem(c, p, T("Writing line break shortcut"), "writingNewlineHotkey", &d.WritingNewlineHotkey,
-		T("When writing, which key should be pressed when encountering a line break?"))
 }

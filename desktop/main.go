@@ -91,6 +91,7 @@ func start() {
 	gui.ApplyAppearance(s)
 	applyDock(s)
 	app := gui.New(cfg, data)
+	app.WebDAV = davSync
 	app.Analytics = stats
 
 	var hotkeys sys.Hotkeys

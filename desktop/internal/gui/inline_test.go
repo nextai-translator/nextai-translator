@@ -53,14 +53,16 @@ func TestInlineView(t *testing.T) {
 }
 
 func TestInlineWidth(t *testing.T) {
-	var short, long int
+	var short, header, long int
 	tt := ui.NewTester(func(c *ui.Context) {
 		short = inlineWidth(c, "Hi", "", 14)
+		header = inlineWidth(c, "", "", 14)
 		long = inlineWidth(c, "A rather long line of translated text that goes on and on and on, wider than the popup may be", "", 14)
 	}, 300, 300)
 	tt.Frame()
-	if short != inlineMinW {
-		t.Errorf("short text: %d, want %d", short, inlineMinW)
+	// A short result takes the header's width (max-content), 180 at least.
+	if short != max(header, inlineMinW) {
+		t.Errorf("short text: %d, want %d", short, max(header, inlineMinW))
 	}
 	if long != inlineMaxW {
 		t.Errorf("long text: %d, want %d", long, inlineMaxW)

@@ -459,6 +459,7 @@ const (
 	tipTop
 	tipRight
 	tipLeft
+	tipBottomStart // bottomLeft: under it, from its left edge
 )
 
 var (
@@ -493,6 +494,8 @@ func bwTip(c *ui.Context, p palette, anchor ui.Element, label string, side tipSi
 			tip.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).Margin(0, 0, e, 6-e)
 		case tipLeft:
 			tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, 6+e, e, 0)
+		case tipBottomStart:
+			tip.AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorTopLeft).Margin(6-e, 0, 0, e)
 		default:
 			tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6-e, e, 0, 0)
 		}
@@ -517,6 +520,14 @@ func bwTip(c *ui.Context, p palette, anchor ui.Element, label string, side tipSi
 			case ui.AnchorLeft:
 				ui.Column(c).Absolute().Top(0).Bottom(0).Right(-6).Width(6).Center().TextColor(bg).
 					Children(func() { ui.Icon(c, tipArrowRight).Size(6, 12) })
+			case ui.AnchorBottomLeft, ui.AnchorTopLeft:
+				// Popper points the arrow at the anchor's middle.
+				arrow := ui.Row(c).Absolute().Left(anchor.LayoutBounds().W/2 - 6).Width(12).Height(6).TextColor(bg)
+				if at == ui.AnchorTopLeft {
+					arrow.Bottom(-6).Children(func() { ui.Icon(c, tipArrowDown).Size(12, 6) })
+				} else {
+					arrow.Top(-6).Children(func() { ui.Icon(c, tipArrowUp).Size(12, 6) })
+				}
 			default:
 				ui.Row(c).Absolute().Left(0).Right(0).Top(-6).Height(6).Center().TextColor(bg).
 					Children(func() { ui.Icon(c, tipArrowUp).Size(12, 6) })

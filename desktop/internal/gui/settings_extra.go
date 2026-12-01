@@ -10,7 +10,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -43,19 +42,9 @@ type perActionState struct {
 	customName bool
 	thinking   bool
 	level      string
-
-	models  map[string][]string // the providers' models, as listed
-	loading map[string]bool
-	asked   map[string]bool
 }
 
 var lastPerAction int64
-
-// smallLabel is the box's 12px gray label over a control.
-func smallLabel(c *ui.Context, p palette, s string) {
-	// A page div: the page's font, spacing and line height.
-	plainText(ui.Text(c, s)).Margin(0, 0, 4, 0).FontSize(12).LineHeight(1.6).TextColor(p.secondary).Wrap()
-}
 
 // perActionModel is Settings.tsx's PerActionModelConfig: it picks an
 // action and gives it a provider and model of its own, saving each change
@@ -84,7 +73,7 @@ func (a *App) perActionModel(c *ui.Context, p palette, d *settings.Settings) {
 		if sel == nil {
 			return
 		}
-		act := *sel
+		act := *sel // keeps SyncID and the rest
 		if st.useCustom {
 			th := st.thinking
 			act.Provider, act.APIModel, act.Thinking, act.ThinkingLevel = st.provider, st.model, &th, st.level
@@ -95,10 +84,8 @@ func (a *App) perActionModel(c *ui.Context, p palette, d *settings.Settings) {
 			a.set.saveErr = err.Error()
 		}
 	}
-	ui.Column(c).Margin(0, 0, 16, 0).Padding(16).Radius(8).Border(1, borderOpaque(p)).Children(func() {
-		plainText(ui.Text(c, T("Per-Action Model"))).Margin(0, 0, 12, 0).FontSize(14).FontWeight(600).LineHeight(1.6).TextColor(p.text)
-		ui.Column(c).Margin(0, 0, 12, 0).Children(func() {
-			smallLabel(c, p, T("Select an action to configure its model"))
+	settingsGroup(c, p, "per-action", T("Per-Action Model"), func() {
+		settingsRow(c, p, "per-action", T("Select an action to configure its model"), rowOpts{}, func() {
 			ids, names := make([]string, len(actions)), make([]string, len(actions))
 			for i, act := range actions {
 				ids[i], names[i] = itoa(act.ID), act.Name
@@ -107,7 +94,7 @@ func (a *App) perActionModel(c *ui.Context, p palette, d *settings.Settings) {
 				}
 			}
 			cur := itoa(lastPerAction)
-			if formSelect(c, p, "per-action", &cur, ids, names, nil, false) {
+			if rowSelect(c, p, "per-action", &cur, ids, names, nil, selectLook{}) {
 				for _, act := range actions {
 					if itoa(act.ID) == cur {
 						lastPerAction = act.ID
@@ -118,128 +105,63 @@ func (a *App) perActionModel(c *ui.Context, p palette, d *settings.Settings) {
 		if sel == nil {
 			return
 		}
-		ui.Column(c).Margin(0, 0, 12, 0).Children(func() {
-			if formCheckboxLabel(c, p, "per-action-on", &st.useCustom, T("Use custom model for this action"), 13) {
+		var cap *caption
+		if !st.useCustom {
+			cap = plain(T("Using global settings"))
+		}
+		settingsRow(c, p, "per-action-on", T("Use custom model for this action"), rowOpts{compact: true, cap: cap}, func() {
+			if rowCheckbox(c, p, "per-action-on", &st.useCustom) {
 				save()
 			}
 		})
 		if !st.useCustom {
-			plainText(ui.Text(c, T("Using global settings"))).FontSize(12).LineHeight(1.6).Italic().TextColor(p.tertiary)
 			return
 		}
-		ui.Column(c).Margin(0, 0, 8, 0).Children(func() {
-			smallLabel(c, p, T("Action Provider"))
-			if formSelect(c, p, "per-action-provider", &st.provider, menuProviders, providerLabels(),
-				func(v string) { providerIcon(c, p, v) }, false) {
+		settingsRow(c, p, "per-action-provider", T("Action Provider"), rowOpts{}, func() {
+			if rowSelect(c, p, "per-action-provider", &st.provider, menuProviders, providerLabels(),
+				func(v string) { providerIcon(c, p, v) }, selectLook{}) {
 				st.model, st.customName = "", false
 				save()
 			}
 		})
 		provider := cmpOr(st.provider, d.Provider)
-		ui.Column(c).Margin(0, 0, 8, 0).Children(func() {
-			smallLabel(c, p, T("Action Model"))
-			a.perActionModelSelect(c, p, d, provider, save)
-		})
+		cur := st.model
 		if st.customName {
-			ui.Column(c).Margin(0, 0, 8, 0).Children(func() {
-				smallLabel(c, p, T("Custom Model Name"))
+			cur = settings.CustomModelID
+		}
+		a.modelPickerRow(c, p, "per-action-model", T("Action Model"), false, nil, provider, providerKey(*d, provider), *d, cur,
+			func(v string) {
+				if v == settings.CustomModelID {
+					st.customName, st.model = true, ""
+					return
+				}
+				st.customName, st.model = false, v
+				save()
+			})
+		if st.customName {
+			settingsRow(c, p, "per-action-custom", T("Custom Model Name"), rowOpts{}, func() {
 				in := ui.Column(c)
-				in.Children(func() { formInput(c, p, "per-action-custom", &st.model, false, nil, "e.g. claude-sonnet-4-20250514") })
+				in.Children(func() { rowInput(c, p, "per-action-custom", &st.model, false, nil, "e.g. claude-sonnet-4-20250514") })
 				if in.FocusLeft() {
 					save()
 				}
 			})
 		}
 		if st.provider == engine.Claude {
-			ui.Column(c).Margin(0, 0, 8, 0).Children(func() {
-				if formCheckboxLabel(c, p, "per-action-thinking", &st.thinking, T("Enable Extended Thinking"), 13) {
+			settingsRow(c, p, "per-action-thinking", T("Enable Extended Thinking"), rowOpts{compact: true}, func() {
+				if rowCheckbox(c, p, "per-action-thinking", &st.thinking) {
 					save()
 				}
 			})
 			if st.thinking {
-				ui.Column(c).Margin(0, 0, 8, 0).Children(func() {
-					smallLabel(c, p, T("Thinking Level"))
-					if formSelect(c, p, "per-action-level", &st.level, []string{"low", "medium", "high"},
-						[]string{T("Low"), T("Medium"), T("High")}, nil, false) {
+				settingsRow(c, p, "per-action-level", T("Thinking Level"), rowOpts{}, func() {
+					if segmented(c, p, "per-action-level", &st.level, levelSegs(), T("Thinking Level")) {
 						save()
 					}
 				})
 			}
 		}
 	})
-}
-
-// perActionModelSelect is the APIModelSelector of the box: the provider's
-// models, listed with the keys typed in the form, and Custom when the
-// provider takes a model name of its own.
-func (a *App) perActionModelSelect(c *ui.Context, p palette, d *settings.Settings, provider string, save func()) {
-	st := &a.set.perAction
-	if st.models == nil {
-		st.models, st.loading, st.asked = map[string][]string{}, map[string]bool{}, map[string]bool{}
-	}
-	if !st.asked[provider] {
-		st.asked[provider] = true
-		a.loadPerActionModels(*d, provider)
-	}
-	values := append([]string(nil), st.models[provider]...)
-	if st.model != "" && !st.customName && !contains(values, st.model) {
-		values = append([]string{st.model}, values...)
-	}
-	labels := append([]string(nil), values...)
-	draft := *d
-	if hasCustom(providerItems(&draft, provider)) {
-		values, labels = append(values, settings.CustomModelID), append(labels, T("Custom"))
-	}
-	cur := st.model
-	if st.customName {
-		cur = settings.CustomModelID
-	}
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Children(func() {
-			if formSelect(c, p, "per-action-model", &cur, values, labels, nil, true) {
-				if cur == settings.CustomModelID {
-					st.customName, st.model = true, ""
-				} else {
-					st.customName, st.model = false, cur
-					save()
-				}
-			}
-		})
-		b := ui.Row(c.Key("per-action-refresh")).Size(40, 36).Center().Radius(8).Background(p.control).
-			Cursor(ui.CursorPointer).TextColor(p.text).Label(T("Refresh model list")).Tooltip(T("Refresh model list"))
-		b.Children(func() {
-			if st.loading[provider] {
-				ui.Spinner(c).Size(14, 14)
-			} else {
-				ui.Icon(c, riIoRefreshSharp).Size(16, 16)
-			}
-		})
-		if b.Clicked() && !st.loading[provider] {
-			a.loadPerActionModels(*d, provider)
-		}
-	})
-}
-
-func (a *App) loadPerActionModels(d settings.Settings, provider string) {
-	st := &a.set.perAction
-	st.loading[provider] = true
-	client := a.httpClient(d)
-	go func() {
-		var ids []string
-		if e, err := engine.New(provider, d, client); err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			models, _ := e.ListModels(ctx, "")
-			cancel()
-			for _, m := range models {
-				ids = append(ids, m.ID)
-			}
-			sort.Strings(ids)
-		}
-		a.post(func() {
-			st.loading[provider] = false
-			st.models[provider] = ids
-		})
-	}()
 }
 
 func cmpOr(a, b string) string {
@@ -643,8 +565,8 @@ func promoText(item promoContent, lang string) []promoSeg {
 
 // promoParagraph draws a promotion's text; its links ask for the
 // disclaimer first.
-func (a *App) promoParagraph(c *ui.Context, item *promoItem, content promoContent, lang string, color ui.Color, size float32) {
-	ui.RichText(c).FontSize(size).LineHeight(1.6).TextColor(color).Wrap().Children(func() {
+func (a *App) promoParagraph(c *ui.Context, item *promoItem, content promoContent, lang string, color ui.Color, size, lh float32) {
+	ui.RichText(c).FontSize(size).LineHeight(lh).TextColor(color).Wrap().Children(func() {
 		for i, s := range promoText(content, lang) {
 			if s.url == "" {
 				ui.Text(c, s.text)
@@ -677,7 +599,7 @@ func (a *App) headerPromotion(c *ui.Context, p palette, lang string) {
 		bg = ui.RGB(0x10, 0x2C, 0x60)
 	}
 	ui.Row(c).Margin(10, 25, 0, 25).Padding(6, 8, 6, 14).Radius(8).Background(bg).AlignItems(ui.Start).Gap(8).Children(func() {
-		ui.Column(c).Grow(1).Basis(0).Children(func() { a.promoParagraph(c, item, item.Promotion, lang, p.text, 12) })
+		ui.Column(c).Grow(1).Basis(0).Children(func() { a.promoParagraph(c, item, item.Promotion, lang, p.text, 12, 1.6) })
 		if item.CanNeverDis {
 			b := ui.Row(c.Key("promo-close")).Size(18, 18).Center().Cursor(ui.CursorPointer).TextColor(p.text).Label(T("Close"))
 			b.Children(func() { ui.Icon(c, iconModalClose).Size(16, 16) })
@@ -688,7 +610,8 @@ func (a *App) headerPromotion(c *ui.Context, p palette, lang string) {
 	})
 }
 
-// openAIPromotion is the box under the OpenAI key's caption, on warning100.
+// openAIPromotion is the box in the OpenAI key's caption, 3 under its
+// text, on warning100, in the caption's 0.85em on its 1.45 line.
 func (a *App) openAIPromotion(c *ui.Context, p palette, lang string) {
 	item, _ := a.openAIPromo()
 	if item == nil {
@@ -698,12 +621,12 @@ func (a *App) openAIPromotion(c *ui.Context, p palette, lang string) {
 	if p.dark {
 		fg = ui.RGB(0, 0, 0)
 	}
-	ui.Column(c).Margin(8, 0, 0, 0).Padding(10, 14).Gap(4).Radius(12).Background(ui.RGB(0xFF, 0xF2, 0xD9)).Children(func() {
-		a.promoParagraph(c, item, item.Promotion, lang, fg, 12)
+	plainText(ui.Column(c)).Padding(10, 14).Gap(4).Radius(12).Background(ui.RGB(0xFF, 0xF2, 0xD9)).Children(func() {
+		a.promoParagraph(c, item, item.Promotion, lang, fg, 11.9, 1.45)
 		if item.DocLink != "" {
 			ui.Row(c).Gap(3).AlignItems(ui.Center).TextColor(fg).Children(func() {
 				ui.Icon(c, riIoIosHelpCircleOutline).Size(12, 12)
-				ui.Link(c, T("How to Use"), item.DocLink).FontSize(12).Underline().TextColor(fg)
+				ui.Link(c, T("How to Use"), item.DocLink).FontSize(11.9).LineHeight(1.45).Underline().TextColor(fg)
 			})
 		}
 	})
@@ -719,7 +642,7 @@ func (a *App) disclaimerDialog(c *ui.Context, p palette, lang string) {
 	}
 	item := a.set.disclaimer
 	modal(c, p, "disclaimer", &open, T("Disclaimer"), func() {
-		a.promoParagraph(c, nil, item.Disclaimer, lang, p.text, 14)
+		a.promoParagraph(c, nil, item.Disclaimer, lang, p.text, 14, 1.6)
 		ui.Row(c).Margin(20, 0, 0, 0).Gap(12).Children(func() {
 			ui.Spacer(c)
 			no := ui.Row(c.Key("disagree")).Height(36).Padding(10, 12).Radius(8).AlignItems(ui.Center).

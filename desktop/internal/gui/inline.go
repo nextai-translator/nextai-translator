@@ -28,6 +28,7 @@ type inlineState struct {
 	anchor   mygo.Point // the pointer it opened by
 	placedAt mygo.Point // where it was put; elsewhere, the user moved it
 	sig      string     // what the last frame showed, to measure it again
+	pinned   bool       // kept above other windows, and where it is
 }
 
 // ShowInlineLookup translates text in the compact popup, by the pointer.
@@ -60,8 +61,11 @@ func (a *App) ShowInlineLookup(text string) {
 		})
 	}
 	a.SetInput(text, true)
-	a.inl.anchor = mygo.Screen.CursorScreenPoint()
-	a.placeInline(a.inl.w, a.inl.h)
+	// Pinned, it stays where it is.
+	if !a.inl.pinned || !a.inlineWin.IsVisible() {
+		a.inl.anchor = mygo.Screen.CursorScreenPoint()
+		a.placeInline(a.inl.w, a.inl.h)
+	}
 	if mygoGOOS == "darwin" && mygo.App.IsHidden() {
 		mygo.App.Show()
 	}
@@ -82,7 +86,25 @@ func (a *App) HideInlineLookup() {
 	if mygoGOOS == "darwin" && !a.Shown() && !a.otherWindowShown() {
 		mygo.App.Hide()
 	}
+	a.setInlinePinned(false)
 	a.inlineWin.Hide()
+}
+
+// setInlinePinned keeps the popup above other windows, or not.
+func (a *App) setInlinePinned(on bool) {
+	if a.inl.pinned == on {
+		return
+	}
+	a.inl.pinned = on
+	a.inlineWin.SetAlwaysOnTop(on)
+	a.inlineWin.Invalidate()
+}
+
+// expandInline brings up the full translator, which has the text and the
+// translation already, in place of the popup.
+func (a *App) expandInline() {
+	a.ShowTranslator(false)
+	a.HideInlineLookup()
 }
 
 // InlineLookupShown reports whether the popup is on screen.
@@ -159,10 +181,12 @@ func (a *App) resizeInline(w, h int) {
 // inlineWidth is the popup's width: that of its widest line, as the Tauri
 // app's max-content, between 180 and 500.
 func inlineWidth(c *ui.Context, text, errText string, fs float32) int {
-	tw, _ := c.MeasureText(0, ui.Span{Text: "NextAI Translator", Size: 12, Weight: 600})
-	// The header: its padding, the logo and its gap, the name, the close
-	// button.
-	w := 12 + 16 + 8 + tw + 22 + 12
+	const name = "NextAI Translator"
+	tw, _ := c.MeasureText(0, ui.Span{Text: name, Size: 12, Weight: 600})
+	tw += .12 * float32(len(name)) // its letter-spacing
+	// The header: its padding, the logo's button and its gap, the name,
+	// the pin and close buttons 4 apart.
+	w := 12 + 20 + 8 + tw + 22 + 4 + 22 + 12
 	widest := func(s string, size float32) {
 		for _, line := range strings.Split(s, "\n") {
 			if line = strings.TrimSpace(line); line == "" {
@@ -197,10 +221,10 @@ func (a *App) inlineView(c *ui.Context) {
 	}
 	loading := running && text == ""
 	w := inlineWidth(c, text, errText, fs)
-	line := ui.RGBA(0, 0, 0, .04)
-	closeHover := ui.RGBA(0, 0, 0, .06)
+	// The logo's hover is backgroundSecondary.
+	line, actionHover, logoHover := ui.RGBA(0, 0, 0, .04), ui.RGBA(0, 0, 0, .06), ui.RGB(246, 246, 246)
 	if p.dark {
-		line, closeHover = ui.RGBA(255, 255, 255, .04), ui.RGBA(255, 255, 255, .08)
+		line, actionHover, logoHover = ui.RGBA(255, 255, 255, .04), ui.RGBA(255, 255, 255, .08), ui.RGB(41, 41, 41)
 	}
 
 	var header, content ui.Element
@@ -208,26 +232,31 @@ func (a *App) inlineView(c *ui.Context) {
 		header = ui.Row(c.Key("header")).Width(float32(w)).Padding(6, 12, 4, 12).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(line).DragWindow().Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1).Children(func() {
-				ui.Image(c, logo).Size(16, 16)
+				// The logo opens the full translator.
+				lb := ui.Row(c.Key("expand")).Padding(2).Radius(4).Center().Cursor(ui.CursorPointer).
+					Role(ui.RoleButton).Label(T("Open full translator"))
+				if lb.Hovered() {
+					lb.Background(logoHover)
+				}
+				bwTip(c, p, lb, T("Open full translator"), tipBottomStart)
+				lb.Children(func() { ui.Image(c, logo).Size(16, 16) })
+				if lb.Clicked() {
+					a.expandInline()
+				}
 				ui.Text(c, "NextAI Translator").FontSize(12).FontWeight(600).LetterSpacing(.12).TextColor(p.body).SingleLine()
 			})
-			b := ui.Row(c.Key("close")).Size(22, 22).Radius(6).Center().Cursor(ui.CursorPointer).TextColor(p.secondary).
-				Role(ui.RoleButton).Label(T("Close")).Tooltip(T("Close"))
-			// 150ms with CSS's ease, to 1.08 on hover and .92 pressed.
-			scale, opacity, bg := float32(1), float32(.6), ui.RGBA(0, 0, 0, 0)
-			if b.Hovered() {
-				scale, opacity, bg = 1.08, 1, closeHover
-			}
-			if b.Pressed() {
-				scale = .92
-			}
-			ease := ui.Animation{Duration: 150 * time.Millisecond, Ease: cssEase}
-			scale = b.AnimateTo("scale", scale, ease)
-			b.Scale(scale, scale).Opacity(b.AnimateTo("opacity", opacity, ease)).Background(b.AnimateColor("bg", bg, ease))
-			b.Children(func() { ui.Icon(c, riRxCross2).Size(14, 14) })
-			if b.Clicked() {
-				a.HideInlineLookup()
-			}
+			ui.Row(c).Gap(4).Children(func() {
+				icon, tip := riRxDrawingPin, T("Pin")
+				if a.inl.pinned {
+					icon, tip = riRxDrawingPinFilled, T("Unpin")
+				}
+				if inlineAction(c, p, "pin", icon, tip, a.inl.pinned, actionHover).Clicked() {
+					a.setInlinePinned(!a.inl.pinned)
+				}
+				if inlineAction(c, p, "close", riRxCross2, T("Close"), false, actionHover).Clicked() {
+					a.HideInlineLookup()
+				}
+			})
 		})
 		ui.Scroll(c.Key("result")).Width(float32(w)).MaxHeight(inlineResultMax + 28).Grow(1).Children(func() {
 			// The paragraphs' and lists' margins of an em, as on the web,
@@ -282,4 +311,27 @@ func (a *App) inlineView(c *ui.Context) {
 	if w != a.inl.w || h != a.inl.h {
 		a.onMain(func() { a.resizeInline(w, h) })
 	}
+}
+
+// inlineAction is one of the popup's 22px header buttons: at .6 unless
+// pressed (aria-pressed) or under the pointer, which also grows it to 1.08
+// on a faint fill; .92 held down. All of it eases over 150ms by CSS's ease.
+func inlineAction(c *ui.Context, p palette, key string, icon *ui.SVG, label string, pressed bool, hover ui.Color) ui.Element {
+	b := ui.Row(c.Key(key)).Size(22, 22).Radius(6).Center().Cursor(ui.CursorPointer).TextColor(p.secondary).
+		Role(ui.RoleButton).Label(label).Tooltip(label)
+	scale, opacity, bg := float32(1), float32(.6), ui.RGBA(0, 0, 0, 0)
+	if pressed {
+		opacity = 1
+	}
+	if b.Hovered() {
+		scale, opacity, bg = 1.08, 1, hover
+	}
+	if b.Pressed() {
+		scale = .92
+	}
+	ease := ui.Animation{Duration: 150 * time.Millisecond, Ease: cssEase}
+	scale = b.AnimateTo("scale", scale, ease)
+	b.Scale(scale, scale).Opacity(b.AnimateTo("opacity", opacity, ease)).Background(b.AnimateColor("bg", bg, ease))
+	b.Children(func() { ui.Icon(c, icon).Size(14, 14) })
+	return b
 }

@@ -72,7 +72,9 @@ func (a *App) translatorView(c *ui.Context) {
 			pageBackdrop(c, bg, g)
 			a.settingsPage(c, p, &a.tr.setScroll)
 			ui.Box(c).Absolute().Left(0).Right(g).Bottom(0).Children(func() { a.footer(c, p, s) })
-			a.saveButton(c, p, true).Absolute().Right(25 + g).Bottom(7)
+			if a.set.tab != syncTab {
+				a.saveButton(c, p, true).Absolute().Right(25 + g).Bottom(7)
+			}
 		})
 		if overlayTitleBar {
 			a.pinButton(c, p)
@@ -485,7 +487,7 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 					height = a.tr.editorH
 				}
 				ta := ui.TextAreaBase(c.Key("input"), &a.tr.input).AutoFocus().Label(T("Please enter the text you want to translate here.")).
-					Height(height).Padding(4, 8).Radius(8).Border(2, p.control).TextColor(p.body).
+					Height(height).Padding(4, 28, 4, 8).Radius(8).Border(2, p.control).TextColor(p.body).
 					FontSize(float32(s.FontSize)).LineHeight(20.0 / float32(s.FontSize)).
 					OnTextKey(func(k ui.TextKey) bool {
 						// Enter submits, Shift+Enter breaks the line.
@@ -516,7 +518,8 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 				if blurOn(s) {
 					ta.Border(1, p.control)
 				}
-				areaScroll(ta, &a.tr.inScroll, [4]float32{4, 8, 4, 8})
+				// The right padding leaves room for the clear button.
+				areaScroll(ta, &a.tr.inScroll, [4]float32{4, 28, 4, 8})
 				// The marks of highlight-in-textarea: the word being read, or
 				// else the word the run explains, or else the words of the Big
 				// Bang, behind the text.
@@ -573,7 +576,13 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 					a.selectWord(word)
 				}
 				if ta.Focused() {
-					ta.Background(p.input).BorderColor(p.focus)
+					// The dark theme's focus border is quieter than its
+					// near-white focus.
+					focus := p.focus
+					if p.dark {
+						focus = ui.RGBA(255, 255, 255, .4)
+					}
+					ta.Background(p.input).BorderColor(focus)
 				} else {
 					ta.Background(p.control).BorderColor(p.control)
 				}
@@ -586,6 +595,9 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 				}
 				a.editorGrip(c, p, height)
 				areaArrows(c, &a.tr.inScroll)
+				if a.tr.input != "" {
+					a.clearInputButton(c, p)
+				}
 			})
 			a.submitRow(c, p, s)
 		})
@@ -603,6 +615,35 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 		}
 		a.editorButtons(c, p, s)
 	})
+}
+
+// clearInputButton is the 22px cross at the input's top right corner,
+// shown while it holds text.
+func (a *App) clearInputButton(c *ui.Context, p palette) {
+	b := ui.Row(c.Key("clear-input")).Absolute().Top(4).Right(4).Size(22, 22).Radius(6).Center().
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Clear input")).Tooltip(T("Clear input"))
+	bg, fg := ui.RGBA(0, 0, 0, 0), p.tertiary
+	if b.Hovered() {
+		bg, fg = p.hover, p.text
+	}
+	// Its colours ease over .15s; its press does not.
+	ease := ui.Animation{Duration: 150 * time.Millisecond, Ease: cssEase}
+	b.Background(b.AnimateColor("bg", bg, ease)).TextColor(b.AnimateColor("fg", fg, ease))
+	if b.Pressed() {
+		b.Scale(.97, .97)
+	}
+	b.Children(func() { ui.Icon(c, riRxCross2).Size(14, 14) })
+	if b.Clicked() {
+		a.clearInput()
+	}
+}
+
+// clearInput empties the input and the translation, and focuses the
+// input.
+func (a *App) clearInput() {
+	a.SetInput("", false)
+	a.tr.lastSubmitted, a.tr.ran = "", navEntry{}
+	a.tr.focusEditor = true
 }
 
 // editorGrip is the corner of Chromium's textarea resizer, which drags
@@ -770,9 +811,7 @@ func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 		})
 		a.copyButton(c, p, "copy-input", a.tr.input)
 		if actionIconButton(c, p, "clear", riRxEraser, 15, T("Clear input")).Clicked() {
-			a.SetInput("", false)
-			a.tr.lastSubmitted, a.tr.ran = "", navEntry{}
-			a.tr.focusEditor = true
+			a.clearInput()
 		}
 	})
 }
@@ -1237,18 +1276,18 @@ func (a *App) footer(c *ui.Context, p palette, s settings.Settings) {
 			})
 		}
 		provider, model := a.poweredBy(s)
-		ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(p.faint).Shrink(1).Children(func() {
-			ui.Text(c, "Powered by").FontSize(8).SingleLine()
+		ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(p.tertiary).Shrink(1).Children(func() {
+			ui.Text(c, "Powered by").FontSize(12).SingleLine()
 			ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
 				providerIcon(c, p, provider)
-				ui.Text(c, provider).FontSize(8).SingleLine()
+				ui.Text(c, provider).FontSize(12).SingleLine()
 			})
 			tail := model
 			if provider == engine.Claude && a.thinking(s) {
 				tail += " · Thinking Mode"
 			}
 			if tail != "" {
-				ui.Text(c, tail).FontSize(8).SingleLine().Shrink(1).Ellipsis("…")
+				ui.Text(c, tail).FontSize(12).SingleLine().Shrink(1).Ellipsis("…")
 			}
 		})
 		ui.Spacer(c)

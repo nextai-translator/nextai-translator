@@ -17,6 +17,7 @@ type caption struct {
 	link, url  string // a link after text
 	after      string // text after the link
 	spaceAfter bool
+	noSpace    bool // text, link and after run on as given, as a Trans string's
 }
 
 func plain(s string) *caption { return &caption{text: s} }
@@ -97,6 +98,7 @@ type selectLook struct {
 	clearable        bool           // a clear button while *value is set
 	border           *ui.Color      // a border color kept with the focus too
 	after            func(v string) // draws after an option's label
+	row              bool           // a settings row's: the page's font on a 1.25 line, its value 14 in
 }
 
 func formSelectLook(c *ui.Context, p palette, key string, value *string, values, labels []string, icon func(v string), look selectLook) bool {
@@ -113,6 +115,9 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 	if look.fontSize >= 16 {
 		lh = 24 / look.fontSize
 	}
+	if look.row {
+		lh = ctlLH
+	}
 	sel := ui.SelectBase(c.Key(key), value)
 	t := sel.Trigger.Row()
 	if look.autoFocus {
@@ -126,7 +131,7 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 	// as the Tauri app draws it; a searchable select's is 10 in WebView2,
 	// and 12 as well in WebKit.
 	left := float32(12)
-	if look.searchable && mygoGOOS != "darwin" {
+	if look.searchable && mygoGOOS != "darwin" && !look.row {
 		left = 10
 	}
 	t.Height(look.height).Padding(0, 12, 0, left).Gap(8).
@@ -136,10 +141,14 @@ func formSelectLook(c *ui.Context, p palette, key string, value *string, values,
 		if icon != nil && *value != "" {
 			icon(*value)
 		}
+		var v ui.Element
 		if cur == "" && look.placeholder != "" {
-			ui.Text(c, look.placeholder).FontSize(look.fontSize).LineHeight(lh).LetterSpacing(pageSpacing).TextColor(p.placeholder).SingleLine().Grow(1)
+			v = ui.Text(c, look.placeholder).FontSize(look.fontSize).LineHeight(lh).LetterSpacing(pageSpacing).TextColor(p.placeholder).SingleLine().Grow(1)
 		} else {
-			ui.Text(c, cur).FontSize(look.fontSize).LineHeight(lh).LetterSpacing(pageSpacing).SingleLine().Grow(1)
+			v = ui.Text(c, cur).FontSize(look.fontSize).LineHeight(lh).LetterSpacing(pageSpacing).SingleLine().Grow(1)
+		}
+		if look.row {
+			plainText(v).MinWidth(0)
 		}
 		if look.clearable && *value != "" {
 			b := ui.Row(c.Key("clear")).Size(16, 16).Center().Cursor(ui.CursorPointer).Label(T("Clear"))
@@ -499,8 +508,8 @@ func hotkeyShown(hk string) string {
 
 var (
 	// Base Web's Show and Hide, the password's eye.
-	iconEye    = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 5C7 5 3.3 8.4 2 12c1.3 3.6 5 7 10 7s8.7-3.4 10-7c-1.3-3.6-5-7-10-7Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg>`)
-	iconEyeOff = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M3.3 2.3 2 3.6l3.2 3.2C3.8 8.2 2.6 10 2 12c1.3 3.6 5 7 10 7 1.7 0 3.3-.4 4.7-1.1l3.7 3.7 1.3-1.3L3.3 2.3ZM12 16a4 4 0 0 1-3.9-4.9l1.6 1.6a2 2 0 0 0 1.6 1.6l1.6 1.6c-.3.1-.6.1-.9.1Zm0-11c-1.3 0-2.6.2-3.7.7l2.1 2.1A4 4 0 0 1 16.2 13l3.2 3.2C20.6 15 21.5 13.6 22 12c-1.3-3.6-5-7-10-7Z"/></svg>`)
+	iconEye    = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M.2 10a11 11 0 0119.6 0A11 11 0 01.2 10zm9.8 4a4 4 0 100-8 4 4 0 000 8zm0-2a2 2 0 110-4 2 2 0 010 4z"/></svg>`)
+	iconEyeOff = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M12.81 4.36l-1.77 1.78a4 4 0 00-4.9 4.9l-2.76 2.75C2.06 12.79.96 11.49.2 10a11 11 0 0112.6-5.64zm3.8 1.85c1.33 1 2.43 2.3 3.2 3.79a11 11 0 01-12.62 5.64l1.77-1.78a4 4 0 004.9-4.9l2.76-2.75zm-.25-3.99l1.42 1.42L3.64 17.78l-1.42-1.42L16.36 2.22z"/></svg>`)
 	// Base Web's check box tick, drawn contained in the box's 14 inside.
 	iconCheck = svg(`<svg xmlns="http://www.w3.org/2000/svg" width="17" height="13" viewBox="0 0 17 13"><path fill="currentColor" d="M6.50002 12.6L0.400024 6.60002L2.60002 4.40002L6.50002 8.40002L13.9 0.900024L16.1 3.10002L6.50002 12.6Z"/></svg>`)
 )

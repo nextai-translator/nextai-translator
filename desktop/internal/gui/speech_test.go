@@ -210,7 +210,7 @@ func TestTTSSettingsView(t *testing.T) {
 		ui.Column(c).Padding(20).Children(func() { a.ttsSettings(c, pal(c), &d) })
 	}, 560, 760)
 	tt.Frame()
-	for _, s := range []string{"Provider", "Local TTS (MeloTTS / Kokoro)", "Rate", "Volume", "Voice",
+	for _, s := range []string{"Provider", "Local TTS", "Rate", "Volume", "Voice",
 		"MeloTTS Chinese + English", "Please select a voice", "Add"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())

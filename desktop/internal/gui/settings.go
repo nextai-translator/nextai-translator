@@ -1,9 +1,7 @@
 package gui
 
 import (
-	"context"
 	_ "embed"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -22,11 +20,9 @@ type settingsState struct {
 	loaded bool
 	tab    int
 
-	models     []string
-	modelsFor  string // provider the list is for
-	modelsErr  string
-	loading    bool
-	autoLoaded map[string]bool // providers whose models were asked for on their own
+	pickers    map[string]*modelPicker // the model pickers, by key
+	pathKey    string                  // the provider and model the OpenAI API path last followed
+	pathSeen   bool                    // pathKey is set
 	hotkeyErrs map[string]error
 	saveErr    string
 	scroll     ui.ScrollState // the window's page
@@ -41,6 +37,7 @@ type settingsState struct {
 	pinned   bool
 
 	perAction  perActionState
+	sync       syncState
 	proxyTest  proxyTest
 	disclaimer *promoItem // the promotion whose disclaimer is open
 	agreeLink  string     // where agreeing goes
@@ -52,6 +49,7 @@ func (a *App) OpenSettings() {
 	// kept no size or position for it.
 	if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
 		a.settingsWin.Center()
+		a.noteSettingsScale()
 		a.settingsWin.Show()
 		focusWindow(a.settingsWin)
 		return
@@ -72,9 +70,20 @@ func (a *App) OpenSettings() {
 		Transparent: pageWindowClear,
 	}, 30))
 	a.settingsWin.Center()
+	a.noteSettingsScale()
 	a.settingsWin.SetVisibleOnAllWorkspaces(true)
 	a.track("screen_view", map[string]any{"name": "Settings"})
 	a.watchPromotions(a.settingsWin)
+}
+
+// noteSettingsScale keeps the scale of the display the settings window
+// is on, which its borders snap to.
+func (a *App) noteSettingsScale() {
+	b := a.settingsWin.Bounds()
+	d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
+	if d.ScaleFactor > 0 {
+		settingsScale = float32(d.ScaleFactor)
+	}
 }
 
 // resetSettings starts the settings form from the saved settings.
@@ -90,6 +99,7 @@ const (
 	itemModel  // the model select
 	itemCustom // the custom model name, shown when the model is custom
 	itemCheck
+	itemSeg // a segmented control of seg
 )
 
 // item is one setting of a provider, as the Tauri form lays it out.
@@ -101,6 +111,8 @@ type item struct {
 	required bool
 	cap      *caption
 	hint     string // placeholder
+	seg      []segOpt
+	def      string // what the segmented control shows while value is ""
 }
 
 func goTo(link, url, after string) *caption { return linked(T("Go to the"), link, url, T(after)) }
@@ -145,10 +157,17 @@ func providerItems(s *settings.Settings, p string) []item {
 			model(&s.AzureAPIModel), url(&s.AzureAPIURL, nil, ""), path(&s.AzureAPIURLPath, nil),
 		}
 	case engine.MiniMax:
+		page := "https://platform.minimax.io/user-center/basic-information/interface-key"
+		if s.MiniMaxAPIURL == settings.MiniMaxChinaAPIURL {
+			page = "https://platform.minimaxi.com/user-center/basic-information/interface-key"
+		}
 		return []item{
-			{kind: itemText, label: "MiniMax Group ID", value: &s.MiniMaxGroupID, required: true,
-				cap: goTo(T("MiniMax page"), "https://platform.minimaxi.com/user-center/basic-information/interface-key", "to get your Group ID.")},
-			key("MiniMax API Key", &s.MiniMaxAPIKey, goTo(T("MiniMax page"), "https://platform.minimaxi.com/user-center/basic-information/interface-key", keyCap)),
+			{kind: itemSeg, label: T("API URL"), value: &s.MiniMaxAPIURL, required: true, def: settings.MiniMaxGlobalAPIURL,
+				seg: []segOpt{
+					{id: settings.MiniMaxGlobalAPIURL, label: T("Global"), title: "api.minimax.io"},
+					{id: settings.MiniMaxChinaAPIURL, label: T("Mainland China"), title: "api.minimaxi.com"},
+				}},
+			key("MiniMax API Key", &s.MiniMaxAPIKey, goTo(T("MiniMax page"), page, keyCap)),
 			model(&s.MiniMaxAPIModel),
 		}
 	case engine.Gemini:
@@ -182,7 +201,7 @@ func providerItems(s *settings.Settings, p string) []item {
 			{kind: itemCheck, label: T("Enable Extended Thinking"), check: &s.ClaudeThinking},
 		}
 		if s.ClaudeThinking {
-			items = append(items, item{kind: itemModel, label: T("Thinking Level"), value: &s.ClaudeThinkingLevel})
+			items = append(items, item{kind: itemSeg, label: T("Thinking Level"), value: &s.ClaudeThinkingLevel, def: "medium", seg: levelSegs()})
 		}
 		return append(items, url(&s.ClaudeAPIURL, noNeed, ""), path(&s.ClaudeAPIURLPath, noNeed))
 	case engine.Cohere:
@@ -194,9 +213,11 @@ func providerItems(s *settings.Settings, p string) []item {
 	case engine.OpenRouter:
 		return []item{key("OpenRouter API Key", &s.OpenRouterAPIKey, goTo("OpenRouter Page", "https://openrouter.ai/settings/keys", keyCap)), model(&s.OpenRouterAPIModel)}
 	case engine.LiteLLM:
-		k := key("LiteLLM API Key", &s.LiteLLMAPIKey, nil)
-		k.required = false
-		return []item{url(&s.LiteLLMAPIURL, nil, ""), k, model(&s.LiteLLMAPIModel)}
+		return []item{
+			url(&s.LiteLLMAPIURL, plain("The base URL of your LiteLLM proxy server, e.g. http://localhost:4000"), ""),
+			key("LiteLLM API Key", &s.LiteLLMAPIKey, plain("Your LiteLLM proxy virtual key or master key. Leave blank if your proxy has no authentication.")),
+			model(&s.LiteLLMAPIModel),
+		}
 	case engine.Kimi:
 		return []item{
 			key("Kimi Refresh Token", &s.KimiRefreshToken, tutorial("kimi", "to get your refresh_token.")),
@@ -211,6 +232,11 @@ func providerItems(s *settings.Settings, p string) []item {
 		return []item{key("Access Token", &s.ChatGPTAccessToken, nil), model(&s.ChatGPTModel)}
 	}
 	return nil
+}
+
+// levelSegs are ThinkingLevelSelector's segments.
+func levelSegs() []segOpt {
+	return []segOpt{{id: "low", label: T("Low")}, {id: "medium", label: T("Medium")}, {id: "high", label: T("High")}}
 }
 
 // keepRenewedTokens keeps the tokens an engine renewed while the settings
@@ -294,7 +320,12 @@ func (a *App) settingsPage(c *ui.Context, p palette, s *ui.ScrollState) {
 	d := &a.set.draft
 	w, _ := c.Size()
 	g := pageGutter(s)
-	ui.Column(c).Padding(0, g, 0, 0).Children(func() {
+	nav := ui.Column(c).ZIndex(2).Padding(0, g, 0, 0)
+	// Base Web's shadow600 once the page is scrolled.
+	if s.Y > 0 {
+		nav.Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
+	}
+	nav.Children(func() {
 		a.settingsNav(c, p, w-g)
 	})
 	sc := pageScroll(ui.Scroll(c.Key("settings-body")).Grow(1), s)
@@ -302,7 +333,9 @@ func (a *App) settingsPage(c *ui.Context, p palette, s *ui.ScrollState) {
 		ui.Column(c).Padding(0, g, 0, 0).Children(func() {
 			a.promotionEffects(d.Provider)
 			a.headerPromotion(c, p, d.I18n)
-			ui.Column(c).Padding(27.6, 25, 32, 25).Children(func() {
+			// The form's 20 25, less the nav's .4 over the page's 136, and
+			// the page's 32 under it.
+			ui.Column(c).Padding(19.6, 25, 52, 25).Children(func() {
 				switch a.set.tab {
 				case 0:
 					a.generalSettings(c, p, d)
@@ -314,6 +347,8 @@ func (a *App) settingsPage(c *ui.Context, p palette, s *ui.ScrollState) {
 					a.writingSettings(c, p, d)
 				case 4:
 					a.hotkeySettings(c, p, d)
+				case syncTab:
+					a.syncSettings(c, p)
 				}
 			})
 		})
@@ -327,18 +362,34 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 		label string
 	}{
 		{riIoSettingsOutline, T("General")}, {riTbCloudNetwork, T("Proxy")}, {riRxSpeakerLoud, T("TTS")},
-		{riPiTextbox, T("Writing")}, {riBsKeyboard, T("Shortcuts")},
+		{riPiTextbox, T("Writing")}, {riBsKeyboard, T("Shortcuts")}, {riIoSyncOutline, T("Sync")},
+	}
+	// The header's text and tabs: #333 and black on the beams, the
+	// theme's text on them dimmed in dark mode.
+	head, tabFg, hover, active := ui.RGB(51, 51, 51), ui.RGB(0, 0, 0), ui.RGBA(255, 255, 255, .35), ui.RGBA(255, 255, 255, .45)
+	if p.dark {
+		head, tabFg, hover, active = p.text, p.text, ui.RGBA(255, 255, 255, .08), ui.RGBA(255, 255, 255, .12)
 	}
 	ui.Column(c).Height(136.4).Clip().Children(func() {
 		bw, bh := ui.ImageSize(beams)
 		ui.Image(c, beams).Absolute().Top(0).Left((w-bw)/2).Size(bw, bh)
+		if p.dark {
+			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(24, 24, 24, .88))
+		}
 		ui.Row(c).ZIndex(1).Height(83.4).Padding(15, 25, 0, 25).Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
 			ui.Image(c, logo).Size(22, 22)
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			title := ui.Row(c).Gap(6).AlignItems(ui.Center)
+			if mygoGOOS == "windows" {
+				// Chromium's baseline of the h2 sits 1.2 lower there.
+				title.Padding(2.4, 0, 0, 0)
+			}
+			title.Children(func() {
 				// The page's h2: 1.5em of its 13px.
-				ui.Text(c, "NextAI Translator").FontSize(19.5).FontWeight(700).LetterSpacing(-.14).TextColor(ui.RGB(51, 51, 51)).SingleLine()
+				ui.Text(c, "NextAI Translator").FontSize(19.5).FontWeight(700).LetterSpacing(-.09).TextColor(head).SingleLine()
+				// Its underline: 2 thick, 1.2 under the baseline.
 				ui.Link(c, appVersion(), "https://github.com/nextai-translator/nextai-translator/releases").
-					FontSize(19.5).FontWeight(700).LetterSpacing(-.14).TextColor(ui.RGB(51, 51, 51)).Underline().Opacity(.8)
+					FontSize(19.5).FontWeight(700).LetterSpacing(-.14).TextColor(head).Underline().
+					DecorationThickness(2).UnderlineOffset(1.2).Opacity(.8)
 			})
 			ui.Spacer(c)
 			b := ui.Row(c.Key("coffee")).Height(28).Padding(6, 8).Radius(4).AlignItems(ui.Center).
@@ -359,14 +410,14 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 		ui.Row(c).ZIndex(1).Height(48).Padding(0, 36).Children(func() {
 			for i, t := range tabs {
 				tab := ui.Row(c.Key(i)).Height(48).Width(widths[i]).Gap(8).Center().Cursor(ui.CursorPointer).
-					TextColor(ui.RGB(0, 0, 0)).Role(ui.RoleTab).AccessSelected(a.set.tab == i).
+					TextColor(tabFg).Role(ui.RoleTab).AccessSelected(a.set.tab == i).
 					// Base Web's tab: its background in 200ms, linear.
 					Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
 				switch {
 				case tab.Pressed():
-					tab.Background(ui.RGBA(255, 255, 255, .45))
+					tab.Background(active)
 				case tab.Hovered():
-					tab.Background(ui.RGBA(255, 255, 255, .35))
+					tab.Background(hover)
 				default:
 					tab.Background(ui.RGBA(255, 255, 255, 0))
 				}
@@ -398,44 +449,23 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 	})
 }
 
-// settingsTabWidths lays the tabs out in width as Base Web's fill='fixed'
-// does: each grows from nothing to an equal share, but no tab is narrower
-// than its icon and label in 16 of padding, and those that would be keep
-// that width while the rest share what is left.
+// settingsTabWidths lays the tabs out in width as Base Web's
+// fill='intrinsic' with the tabs' flex 1 0 auto does: each is its icon
+// and label in 16 of padding, and they share what is left equally.
 func settingsTabWidths(c *ui.Context, width float32, labels []string) []float32 {
-	var least []float32
-	for _, l := range labels {
+	widths := make([]float32, len(labels))
+	var sum float32
+	for i, l := range labels {
 		tw, _ := c.MeasureText(0, ui.Span{Text: l, Size: 14, Weight: 500})
-		least = append(least, 16+14+8+tw+16)
+		widths[i] = 16 + 14 + 8 + tw + 16
+		sum += widths[i]
 	}
-	widths := make([]float32, len(least))
-	frozen := make([]bool, len(least))
-	for {
-		left, n := width, 0
-		for i, f := range frozen {
-			if f {
-				left -= widths[i]
-			} else {
-				n++
-			}
-		}
-		if n == 0 {
-			return widths
-		}
-		share, again := left/float32(n), false
-		for i := range least {
-			if frozen[i] {
-				continue
-			}
-			widths[i] = share
-			if least[i] > share {
-				widths[i], frozen[i], again = least[i], true, true
-			}
-		}
-		if !again {
-			return widths
+	if spare := width - sum; spare > 0 {
+		for i := range widths {
+			widths[i] += spare / float32(len(widths))
 		}
 	}
+	return widths
 }
 
 func (a *App) settingsFooter(c *ui.Context, p palette, sc *ui.ScrollState) {
@@ -446,8 +476,13 @@ func (a *App) settingsFooter(c *ui.Context, p palette, sc *ui.ScrollState) {
 	if p.dark {
 		bg = ui.RGBA(31, 31, 31, .65)
 	}
-	bar := ui.Row(c).Absolute().Left(0).Right(gutter).Bottom(0).Height(42).Padding(0, 25).Gap(10).AlignItems(ui.Center).
-		Material(frosted{20, bg}).BorderWidth(1, 0, 0, 0).BorderColor(p.line)
+	line := ui.RGBA(0, 0, 0, .06)
+	if p.dark {
+		line = ui.RGBA(255, 255, 255, .06)
+	}
+	// The actions sit 7 over the window's bottom, apart from the bar.
+	bar := ui.Row(c).Absolute().Left(0).Right(gutter).Bottom(0).Height(42).Padding(0, 25, 7, 25).Gap(10).AlignItems(ui.End).
+		Material(frosted{20, bg}).BorderWidth(1, 0, 0, 0).BorderColor(line)
 	// Base Web's shadow700, while the form goes on under the bar.
 	if sc.Y < sc.MaxY-.5 {
 		bar.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .16))
@@ -455,19 +490,27 @@ func (a *App) settingsFooter(c *ui.Context, p palette, sc *ui.ScrollState) {
 	bar.Children(func() {
 		ui.Spacer(c)
 		if a.set.saveErr != "" {
-			ui.Text(c, a.set.saveErr).FontSize(12).TextColor(p.errText).SingleLine()
+			ui.Text(c, a.set.saveErr).FontSize(12).TextColor(p.errText).SingleLine().AlignSelf(ui.Center)
 		}
-		a.saveButton(c, p, false)
+		// Save is the form's, which the Sync tab hides.
+		if a.set.tab != syncTab {
+			a.saveButton(c, p, false)
+		}
 	})
 }
 
 // saveButton is the settings form's Save, Base Web's mini primary button.
 func (a *App) saveButton(c *ui.Context, p palette, inline bool) ui.Element {
-	b := ui.Row(c.Key("save")).Height(28).Padding(6, 8).Gap(12).Radius(4).AlignItems(ui.Center).
+	// .actions makes it 30 tall, 10 in, radius 8, in the page's font at
+	// 0.95em on a 1.25 line.
+	b := ui.Row(c.Key("save")).Height(ctlSize).Padding(0, 10).Gap(12).Radius(8).AlignItems(ui.Center).
 		Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Save"))
 	b.Children(func() {
 		ui.Icon(c, riIoIosSave).Size(12, 12)
-		ui.Text(c, T("Save")).FontSize(12).FontWeight(500)
+		t := ui.Text(c, T("Save")).FontSize(ctlFont).LineHeight(ctlLH).FontWeight(500)
+		if webFont != "" {
+			t.Font(webFont)
+		}
 	})
 	if b.Clicked() {
 		a.saveSettings(inline)
@@ -556,43 +599,62 @@ func ApplyAppearance(s settings.Settings) {
 }
 
 func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
+	a.followOpenAIPath(d)
 	codes, names := make([]string, len(i18n.Locales)), make([]string, len(i18n.Locales))
 	for i, l := range i18n.Locales {
 		codes[i], names[i] = l.Code, l.Name
 	}
-	formItem(c, p, T("i18n"), false, nil, func() { formSelect(c, p, "i18n", &d.I18n, codes, names, nil, false) })
-	var provCap *caption
-	if d.Provider == engine.Ollama {
-		provCap = linked(T("Go to the"), "Ollama Homepage", "https://github.com/ollama/ollama#ollama", T("to learn how to install and setup."))
-	}
-	// A new OpenAI promotion puts a warning300 dot by the label and by
-	// the OpenAI option, and colors the select's border, until OpenAI is
-	// chosen.
-	_, promo := a.openAIPromo()
-	var dot func()
-	look := selectLook{height: 36, fontSize: 14}
-	if promo {
-		dot = func() { promoDot(c) }
-	}
-	if promo && d.Provider != engine.OpenAI {
-		warn := ui.RGB(0xFF, 0xCF, 0x70)
-		look.border = &warn
-		look.after = func(v string) {
-			if v == engine.OpenAI {
-				promoDot(c)
+	settingsGroup(c, p, "appearance", T("Appearance"), func() {
+		settingsRow(c, p, "i18n", T("i18n"), rowOpts{}, func() {
+			rowSelect(c, p, "i18n", &d.I18n, codes, names, nil, selectLook{})
+		})
+		settingsRow(c, p, "theme", T("Theme"), rowOpts{}, func() {
+			segmented(c, p, "theme", &d.ThemeType, []segOpt{
+				{id: "followTheSystem", label: T("Follow the System")}, {id: "dark", label: T("Dark")}, {id: "light", label: T("Light")},
+			}, T("Theme"))
+		})
+		settingsRow(c, p, "font", T("Font size"), rowOpts{compact: true,
+			cap: plain(T("Controls the font size of the input box and the translation text."))}, func() {
+			rowNumber(c, p, "font", &d.FontSize, 8, 40, &a.set.fontText, numberWidth)
+		})
+		settingsRow(c, p, "ui-font", T("UI font size"), rowOpts{compact: true,
+			cap: plain(T("Controls the font size of the app interface (toolbar, menus, labels)."))}, func() {
+			rowNumber(c, p, "ui-font", &d.UIFontSize, 8, 24, &a.set.uiText, numberWidth)
+		})
+	})
+	settingsGroup(c, p, "provider", T("Translation provider"), func() {
+		var provCap *caption
+		if d.Provider == engine.Ollama {
+			provCap = linked(T("Go to the"), "Ollama Homepage", "https://github.com/ollama/ollama#ollama", T("to learn how to install and setup."))
+		}
+		// A new OpenAI promotion puts a warning300 dot by the label and by
+		// the OpenAI option, and colors the select's border, until OpenAI is
+		// chosen.
+		_, promo := a.openAIPromo()
+		var dot func()
+		look := selectLook{}
+		if promo {
+			dot = func() { promoDot(c) }
+		}
+		if promo && d.Provider != engine.OpenAI {
+			warn := ui.RGB(0xFF, 0xCF, 0x70)
+			look.border = &warn
+			look.after = func(v string) {
+				if v == engine.OpenAI {
+					promoDot(c)
+				}
 			}
 		}
-	}
-	formItemBadge(c, p, T("Default service provider"), dot, true, provCap, func() {
-		if formSelectLook(c, p, "provider", &d.Provider, menuProviders, providerLabels(),
-			func(v string) { providerIcon(c, p, v) }, look) {
-			a.set.models, a.set.modelsErr = nil, ""
-		}
+		settingsRow(c, p, "provider", T("Default service provider"), rowOpts{required: true, cap: provCap, badge: dot}, func() {
+			rowSelect(c, p, "provider", &d.Provider, menuProviders, providerLabels(),
+				func(v string) { providerIcon(c, p, v) }, look)
+		})
+		a.providerSettings(c, p, d)
+		settingsRow(c, p, "thinking", T("Enable Thinking"), rowOpts{compact: true,
+			cap: plain(T("Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks."))}, func() {
+			rowCheckbox(c, p, "thinking", &d.ThinkingEnabled)
+		})
 	})
-	a.providerSettings(c, p, d)
-	formItem(c, p, T("Enable Thinking"), false,
-		plain(T("Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.")),
-		func() { formCheckbox(c, p, "thinking", &d.ThinkingEnabled) })
 	// Nop, then every action: a built-in one by its mode, another by its
 	// id.
 	modes, modeNames := []string{"nop"}, []string{T("Nop")}
@@ -603,159 +665,166 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 			modes, modeNames = append(modes, strconv.FormatInt(act.ID, 10)), append(modeNames, act.Name)
 		}
 	}
-	formItem(c, p, T("Default Action"), false, nil, func() {
-		formSelect(c, p, "mode", &d.DefaultTranslateMode, modes, modeNames, nil, false)
+	settingsGroup(c, p, "preferences", T("Translation preferences"), func() {
+		settingsRow(c, p, "mode", T("Default Action"), rowOpts{}, func() {
+			rowSelect(c, p, "mode", &d.DefaultTranslateMode, modes, modeNames, nil, selectLook{})
+		})
+		tc, tn := langOptions(lang.Targets(), "")
+		settingsRow(c, p, "target", T("Default target language"), rowOpts{}, func() {
+			rowSelect(c, p, "target", &d.DefaultTargetLanguage, tc[1:], tn[1:], nil, selectLook{searchable: true})
+		})
+		settingsRow(c, p, "detect", T("Language detection engine"), rowOpts{}, func() {
+			segmented(c, p, "detect", &d.LanguageDetection, []segOpt{
+				{id: "baidu", label: T("Baidu")}, {id: "google", label: T("Google")}, {id: "bing", label: T("Bing")}, {id: "local", label: T("Local")},
+			}, T("Language detection engine"))
+		})
+		settingsRow(c, p, "icons", T("Show icon when text is selected"), rowOpts{compact: true,
+			cap: transLink(T("It is highly recommended to disable this feature and use the Clip Extension"), "clipLink",
+				"https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md")}, func() {
+			rowCheckbox(c, p, "icons", &d.AlwaysShowIcons)
+		})
+		settingsRow(c, p, "auto-translate", T("Auto Translate"), rowOpts{compact: true}, func() {
+			rowCheckbox(c, p, "auto-translate", &d.AutoTranslate)
+		})
+		settingsRow(c, p, "select-input", T("Word selection in input"), rowOpts{compact: true}, func() {
+			rowCheckbox(c, p, "select-input", &d.SelectInputElementsText)
+		})
+		settingsRow(c, p, "compact", T("Compact inline lookup mode"), rowOpts{compact: true,
+			cap: plain(T("When enabled, text selection translation shows a compact popup with only the translated result"))}, func() {
+			rowCheckbox(c, p, "compact", &d.UseCompactLookup)
+		})
 	})
 	a.perActionModel(c, p, d)
-	tc, tn := langOptions(lang.Targets(), "")
-	formItem(c, p, T("Default target language"), false, nil, func() {
-		formSelectLook(c, p, "target", &d.DefaultTargetLanguage, tc[1:], tn[1:], nil, selectLook{height: 36, fontSize: 14, searchable: true})
+	settingsGroup(c, p, "desktop", T("Desktop behavior"), func() {
+		check := func(key, label string, v *bool, cap *caption) {
+			settingsRow(c, p, key, label, rowOpts{compact: true, cap: cap}, func() { rowCheckbox(c, p, key, v) })
+		}
+		check("blur", T("Window background blur"), &d.EnableBackgroundBlur,
+			plain(T("If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.")))
+		check("fixed", T("Fixed Position"), &d.RestorePreviousPosition, nil)
+		check("startup", T("Run at startup"), &d.RunAtStartup, nil)
+		dock := T("Hide the icon in the taskbar")
+		if mygoGOOS == "darwin" {
+			dock = T("Hide the icon in the Dock bar")
+		}
+		check("dock", dock, &d.HideTheIconInTheDock, nil)
+		check("autohide", T("Auto hide window when out of focus"), &d.AutoHideWindowWhenOutOfFocus, nil)
+		check("updates", T("Automatic check for updates"), &d.AutomaticCheckForUpdates, nil)
+		check("no-stats", T("disable collecting statistics"), &d.DisableCollectingStatistics, nil)
 	})
-	formItem(c, p, T("Language detection engine"), false, nil, func() {
-		formSelect(c, p, "detect", &d.LanguageDetection, []string{"baidu", "google", "bing", "local"},
-			[]string{"Baidu", "Google", "Bing", T("Local")}, nil, false)
-	})
-	formItem(c, p, T("Theme"), false, nil, func() {
-		formSelect(c, p, "theme", &d.ThemeType, []string{"followTheSystem", "dark", "light"},
-			[]string{T("Follow the System"), T("Dark"), T("Light")}, nil, false)
-	})
-	formItem(c, p, T("Window background blur"), false, plain(T("If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.")), func() {
-		formCheckbox(c, p, "blur", &d.EnableBackgroundBlur)
-	})
-	formItem(c, p, T("Font size"), false, plain(T("Controls the font size of the input box and the translation text.")), func() {
-		formNumber(c, p, "font", &d.FontSize, 8, 40, &a.set.fontText)
-	})
-	formItem(c, p, T("UI font size"), false, plain(T("Controls the font size of the app interface (toolbar, menus, labels).")), func() {
-		formNumber(c, p, "ui-font", &d.UIFontSize, 8, 24, &a.set.uiText)
-	})
-	formItem(c, p, T("Show icon when text is selected"), false,
-		linked(T("It is highly recommended to disable this feature and use the Clip Extension"), T("Clip Extension"),
-			"https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md", ""),
-		func() { formCheckbox(c, p, "icons", &d.AlwaysShowIcons) })
-	formItem(c, p, T("Auto Translate"), false, nil, func() { formCheckbox(c, p, "auto-translate", &d.AutoTranslate) })
-	formItem(c, p, T("Fixed Position"), false, nil, func() { formCheckbox(c, p, "fixed", &d.RestorePreviousPosition) })
-	formItem(c, p, T("Word selection in input"), false, nil, func() {
-		formCheckbox(c, p, "select-input", &d.SelectInputElementsText)
-	})
-	formItem(c, p, T("Run at startup"), false, nil, func() { formCheckbox(c, p, "startup", &d.RunAtStartup) })
-	dock := T("Hide the icon in the taskbar")
-	if mygoGOOS == "darwin" {
-		dock = T("Hide the icon in the Dock bar")
+}
+
+// numberWidth is how wide Chromium lays out the compact NumberInput.
+const numberWidth = 87.8
+
+// followOpenAIPath is Settings.tsx's onChange: with OpenAI, a change of
+// provider or model (or of the custom name, with the custom model) sets the
+// API path to the one OpenAI serves that model best on.
+func (a *App) followOpenAIPath(d *settings.Settings) {
+	model := d.APIModel
+	if model == settings.CustomModelID {
+		model = d.CustomModelName
 	}
-	formItem(c, p, dock, false, nil, func() { formCheckbox(c, p, "dock", &d.HideTheIconInTheDock) })
-	formItem(c, p, T("Auto hide window when out of focus"), false, nil, func() {
-		formCheckbox(c, p, "autohide", &d.AutoHideWindowWhenOutOfFocus)
-	})
-	formItem(c, p, T("Compact inline lookup mode"), false,
-		plain(T("When enabled, text selection translation shows a compact popup with only the translated result")),
-		func() { formCheckbox(c, p, "compact", &d.UseCompactLookup) })
-	formItem(c, p, T("Automatic check for updates"), false, nil, func() {
-		formCheckbox(c, p, "updates", &d.AutomaticCheckForUpdates)
-	})
-	formItem(c, p, T("disable collecting statistics"), false, nil, func() {
-		formCheckbox(c, p, "no-stats", &d.DisableCollectingStatistics)
-	})
+	key := d.Provider + "\x00" + d.APIModel + "\x00" + model
+	if !a.set.pathSeen {
+		a.set.pathSeen, a.set.pathKey = true, key
+		return
+	}
+	if key == a.set.pathKey {
+		return
+	}
+	a.set.pathKey = key
+	if d.Provider != engine.OpenAI {
+		return
+	}
+	d.APIURLPath = engine.RecommendedOpenAIAPIPath(model)
+}
+
+// providerKey is the key a provider's models are listed with.
+func providerKey(d settings.Settings, provider string) string {
+	for _, it := range providerItems(&d, provider) {
+		if it.kind == itemSecret {
+			return *it.value
+		}
+	}
+	return ""
 }
 
 func (a *App) providerSettings(c *ui.Context, p palette, d *settings.Settings) {
 	items := providerItems(d, d.Provider)
 	var model *string
 	for _, it := range items {
-		if it.kind == itemModel && it.label == T("API Model") {
+		if it.kind == itemModel {
 			model = it.value
 		}
 	}
-	a.autoLoadModels(d, items)
 	if a.set.reveal == nil {
 		a.set.reveal = map[string]bool{}
 	}
+	promo, _ := a.openAIPromo()
+	focused := false
 	for _, it := range items {
 		key := d.Provider + it.label
-		var cap = it.cap
+		o := rowOpts{required: it.required, cap: it.cap}
 		switch it.kind {
 		case itemCustom:
 			if model == nil || *model != settings.CustomModelID {
 				continue
 			}
+			settingsRow(c, p, key, it.label, o, func() { rowInput(c, p, key, it.value, false, nil, it.hint) })
 		case itemModel:
-			if it.label != T("API Model") {
-				formItem(c, p, it.label, it.required, cap, func() {
-					formSelect(c, p, key, it.value, []string{"low", "medium", "high"},
-						[]string{T("Low"), T("Medium"), T("High")}, nil, false)
-				})
-				continue
-			}
-			if a.set.modelsErr != "" && a.set.modelsFor == d.Provider {
-				cap = plain(a.set.modelsErr)
-			}
-		}
-		formItem(c, p, it.label, it.required, cap, func() {
-			switch it.kind {
-			case itemText, itemCustom:
-				formInput(c, p, key, it.value, false, nil, it.hint)
-			case itemSecret:
-				reveal := a.set.reveal[key]
-				in := formInput(c, p, key, it.value, true, &reveal, "")
-				if a.set.keyFocused != d.Provider { // the Tauri key inputs' autoFocus, as they mount
-					a.set.keyFocused = d.Provider
-					in.Focus()
+			a.modelPickerRow(c, p, key, it.label, it.required, it.cap, d.Provider, providerKey(*d, d.Provider), *d, *it.value,
+				func(v string) { *it.value = v })
+		case itemSeg:
+			settingsRow(c, p, key, it.label, o, func() {
+				v := cmpOr(*it.value, it.def)
+				if segmented(c, p, key, &v, it.seg, it.label) {
+					*it.value = v
 				}
-				a.set.reveal[key] = reveal
-			case itemCheck:
-				formCheckbox(c, p, key, it.check)
-			case itemModel:
-				a.modelSelect(c, p, key, d, it.value, hasCustom(items))
+			})
+		case itemCheck:
+			o.compact = true
+			settingsRow(c, p, key, it.label, o, func() { rowCheckbox(c, p, key, it.check) })
+		case itemText, itemSecret:
+			secret := it.kind == itemSecret
+			if secret && d.Provider == engine.OpenAI {
+				cap := it.cap
+				o.cap, o.capFn = nil, func() {
+					ui.Column(c).Gap(3).Children(func() {
+						captionRich(c, p, cap, 11.9)
+						a.openAIPromotion(c, p, d.I18n)
+					})
+				}
 			}
-		})
-		if it.kind == itemSecret && d.Provider == engine.OpenAI {
-			a.openAIPromotion(c, p, d.I18n)
+			settingsRow(c, p, key, it.label, o, func() {
+				reveal := a.set.reveal[key]
+				var r *bool
+				if secret {
+					r = &reveal
+				}
+				in := rowInput(c, p, key, it.value, secret, r, it.hint)
+				a.set.reveal[key] = reveal
+				// The Tauri key inputs' autoFocus as they mount: LiteLLM's
+				// URL, OpenAI's key unless a promotion shows, and the other
+				// providers' first key.
+				first := !focused && (secret || d.Provider == engine.LiteLLM)
+				focused = focused || first
+				if first && a.set.keyFocused != d.Provider {
+					a.set.keyFocused = d.Provider
+					if d.Provider != engine.OpenAI || promo == nil {
+						in.Focus()
+					}
+				}
+			})
 		}
 	}
 	if d.Provider == engine.Azure {
-		formItem(c, p, "Max Tokens", true, nil, func() {
+		settingsRow(c, p, "az-max", "Max Tokens", rowOpts{required: true, compact: true}, func() {
 			v := float64(d.AzMaxWords)
-			formNumberSize(c, p, "az-max", &v, 0, 1<<31-1, &a.set.azText, true)
+			rowNumber(c, p, "az-max", &v, 0, 1<<31-1, &a.set.azText, numberWidth)
 			d.AzMaxWords = int(v)
 		})
 	}
-}
-
-func hasCustom(items []item) bool {
-	for _, it := range items {
-		if it.kind == itemCustom {
-			return true
-		}
-	}
-	return false
-}
-
-// modelSelect is the model select and its refresh button.
-func (a *App) modelSelect(c *ui.Context, p palette, key string, d *settings.Settings, value *string, custom bool) {
-	values := append([]string(nil), a.set.modelsList(d.Provider)...)
-	if *value != "" && *value != settings.CustomModelID && !contains(values, *value) {
-		values = append([]string{*value}, values...)
-	}
-	labels := append([]string(nil), values...)
-	if custom {
-		values, labels = append(values, settings.CustomModelID), append(labels, T("Custom"))
-	}
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Children(func() {
-			formSelect(c, p, key, value, values, labels, nil, true)
-		})
-		b := ui.Row(c.Key(key+"refresh")).Size(40, 36).Center().Radius(8).Background(p.control).
-			Cursor(ui.CursorPointer).TextColor(p.text).Label(T("Refresh model list")).Tooltip(T("Refresh model list"))
-		b.Children(func() {
-			if a.set.loading {
-				ui.Spinner(c).Size(14, 14)
-			} else {
-				ui.Icon(c, riIoRefreshSharp).Size(16, 16)
-			}
-		})
-		if b.Clicked() && !a.set.loading {
-			a.loadModels()
-		}
-	})
 }
 
 func contains(list []string, s string) bool {
@@ -767,131 +836,54 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// autoLoadModels asks once for a provider's models when it has what it
-// needs to answer: its keys.
-func (a *App) autoLoadModels(d *settings.Settings, items []item) {
-	if a.set.loading || a.set.modelsFor == d.Provider || a.set.autoLoaded[d.Provider] {
-		return
-	}
-	if d.Provider == engine.OpenAI && d.NoModelsAPISupport {
-		return
-	}
-	hasModel := false
-	for _, it := range items {
-		if it.kind == itemSecret && it.required && strings.TrimSpace(*it.value) == "" {
-			return
-		}
-		hasModel = hasModel || it.kind == itemModel
-	}
-	if !hasModel {
-		return
-	}
-	if a.set.autoLoaded == nil {
-		a.set.autoLoaded = map[string]bool{}
-	}
-	a.set.autoLoaded[d.Provider] = true
-	a.loadModels()
-}
-
-func (st *settingsState) modelsList(provider string) []string {
-	if st.modelsFor != provider {
-		return nil
-	}
-	return st.models
-}
-
-// loadModels asks the provider for its models with the keys typed so far.
-func (a *App) loadModels() {
-	d := a.set.draft
-	a.set.loading, a.set.modelsErr = true, ""
-	client := a.httpClient(d)
-	go func() {
-		var ids []string
-		e, err := engine.New(d.Provider, d, client)
-		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			var models []engine.Model
-			models, err = e.ListModels(ctx, "")
-			cancel()
-			for _, m := range models {
-				ids = append(ids, m.ID)
-			}
-			sort.Strings(ids)
-		}
-		a.post(func() {
-			a.set.loading = false
-			if a.set.draft.Provider != d.Provider {
-				return
-			}
-			a.set.models, a.set.modelsFor = ids, d.Provider
-			if err != nil {
-				a.set.modelsErr = err.Error()
-			}
-		})
-	}()
-}
-
 func (a *App) hotkeySettings(c *ui.Context, p palette, d *settings.Settings) {
-	a.hotkeyItem(c, p, T("Hotkey"), "hotkey", &d.Hotkey, "")
-	a.hotkeyItem(c, p, T("Display window Hotkey"), "displayWindowHotkey", &d.DisplayWindowHotkey, "")
-	if mygoGOOS != "linux" {
-		a.hotkeyItem(c, p, T("OCR Hotkey"), "ocrHotkey", &d.OCRHotkey, "")
-	}
-	a.hotkeyItem(c, p, T("Quick Translator Hotkey"), "quickTranslatorHotkey", &d.QuickTranslatorHotkey,
-		T("Open a non-activating panel that auto-detects the word or sentence you are reading."))
+	settingsGroup(c, p, "hotkeys", "", func() {
+		a.hotkeyRow(c, p, T("Hotkey"), "hotkey", &d.Hotkey, "")
+		a.hotkeyRow(c, p, T("Display window Hotkey"), "displayWindowHotkey", &d.DisplayWindowHotkey, "")
+		if mygoGOOS != "linux" {
+			a.hotkeyRow(c, p, T("OCR Hotkey"), "ocrHotkey", &d.OCRHotkey, "")
+		}
+		a.hotkeyRow(c, p, T("Quick Translator Hotkey"), "quickTranslatorHotkey", &d.QuickTranslatorHotkey,
+			T("Open a non-activating panel that auto-detects the word or sentence you are reading."))
+	})
 }
 
-// hotkeyItem is a form item with the hotkey recorder, its hint, an
-// optional caption, and the error registering it gave.
-func (a *App) hotkeyItem(c *ui.Context, p palette, label, name string, v *string, caption string) {
-	// 16.8 under it, as the Tauri app measures at 2.5x: its hint div's line
-	// box comes out a little taller than 1.5.
-	// On macOS the stylesheet's own: the hint's 17.6 line, 16 under it,
-	// and the label in the page's letter spacing.
-	// WebKit keeps the lines in 64ths of a pixel: 24.375 and 17.59375.
-	after, labelH, hintLH, spacing := float32(16.8), float32(24.4), float32(1.5), float32(0)
-	if mygoGOOS == "darwin" {
-		after, labelH, hintLH, spacing = 16, 24.375, 17.59375/11, pageSpacing
+// hotkeyRow is a row with the hotkey recorder, an optional caption, and
+// the error registering it gave.
+func (a *App) hotkeyRow(c *ui.Context, p palette, label, name string, v *string, caption string) {
+	o := rowOpts{}
+	if caption != "" {
+		o.cap = plain(caption)
 	}
-	ui.Column(c.Key(name)).Margin(0, 0, after, 0).Children(func() {
-		ui.Row(c).Height(labelH).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(16.8).FontWeight(600).LetterSpacing(spacing).TextColor(p.text).SingleLine()
-		})
-		recording := false
-		ui.Column(c).Margin(8, 0, 0, 0).Children(func() { recording = hotkeyRecorder(c, p, &a.set.recorder, name, v) })
-		hint := T("Click above to set hotkeys.")
-		if recording {
-			hint = T("Please press the hotkey you want to set.")
-		}
-		// A page div there, in the page's line height.
-		plainText(ui.Text(c, hint)).Margin(4, 0, 0, 0).FontSize(11).LineHeight(hintLH).TextColor(p.tertiary)
-		if caption != "" {
-			captionText(c, p, plain(caption), 8)
-		}
-		if err := a.set.hotkeyErrs[name]; err != nil {
-			ui.Text(c, err.Error()).FontSize(12).LineHeight(20.0 / 12).TextColor(p.errText).Wrap()
-		}
-	})
+	if err := a.set.hotkeyErrs[name]; err != nil {
+		o.err = err.Error()
+	}
+	settingsRow(c, p, name, label, o, func() { rowHotkey(c, p, &a.set.recorder, name, v) })
 }
 
 func (a *App) proxySettings(c *ui.Context, p palette, d *settings.Settings) {
 	if a.set.reveal == nil {
 		a.set.reveal = map[string]bool{}
 	}
-	formItem(c, p, T("Enabled"), false, nil, func() { formCheckbox(c, p, "proxy-on", &d.Proxy.Enabled) })
-	formItem(c, p, T("Protocol"), false, nil, func() {
-		formSelect(c, p, "proto", &d.Proxy.Protocol, []string{"HTTP", "HTTPS"}, []string{"HTTP", "HTTPS"}, nil, false)
+	settingsGroup(c, p, "proxy", "", func() {
+		settingsRow(c, p, "proxy-on", T("Enabled"), rowOpts{compact: true}, func() { rowCheckbox(c, p, "proxy-on", &d.Proxy.Enabled) })
+		settingsRow(c, p, "proto", T("Protocol"), rowOpts{}, func() {
+			v := cmpOr(d.Proxy.Protocol, "HTTP")
+			if segmented(c, p, "proto", &v, []segOpt{{id: "HTTP", label: "HTTP"}, {id: "HTTPS", label: "HTTPS"}}, T("Protocol")) {
+				d.Proxy.Protocol = v
+			}
+		})
+		settingsRow(c, p, "server", T("Server"), rowOpts{}, func() { rowInput(c, p, "server", &d.Proxy.Server, false, nil, "") })
+		settingsRow(c, p, "port", T("Port"), rowOpts{}, func() { rowPort(c, p, "port", &d.Proxy.Port) })
+		settingsRow(c, p, "user", T("Username"), rowOpts{}, func() {
+			rowInput(c, p, "user", &d.Proxy.BasicAuth.Username, false, nil, "")
+		})
+		settingsRow(c, p, "pass", T("Password"), rowOpts{}, func() {
+			reveal := a.set.reveal["proxy-pass"]
+			rowInput(c, p, "pass", &d.Proxy.BasicAuth.Password, true, &reveal, "")
+			a.set.reveal["proxy-pass"] = reveal
+		})
+		settingsRow(c, p, "noproxy", T("No proxy"), rowOpts{}, func() { rowTextArea(c, p, "noproxy", &d.Proxy.NoProxy) })
+		settingsRow(c, p, "tester", T("Proxy"), rowOpts{}, func() { a.proxyTester(c, p, d) })
 	})
-	formItem(c, p, T("Server"), false, nil, func() { formInput(c, p, "server", &d.Proxy.Server, false, nil, "") })
-	formItem(c, p, T("Port"), false, nil, func() { formPort(c, p, "port", &d.Proxy.Port) })
-	formItem(c, p, T("Username"), false, nil, func() {
-		formInput(c, p, "user", &d.Proxy.BasicAuth.Username, false, nil, "")
-	})
-	formItem(c, p, T("Password"), false, nil, func() {
-		reveal := a.set.reveal["proxy-pass"]
-		formInput(c, p, "pass", &d.Proxy.BasicAuth.Password, true, &reveal, "")
-		a.set.reveal["proxy-pass"] = reveal
-	})
-	formItem(c, p, T("No proxy"), false, nil, func() { formTextArea(c, p, "noproxy", &d.Proxy.NoProxy) })
-	a.proxyTester(c, p, d)
 }

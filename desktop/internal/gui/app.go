@@ -21,6 +21,7 @@ import (
 	"github.com/nextai-translator/nextai-translator/desktop/internal/store"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/sys"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/translate"
+	"github.com/nextai-translator/nextai-translator/desktop/internal/webdav"
 )
 
 // App holds the state of every window. Its fields change on the main
@@ -65,6 +66,9 @@ type App struct {
 	// replace them.
 	RememberForeground func()
 	InsertText         func(text string) error
+	// WebDAV syncs the settings and actions; nil hides the Sync tab's
+	// controls.
+	WebDAV *webdav.Service
 
 	translator, settingsWin, actionsWin, historyWin, quickWin, ocrWin, updaterWin, writingWin *mygo.Window
 

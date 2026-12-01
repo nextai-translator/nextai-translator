@@ -99,11 +99,9 @@ func (o *ocrState) selection() ui.Rect {
 	return ui.Rect{X: x, Y: y, W: max(o.x0, o.x1) - x, H: max(o.y0, o.y1) - y}
 }
 
+// The Tauri overlay has no Escape key: a press of any button but the left
+// one, or a click without a drag, closes it.
 func (a *App) ocrView(c *ui.Context) {
-	if c.Shortcut(0, ui.KeyEscape) {
-		a.closeOCR()
-		return
-	}
 	o := &a.ocr
 	if o.bitmap == nil {
 		return
