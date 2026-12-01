@@ -80,8 +80,43 @@ type tauriAction struct {
 	APIModel              string      `json:"apiModel"`
 	Thinking              *bool       `json:"thinking"`
 	ThinkingLevel         string      `json:"thinkingLevel"`
+	SyncID                string      `json:"syncId"`
 	CreatedAt             looseString `json:"createdAt"`
 	UpdatedAt             looseString `json:"updatedAt"`
+}
+
+// syncKey is the id the Tauri app's settings sync gave the action, which
+// may already be in a remote settings file.
+func (t tauriAction) syncKey() string {
+	if t.SyncID != "" {
+		return t.SyncID
+	}
+	return "custom:" + string(t.CreatedAt) + ":" + strconv.FormatInt(int64(t.ID), 10)
+}
+
+func (t tauriAction) matches(a Action) bool {
+	return a.Mode == "" && a.Name == t.Name && a.RolePrompt == t.RolePrompt && a.CommandPrompt == t.CommandPrompt
+}
+
+// adoptSyncIDs gives the custom actions imported before sync ids existed
+// the ids the Tauri app synced them under; it reports whether any changed.
+func (s *Store) adoptSyncIDs(ex tauriExport) bool {
+	changed := false
+	taken := map[string]bool{}
+	for _, a := range s.d.Actions {
+		taken[a.SyncKey()] = true
+	}
+	for _, t := range ex.Actions {
+		if t.Mode != "" || taken[t.syncKey()] {
+			continue
+		}
+		if i := slices.IndexFunc(s.d.Actions, func(a Action) bool { return a.SyncID == "" && t.matches(a) }); i >= 0 {
+			s.d.Actions[i].SyncID = t.syncKey()
+			taken[t.syncKey()] = true
+			changed = true
+		}
+	}
+	return changed
 }
 
 type tauriItem struct {
@@ -121,10 +156,14 @@ func (s *Store) ImportTauri(path string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ex.ExportedAt != 0 && ex.ExportedAt <= s.d.TauriImport {
+		if s.adoptSyncIDs(ex) {
+			return false, s.commit()
+		}
 		return false, nil
 	}
 
 	sort.SliceStable(ex.Actions, func(i, j int) bool { return ex.Actions[i].Idx < ex.Actions[j].Idx })
+	s.adoptSyncIDs(ex)
 	ids := map[int64]int64{} // Tauri action ID → ours
 	for _, t := range ex.Actions {
 		if t.Mode != "" {
@@ -142,9 +181,7 @@ func (s *Store) ImportTauri(path string) (bool, error) {
 		if strings.TrimSpace(t.Name) == "" {
 			continue
 		}
-		if i := slices.IndexFunc(s.d.Actions, func(a Action) bool {
-			return a.Mode == "" && a.Name == t.Name && a.RolePrompt == t.RolePrompt && a.CommandPrompt == t.CommandPrompt
-		}); i >= 0 {
+		if i := slices.IndexFunc(s.d.Actions, t.matches); i >= 0 {
 			ids[int64(t.ID)] = s.d.Actions[i].ID
 			continue
 		}
@@ -152,7 +189,10 @@ func (s *Store) ImportTauri(path string) (bool, error) {
 			ID: s.id(), Idx: len(s.d.Actions), Name: t.Name, Icon: t.Icon,
 			RolePrompt: t.RolePrompt, CommandPrompt: t.CommandPrompt, OutputRenderingFormat: t.OutputRenderingFormat,
 			Provider: t.Provider, APIModel: t.APIModel, Thinking: t.Thinking, ThinkingLevel: t.ThinkingLevel,
-			CreatedAt: string(t.CreatedAt), UpdatedAt: string(t.UpdatedAt),
+			SyncID: t.syncKey(), CreatedAt: string(t.CreatedAt), UpdatedAt: string(t.UpdatedAt),
+		}
+		if slices.ContainsFunc(s.d.Actions, func(b Action) bool { return b.SyncKey() == a.SyncID }) {
+			a.SyncID = newCustomSyncID()
 		}
 		if a.CreatedAt == "" {
 			a.CreatedAt = s.stamp()

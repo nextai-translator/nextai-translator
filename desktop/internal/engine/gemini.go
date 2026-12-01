@@ -202,8 +202,14 @@ func (e *gemini) Send(ctx context.Context, req Request, onText func(string)) (st
 				onText(p.Text)
 			}
 		}
+		// The text above goes out first: the last candidate often carries
+		// both the final text and finishReason.
 		if c.FinishReason != "" && c.FinishReason != "STOP" {
 			reason = c.FinishReason
+			if reason == "MAX_TOKENS" {
+				// The UI treats max_tokens as a length limit, not a failure.
+				reason = "max_tokens"
+			}
 			return errStop
 		}
 		return nil

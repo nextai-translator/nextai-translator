@@ -94,7 +94,7 @@ func New(provider string, s settings.Settings, client *http.Client) (Engine, err
 	case Groq:
 		return newGroq(s, client), nil
 	case DeepSeek:
-		return newFixedURL(DeepSeek, "https://api.deepseek.com", s.DeepSeekAPIKey, s.DeepSeekAPIModel, s, client), nil
+		return newDeepSeek(s, client), nil
 	case Moonshot:
 		return newFixedURL(Moonshot, "https://api.moonshot.cn", s.MoonshotAPIKey, s.MoonshotAPIModel, s, client), nil
 	case TeamoRouter:

@@ -1,0 +1,175 @@
+{
+ "passphrase": "correct horse battery",
+ "file": "{\"version\":1,\"salt\":\"L+b+/m0Au4Bl1q/Y4KtQcA==\",\"iv\":\"5eTUBTSGWymKaq/O\",\"data\":\"71dN4oTOAq6pshu+mMgCxk+Y773q0Z83vAM842aji7yl7VRQJLPfdQ7fnQVKtryrFDLe9DifakQM6EtI7ZXjpYZgQDVacglMhUFqYk3Zyk1GRn6O7EXSbK9odA/YIAl0mqAnzAOui9DpA0l5yCBnh0i6cC4p03hq2HLMukPkMZAQhftx1ZbtEu/6KE202CX8DCo4RsVq4gb9jhcERaXGv8iU9aMz1WO/EUYrvjPlJv+qcpJyiixThsNZG0DwjooIzu5AgdKxmo15j7Qhwm3yEuNnyfkq1qisNLnpAmAEqVNjOyTWTdCGymXXLLw6pbTN1hulJ74p2NJpLT56agnLZR4G8uITsqHGfOVY2GJDkPmW8Q8HRSMMwTrVfg6sRp/xYcGmMlnhLqwznoK9lD4VmvmWxrfGzVxgLneMFW8ooUqTkYJbey2vK3A0QhZ63xO0u3mq7RDufnDryx4rnKRkhRxxo9MInWam+gcZw3d9T17YYF+ex1XlX8WxxrkwlrX+fRnMVoCyujCOURRRj/W0uUxG36BRCwvIBw+qvm25lr6Oj1YWqEFvI81DEsOnwPm7cHH5h6sRLpFHc5Iu84PyQKaESZUOIry15PuYq6zEP91d7gqkSmWRikfUs36t8lkYKmdYEyNJ1NvM6JarmUh//RjGigSu9eUCjLLSQUJabpnKC+Odw4X0EebsKPvz2Ssh3KHDsnJnxa1ILJv1LEkt09o/Mts2ntNvD1BYCwAHfosk+nSRtUg2deTQKO2LBZTE1FCik3TvIx1YtwV4IOEWZ9RUuptwP3zAVn6mI4Fi+KEdg1PPR+LJ74NLxJv63ya32+zezkN+3C3lE8wAKegscrR563sCzqWWFxVD/pPukCV9ZUkKKKvob11v8ZuS9TNQlEeNgjKHgObfGAJRDe9kqaf90vrdT7chDTJZDZGmiwVThkVKpXTtgEVVd7OX8FxaC7wcKvf2McfhN4IV8qwolgds5sD0PYCptDVd7JjBsGUD4MS/O//D8ZMKU0QVl9X1ZHzc8dBFDHzrX5OwfkuvRfpqaRtEM/sOQS1CyY+mD/dJ/aCesZU+kKh3rHeMHVWfkJkOmQ2qGQFDgvLU5VdARnipQoMtAG/Bff3+jN44/4Vt+wR4NOzNNXhvUCrsilW/OD/ASV8vnUKuDPFXvGlPqfvKxO8HTi/Dg9rO7tH0OzLrrJDjB9H0Ujt2+Wzna//ZCftZwu5/HjTdgoIqPhGmFH7BAYXpRUeFaAI6cR9fKGIlZ1HEgv1GLmHF4BFSx0YAcOoVzCetGqA9JQsISp+Z/w4vyJFCe5TNm+jbnVwjAqx0mYiFSM32RTAzBkkhrkJWZkmshPGUbEv9/bOUQNCVpY/4poLchPMj5nAZQQw1qL5vUTRN1m1dGdNOXM0x6m+q/9b6kdRBw5oerDIUapzr59DrU6BQEmNtSQz30XL9eua3dc1hmSKNbwttiZPPaq6zA7d1Q1m9gDydMCxW/huT198ZNimZWTjViZJUIZm78fQZjSmXxUEx1mNcan7hSUBiD6m2XzHgLw==\"}",
+ "snapshot": {
+  "apiKeys": "test-api-key-汉字",
+  "provider": "Gemini",
+  "geminiAPIKey": "gemini-key",
+  "geminiAPIModel": "gemini-2.5-flash",
+  "automaticCheckForUpdates": false,
+  "fontSize": 17,
+  "uiFontSize": 0,
+  "geminiAPIURL": "",
+  "themeType": "dark",
+  "miniMaxAPIURL": "https://api.minimaxi.com",
+  "futureField": {
+   "keep": true
+  },
+  "actionSettings": {
+   "actions": [
+    {
+     "name": "Translate",
+     "mode": "translate",
+     "icon": "MdOutlineGTranslate",
+     "syncId": "mode:translate",
+     "provider": "Gemini",
+     "apiModel": "gemini-2.5-pro"
+    },
+    {
+     "name": "Polishing",
+     "mode": "polishing",
+     "icon": "MdPalette",
+     "syncId": "mode:polishing"
+    },
+    {
+     "name": "Summarize",
+     "mode": "summarize",
+     "icon": "MdOutlineSummarize",
+     "syncId": "mode:summarize"
+    },
+    {
+     "name": "Analyze",
+     "mode": "analyze",
+     "icon": "MdOutlineAnalytics",
+     "syncId": "mode:analyze"
+    },
+    {
+     "name": "Explain Code",
+     "mode": "explain-code",
+     "icon": "MdCode",
+     "syncId": "mode:explain-code"
+    },
+    {
+     "name": "Pirate",
+     "icon": "GiPirateHat",
+     "rolePrompt": "You are a pirate </script> & \"friends\"",
+     "commandPrompt": "Say: ${text}\n\tnow",
+     "outputRenderingFormat": "markdown",
+     "thinking": true,
+     "thinkingLevel": "high",
+     "syncId": "custom:2f1e6c6a-3b9a-4c41-9f0e-6d2b8f1a7c55"
+    }
+   ],
+   "defaultAction": "custom:2f1e6c6a-3b9a-4c41-9f0e-6d2b8f1a7c55"
+  }
+ },
+ "salt": "AAECAwQFBgcICQoLDA0ODw==",
+ "fingerprints": [
+  {
+   "value": {
+    "apiKeys": "test-api-key-汉字",
+    "provider": "Gemini",
+    "geminiAPIKey": "gemini-key",
+    "geminiAPIModel": "gemini-2.5-flash",
+    "automaticCheckForUpdates": false,
+    "fontSize": 17,
+    "uiFontSize": 0,
+    "geminiAPIURL": "",
+    "themeType": "dark",
+    "miniMaxAPIURL": "https://api.minimaxi.com",
+    "futureField": {
+     "keep": true
+    },
+    "actionSettings": {
+     "actions": [
+      {
+       "name": "Translate",
+       "mode": "translate",
+       "icon": "MdOutlineGTranslate",
+       "syncId": "mode:translate",
+       "provider": "Gemini",
+       "apiModel": "gemini-2.5-pro"
+      },
+      {
+       "name": "Polishing",
+       "mode": "polishing",
+       "icon": "MdPalette",
+       "syncId": "mode:polishing"
+      },
+      {
+       "name": "Summarize",
+       "mode": "summarize",
+       "icon": "MdOutlineSummarize",
+       "syncId": "mode:summarize"
+      },
+      {
+       "name": "Analyze",
+       "mode": "analyze",
+       "icon": "MdOutlineAnalytics",
+       "syncId": "mode:analyze"
+      },
+      {
+       "name": "Explain Code",
+       "mode": "explain-code",
+       "icon": "MdCode",
+       "syncId": "mode:explain-code"
+      },
+      {
+       "name": "Pirate",
+       "icon": "GiPirateHat",
+       "rolePrompt": "You are a pirate </script> & \"friends\"",
+       "commandPrompt": "Say: ${text}\n\tnow",
+       "outputRenderingFormat": "markdown",
+       "thinking": true,
+       "thinkingLevel": "high",
+       "syncId": "custom:2f1e6c6a-3b9a-4c41-9f0e-6d2b8f1a7c55"
+      }
+     ],
+     "defaultAction": "custom:2f1e6c6a-3b9a-4c41-9f0e-6d2b8f1a7c55"
+    }
+   },
+   "fingerprint": "a/h8RjUEhiy+Q/qpJT3Yj9yFbacrGBgGzj3t4tCJAxM="
+  },
+  {
+   "value": null,
+   "fingerprint": "UEK5olAsRY7H1PbugZErfq3VLtkXW5Wcp8QFvyZ5ODo="
+  },
+  {
+   "value": "Arr  <b>&",
+   "fingerprint": "q2GoP65ze1KCPfJpNhXPn4pFculjEQVS9m7CyuYWIYE="
+  },
+  {
+   "value": 15,
+   "fingerprint": "nrnOwtaBpDdpFh21pOpD4rZ3NM+Sy9b86T3i6qEgJXk="
+  },
+  {
+   "value": 0.1,
+   "fingerprint": "ncXgwnirlonfSDSh7ywzV67wO88ysobRwpv/bCKnjyE="
+  },
+  {
+   "value": 1e+21,
+   "fingerprint": "oaq5g04LVztzfKjiqPKeyiRlybo0kTo/5pUEkBtZA18="
+  },
+  {
+   "value": 1e-7,
+   "fingerprint": "8mov9uiKAepaZNpjZ97kVqWBnOfjjxrIEe8gt6A6eVg="
+  },
+  {
+   "value": [
+    1,
+    "two",
+    {
+     "b": 2,
+     "a": 1
+    }
+   ],
+   "fingerprint": "N1yrOEF4CAn2bqtBhbk8895syv3W8/XEVECrr4zBLNc="
+  },
+  {
+   "value": {
+    "etag": null
+   },
+   "fingerprint": "B8zrwoy1aJHNhX4rcH2To4aO+yEoczdO4S+HAt3sSd0="
+  }
+ ]
+}

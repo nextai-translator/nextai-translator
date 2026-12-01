@@ -70,7 +70,9 @@ var (
 	reGPT5Undotted  = regexp.MustCompile(`^gpt-5(-mini|-nano)?(\b|-)`)
 	reGPT5AnyDotted = regexp.MustCompile(`^gpt-5\.`)
 	reResponsesPath = regexp.MustCompile(`/responses\b`)
+	reEffortNone    = regexp.MustCompile(`^gpt-(?:5\.[1-9]|[6-9](?:$|[.-]))`)
 	reResponsesOK   = []*regexp.Regexp{
+		regexp.MustCompile(`^gpt-[6-9](?:$|[.-])`),
 		regexp.MustCompile(`^gpt-5(?:$|[.-])`),
 		regexp.MustCompile(`^o\d+(?:$|[.-])`),
 		regexp.MustCompile(`^gpt-4o(?:$|[.-])`),
@@ -98,7 +100,18 @@ func defaultBody(model string) map[string]any {
 	return map[string]any{"model": model, "stream": true}
 }
 
-func gpt51Plus(model string) bool { return reGPT5Dotted.MatchString(strings.ToLower(model)) }
+// gpt51Plus is supportsReasoningEffortNone: "none" is only valid for
+// OpenAI's GPT-5.1+ and GPT-6 reasoning models, and strict providers reject
+// it.
+func gpt51Plus(model string) bool { return reEffortNone.MatchString(strings.ToLower(model)) }
+
+// RecommendedOpenAIAPIPath is the API path OpenAI serves the model best on.
+func RecommendedOpenAIAPIPath(model string) string {
+	if IsResponsesCapable(model) {
+		return responsesPath
+	}
+	return chatCompletionsPath
+}
 
 // IsResponsesCapable reports whether OpenAI serves the model on the
 // Responses API.
@@ -344,7 +357,9 @@ func (e *compat) Send(ctx context.Context, req Request, onText func(string)) (st
 }
 
 // listOpenAIModels GETs <base>/v1/models (or path) and maps the ids.
-func listOpenAIModels(ctx context.Context, client *http.Client, url, key string, keep func(id string) bool, name func(id, ownedBy, name string) string) ([]Model, error) {
+// serverErrors reports the server's own error text (readModelList: OpenAI,
+// Groq, Cerebras); otherwise a 401/403/404 gives the short TS messages.
+func listOpenAIModels(ctx context.Context, client *http.Client, url, key string, serverErrors bool, keep func(id string) bool, name func(id, ownedBy, name string) string) ([]Model, error) {
 	var out struct {
 		Data []struct {
 			ID          string `json:"id"`
@@ -353,7 +368,13 @@ func listOpenAIModels(ctx context.Context, client *http.Client, url, key string,
 			Description string `json:"description"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, client, url, bearer(key), &out); err != nil {
+	var err error
+	if serverErrors {
+		err = getModelList(ctx, client, url, bearer(key), &out.Data)
+	} else {
+		err = getJSON(ctx, client, url, bearer(key), &out)
+	}
+	if err != nil {
 		return nil, err
 	}
 	var models []Model
@@ -382,12 +403,10 @@ func staticModels(ids ...string) []Model {
 	return out
 }
 
-var openAIStaticModels = staticModels(
-	"gpt-5.6", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini",
-	"gpt-3.5-turbo-1106", "gpt-3.5-turbo", "gpt-3.5-turbo-0613", "gpt-3.5-turbo-0301", "gpt-3.5-turbo-16k",
-	"gpt-3.5-turbo-16k-0613", "gpt-4", "gpt-4o", "gpt-4-turbo", "gpt-4-turbo-2024-04-09", "gpt-4-turbo-preview",
-	"gpt-4-0125-preview", "gpt-4-1106-preview", "gpt-4-0314", "gpt-4-0613", "gpt-4-32k", "gpt-4-32k-0314", "gpt-4-32k-0613",
-)
+// openAIStaticModels is the offline list; shut-down models are gone from it.
+var openAIStaticModels = append([]Model{{ID: "gpt-6-luna", Name: "gpt-6-luna (recommended)"}}, staticModels(
+	"gpt-6.1-terra", "gpt-6.2-sol", "gpt-5.6", "gpt-5.1", "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini",
+)...)
 
 func newOpenAI(s settings.Settings, client *http.Client) *compat {
 	e := &compat{
@@ -403,7 +422,7 @@ func newOpenAI(s settings.Settings, client *http.Client) *compat {
 			return openAIStaticModels, nil
 		}
 		official := strings.TrimRight(e.url, "/") == defaultOpenAIURL
-		return listOpenAIModels(ctx, client, joinURL(e.url, "/v1/models"), firstKey(apiKey), func(id string) bool {
+		return listOpenAIModels(ctx, client, joinURL(e.url, "/v1/models"), firstKey(apiKey), true, func(id string) bool {
 			if official {
 				return strings.Contains(id, "gpt")
 			}
@@ -498,7 +517,7 @@ func newGroq(s settings.Settings, client *http.Client) *compat {
 			if apiKey == "" {
 				return nil, nil
 			}
-			return listOpenAIModels(ctx, client, joinURL(s.GroqAPIURL, "/openai/v1/models"), apiKey, nil,
+			return listOpenAIModels(ctx, client, joinURL(s.GroqAPIURL, "/openai/v1/models"), apiKey, true, nil,
 				func(id, owner, _ string) string { return id + " (" + owner + ")" })
 		},
 	}
@@ -517,14 +536,37 @@ func newFixedURL(provider, base, key, model string, s settings.Settings, client 
 			if apiKey == "" {
 				return nil, nil
 			}
-			return listOpenAIModels(ctx, client, joinURL(base, "/v1/models"), apiKey, nil, nil)
+			return listOpenAIModels(ctx, client, joinURL(base, "/v1/models"), apiKey, false, nil, nil)
 		},
 	}
 }
 
+// newDeepSeek sends thinking.type from the thinking toggle: DeepSeek's
+// models think by default and reject reasoning_effort "none".
+func newDeepSeek(s settings.Settings, client *http.Client) *compat {
+	e := newFixedURL(DeepSeek, "https://api.deepseek.com", s.DeepSeekAPIKey, s.DeepSeekAPIModel, s, client)
+	e.extend = func(body map[string]any) {
+		t := "disabled"
+		if s.ThinkingEnabled {
+			t = "enabled"
+		}
+		body["thinking"] = map[string]any{"type": t}
+	}
+	return e
+}
+
+// MiniMaxAPIURL is the endpoint the MiniMax engine uses: the setting without a
+// trailing slash, or the global endpoint when it is empty.
+func MiniMaxAPIURL(s settings.Settings) string {
+	if u := strings.TrimRight(strings.TrimSpace(s.MiniMaxAPIURL), "/"); u != "" {
+		return u
+	}
+	return settings.MiniMaxGlobalAPIURL
+}
+
 func newMiniMax(s settings.Settings, client *http.Client) *compat {
 	return &compat{
-		provider: MiniMax, client: client, url: "https://api.minimax.io", path: chatCompletionsPath,
+		provider: MiniMax, client: client, url: MiniMaxAPIURL(s), path: chatCompletionsPath,
 		key: func() string { return s.MiniMaxAPIKey }, model: s.MiniMaxAPIModel, thinking: s.ThinkingEnabled,
 		list: func(context.Context, string) ([]Model, error) {
 			return staticModels("MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"), nil
@@ -543,7 +585,7 @@ func newCerebras(s settings.Settings, client *http.Client) *compat {
 			if apiKey == "" {
 				return nil, nil
 			}
-			return listOpenAIModels(ctx, client, "https://api.cerebras.ai/v1/models", apiKey, nil, nil)
+			return listOpenAIModels(ctx, client, "https://api.cerebras.ai/v1/models", apiKey, true, nil, nil)
 		},
 	}
 }
@@ -557,7 +599,7 @@ func newOpenRouter(s settings.Settings, client *http.Client) *compat {
 				apiKey = s.OpenRouterAPIKey
 			}
 			// The list is public; the key is sent when there is one.
-			return listOpenAIModels(ctx, client, "https://openrouter.ai/api/v1/models", apiKey, nil,
+			return listOpenAIModels(ctx, client, "https://openrouter.ai/api/v1/models", apiKey, false, nil,
 				func(id, _, name string) string {
 					if name != "" {
 						return name
@@ -579,7 +621,7 @@ func newLiteLLM(s settings.Settings, client *http.Client) *compat {
 			if s.LiteLLMAPIURL == "" {
 				return nil, nil
 			}
-			return listOpenAIModels(ctx, client, joinURL(s.LiteLLMAPIURL, "/v1/models"), apiKey, nil, nil)
+			return listOpenAIModels(ctx, client, joinURL(s.LiteLLMAPIURL, "/v1/models"), apiKey, false, nil, nil)
 		},
 	}
 }

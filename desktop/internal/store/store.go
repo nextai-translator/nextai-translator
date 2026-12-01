@@ -41,8 +41,14 @@ type Action struct {
 	APIModel              string `json:"apiModel,omitempty"`
 	Thinking              *bool  `json:"thinking,omitempty"`
 	ThinkingLevel         string `json:"thinkingLevel,omitempty"`
-	CreatedAt             string `json:"createdAt"`
-	UpdatedAt             string `json:"updatedAt"`
+	// SyncID names a custom action across devices for settings sync
+	// ("custom:<uuid>"); see SyncKey.
+	SyncID string `json:"syncId,omitempty"`
+	// SyncEmpty lists the optional text fields settings sync carried as
+	// present but empty, so the action reads back exactly as synced.
+	SyncEmpty []string `json:"syncEmpty,omitempty"`
+	CreatedAt string   `json:"createdAt"`
+	UpdatedAt string   `json:"updatedAt"`
 }
 
 // Builtin reports whether the action is one of the built-in modes, which
@@ -268,6 +274,10 @@ func (s *Store) CreateAction(a Action) (Action, error) {
 	a.ID = s.id()
 	a.Idx = len(s.d.Actions)
 	a.CreatedAt, a.UpdatedAt = s.stamp(), s.stamp()
+	a.SyncID = ""
+	if a.Mode == "" {
+		a.SyncID = newCustomSyncID()
+	}
 	s.d.Actions = append(s.d.Actions, a)
 	return a, s.commit()
 }
@@ -286,6 +296,9 @@ func (s *Store) UpdateAction(a Action) (Action, error) {
 	}
 	old := s.d.Actions[i]
 	a.Idx, a.Mode, a.CreatedAt = old.Idx, old.Mode, old.CreatedAt
+	if a.SyncID == "" {
+		a.SyncID = old.SyncID
+	}
 	a.UpdatedAt = s.stamp()
 	s.d.Actions[i] = a
 	return a, s.commit()
@@ -338,6 +351,9 @@ func (s *Store) ImportActions(in []Action) error {
 		}
 		a.ID = s.id()
 		a.Idx = len(s.d.Actions)
+		// An import adds new actions: they must not share a sync id with
+		// the ones they were copied from.
+		a.SyncID, a.SyncEmpty = newCustomSyncID(), nil
 		if a.CreatedAt == "" {
 			a.CreatedAt = s.stamp()
 		}

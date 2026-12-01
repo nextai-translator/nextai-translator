@@ -122,13 +122,16 @@ func IsChinese(code string) bool {
 }
 
 // PickAutoTarget chooses the target language when the user has not picked
-// one: never the source language itself.
+// one: never the source language itself (pickTranslateAutoTargetLang).
+// Chinese input uses English when the default target is also Chinese; other
+// matching source and default languages use the writing target when it
+// differs from the source, otherwise English.
 func PickAutoTarget(source, defaultTarget, writingTarget string) string {
-	if source == "zh-Hans" || source == "zh-Hant" {
-		return "en"
-	}
 	if defaultTarget == "" {
 		defaultTarget = "en"
+	}
+	if (source == "zh-Hans" || source == "zh-Hant") && (defaultTarget == "zh-Hans" || defaultTarget == "zh-Hant") {
+		return "en"
 	}
 	if source != defaultTarget {
 		return defaultTarget

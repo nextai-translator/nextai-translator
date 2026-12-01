@@ -22,6 +22,7 @@ import (
 	"github.com/nextai-translator/nextai-translator/desktop/internal/settings"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/store"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/sys"
+	"github.com/nextai-translator/nextai-translator/desktop/internal/webdav"
 )
 
 //go:embed resources/tray.png
@@ -78,7 +79,11 @@ func start() {
 	stats = analytics.New(mygo.App.Version(), mygo.App.Locale(),
 		func() bool { return !cfg.Get().DisableCollectingStatistics }, nil)
 	stats.Track("app_started", nil)
+	// WebDAV sync runs on its saved schedule, if the user turned one on.
+	davSync := webdav.NewService(cfg, data)
+	davSync.Start()
 	mygo.App.OnQuit(func() {
+		davSync.Stop()
 		stats.Track("app_exited", nil)
 		flushStats()
 	})

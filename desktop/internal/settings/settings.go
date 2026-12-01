@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -20,6 +21,19 @@ const legacyConfigDirName = "xyz.yetone.apps.nextai-translator"
 
 // CustomModelID is the model value that means "use the custom model name".
 const CustomModelID = "__custom__"
+
+// MiniMax's endpoints: the global one (the default) and mainland China's.
+const (
+	MiniMaxGlobalAPIURL = "https://api.minimax.io"
+	MiniMaxChinaAPIURL  = "https://api.minimaxi.com"
+)
+
+// The OpenAI model of a fresh install, and the default before it, which
+// OpenAI shuts down on 2026-12-11 (#1963).
+const (
+	DefaultOpenAIModel = "gpt-6-luna"
+	RetiredOpenAIModel = "gpt-5-nano"
+)
 
 type BasicAuth struct {
 	Username string `json:"username"`
@@ -72,6 +86,7 @@ type Settings struct {
 	MiniMaxGroupID  string `json:"miniMaxGroupID"`
 	MiniMaxAPIKey   string `json:"miniMaxAPIKey"`
 	MiniMaxAPIModel string `json:"miniMaxAPIModel"`
+	MiniMaxAPIURL   string `json:"miniMaxAPIURL"`
 
 	GeminiAPIURL   string `json:"geminiAPIURL"`
 	GeminiAPIKey   string `json:"geminiAPIKey"`
@@ -172,9 +187,10 @@ func Defaults() Settings {
 		Provider:                    "OpenAI",
 		APIURL:                      "https://api.openai.com",
 		APIURLPath:                  "/v1/chat/completions",
-		APIModel:                    "gpt-5-nano",
+		APIModel:                    DefaultOpenAIModel,
 		AzMaxWords:                  1024,
 		MiniMaxAPIModel:             "MiniMax-M3",
+		MiniMaxAPIURL:               MiniMaxGlobalAPIURL,
 		GeminiAPIURL:                "https://generativelanguage.googleapis.com",
 		OllamaAPIURL:                "http://127.0.0.1:11434",
 		OllamaModelLifetimeInMemory: "5m",
@@ -286,6 +302,9 @@ func decode(raw map[string]json.RawMessage) Settings {
 			_ = json.Unmarshal(v, &st.EnableBackgroundBlur)
 		}
 	}
+	// The provider as saved: a missing or null one is OpenAI, an empty one
+	// is not (getSettings reads it before filling it in).
+	savedProvider := st.Provider
 	defaults := Defaults()
 	for _, f := range []struct {
 		v *string
@@ -298,11 +317,19 @@ func decode(raw map[string]json.RawMessage) Settings {
 		{&st.GroqAPIURL, defaults.GroqAPIURL}, {&st.GroqAPIURLPath, defaults.GroqAPIURLPath},
 		{&st.ClaudeAPIURL, defaults.ClaudeAPIURL}, {&st.ClaudeAPIURLPath, defaults.ClaudeAPIURLPath},
 		{&st.LiteLLMAPIURL, defaults.LiteLLMAPIURL}, {&st.MiniMaxAPIModel, defaults.MiniMaxAPIModel},
+		{&st.MiniMaxAPIURL, defaults.MiniMaxAPIURL},
 		{&st.LanguageDetection, defaults.LanguageDetection},
 	} {
 		if *f.v == "" {
 			*f.v = f.d
 		}
+	}
+	if st.APIModel == RetiredOpenAIModel && savedProvider == "OpenAI" &&
+		strings.TrimRight(st.APIURL, "/") == defaults.APIURL {
+		// Most people on gpt-5-nano never picked it: it was the default, and
+		// OpenAI shuts it down. A proxy at another URL may keep serving the
+		// name, so leave those alone (#1963).
+		st.APIModel = DefaultOpenAIModel
 	}
 	return st
 }
@@ -345,6 +372,67 @@ func (s *Store) Save(st Settings) error {
 	if err == nil {
 		s.cur = st
 	}
+	listeners := append([]func(Settings){}, s.listeners...)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, fn := range listeners {
+		fn(st)
+	}
+	return nil
+}
+
+// RawValues returns the values the file holds for keys, as JSON decodes
+// them (numbers are float64); a key the file lacks is nil, as one it holds
+// as null. Settings sync compares these, not the defaulted Settings, as the
+// TS app compares what storage holds.
+func (s *Store) RawValues(keys []string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		var v any
+		if raw, ok := s.raw[k]; ok {
+			_ = json.Unmarshal(raw, &v)
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// SetRaw writes values into the file as they are, nil as null, keeping the
+// other keys, and notifies the OnChange listeners. It is how settings sync
+// applies what it merged.
+func (s *Store) SetRaw(values map[string]any) error {
+	if len(values) == 0 {
+		return nil
+	}
+	enc := make(map[string]json.RawMessage, len(values))
+	for k, v := range values {
+		data, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		enc[k] = data
+	}
+	s.mu.Lock()
+	raw := make(map[string]json.RawMessage, len(s.raw)+len(enc))
+	for k, v := range s.raw {
+		raw[k] = v
+	}
+	for k, v := range enc {
+		raw[k] = v
+	}
+	out, err := json.MarshalIndent(raw, "", "  ")
+	if err == nil {
+		err = writeFileAtomic(s.path, out)
+	}
+	if err == nil {
+		s.raw = raw
+		s.cur = decode(raw)
+	}
+	st := s.cur
 	listeners := append([]func(Settings){}, s.listeners...)
 	s.mu.Unlock()
 	if err != nil {
