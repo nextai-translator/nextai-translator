@@ -238,7 +238,10 @@ func (a *App) inlineView(c *ui.Context) {
 				if lb.Hovered() {
 					lb.Background(logoHover)
 				}
-				bwTip(c, p, lb, T("Open full translator"), tipBottomStart)
+				// LogoWithText's tip waits 300ms (onMouseEnterDelay).
+				withTipDelay(c, 300*time.Millisecond, func() {
+					bwTip(c, p, lb, T("Open full translator"), tipBottomStart)
+				})
 				lb.Children(func() { ui.Image(c, logo).Size(16, 16) })
 				if lb.Clicked() {
 					a.expandInline()
@@ -318,7 +321,8 @@ func (a *App) inlineView(c *ui.Context) {
 // on a faint fill; .92 held down. All of it eases over 150ms by CSS's ease.
 func inlineAction(c *ui.Context, p palette, key string, icon *ui.SVG, label string, pressed bool, hover ui.Color) ui.Element {
 	b := ui.Row(c.Key(key)).Size(22, 22).Radius(6).Center().Cursor(ui.CursorPointer).TextColor(p.secondary).
-		Role(ui.RoleButton).Label(label).Tooltip(label)
+		Role(ui.RoleButton).Label(label)
+	titleTip(c, b, label)
 	scale, opacity, bg := float32(1), float32(.6), ui.RGBA(0, 0, 0, 0)
 	if pressed {
 		opacity = 1

@@ -505,6 +505,7 @@ func (a *App) saveButton(c *ui.Context, p palette, inline bool) ui.Element {
 	// 0.95em on a 1.25 line.
 	b := ui.Row(c.Key("save")).Height(ctlSize).Padding(0, 10).Gap(12).Radius(8).AlignItems(ui.Center).
 		Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Save"))
+	bwPrimary(b, p, false)
 	b.Children(func() {
 		ui.Icon(c, riIoIosSave).Size(12, 12)
 		t := ui.Text(c, T("Save")).FontSize(ctlFont).LineHeight(ctlLH).FontWeight(500)

@@ -388,7 +388,8 @@ func (a *App) wordCard(c *ui.Context, p palette, enabled bool) {
 				})
 				ui.Spacer(c)
 				sb := ui.Row(c.Key("card-speak")).Size(28, 28).Center().Radius(8).Cursor(ui.CursorPointer).
-					Role(ui.RoleButton).Label(T("Speak")).Tooltip(T("Speak")).TextColor(p.secondary)
+					Role(ui.RoleButton).Label(T("Speak")).TextColor(p.secondary)
+				titleTip(c, sb, T("Speak"))
 				if sb.Hovered() {
 					sb.Background(hover).TextColor(p.text)
 				}

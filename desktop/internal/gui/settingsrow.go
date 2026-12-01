@@ -240,7 +240,7 @@ func segmentedD(c *ui.Context, p palette, key string, value *string, opts []segO
 				s.Background(surface(p)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .22))
 			}
 			if o.title != "" {
-				s.Tooltip(o.title)
+				titleTip(c, s, o.title)
 			}
 			if s.FocusVisible() {
 				s.DrawOver(func(pt *ui.Painter, r ui.Rect) { pt.Stroke(r, col, 7, 2) })
@@ -316,12 +316,13 @@ func rowInputD(c *ui.Context, p palette, key string, value *string, secret bool,
 			in.Password()
 		}
 		if secret && reveal != nil {
-			// The eye stays as it is, and works, in a disabled input.
+			// The eye stays as it is, and works, in a disabled input. Base
+			// Web's mask toggle is a plain <button>: the default cursor.
 			icon, tip := iconEye, T("Show password text")
 			if *reveal {
 				icon, tip = iconEyeOff, T("Hide password text")
 			}
-			b := ui.Row(c.Key("eye")).Size(36, 26).Margin(0, 14, 0, 0).Shrink(0).Center().Cursor(ui.CursorPointer).
+			b := ui.Row(c.Key("eye")).Size(36, 26).Margin(0, 14, 0, 0).Shrink(0).Center().Cursor(ui.CursorDefault).
 				TextColor(p.text).Label(tip)
 			b.Children(func() { ui.Icon(c, icon).Size(16, 16) })
 			if b.Clicked() {
@@ -663,8 +664,8 @@ func (a *App) modelPickerRow(c *ui.Context, p palette, key, label string, requir
 			ui.Row(c).Gap(12).AlignItems(ui.Baseline).Children(func() {
 				ui.Column(c).MaxWidthPercent(55).Shrink(0).Children(func() { rowLabel(c, p, label, required, nil) })
 				if selectedName != "" {
-					plainText(ui.Text(c, selectedName)).Grow(1).Basis(0).MinWidth(0).FontSize(ctlFont).LineHeight(ctlLH).
-						TextColor(p.text).TextAlign(ui.End).SingleLine().Tooltip(selectedName)
+					titleTip(c, plainText(ui.Text(c, selectedName)).Grow(1).Basis(0).MinWidth(0).FontSize(ctlFont).LineHeight(ctlLH).
+						TextColor(p.text).TextAlign(ui.End).SingleLine(), selectedName)
 				}
 			})
 			if cap != nil {
@@ -697,7 +698,8 @@ func (a *App) modelPickerRow(c *ui.Context, p palette, key, label string, requir
 					}
 				})
 				b := ui.Row(c.Key("refresh")).Size(ctlSize, ctlSize).Shrink(0).Center().Radius(8).Background(p.secondaryBtn).
-					Cursor(ui.CursorPointer).TextColor(p.text).Focusable().Role(ui.RoleButton).Label(T("Refresh models")).Tooltip(T("Refresh models"))
+					Cursor(ui.CursorPointer).TextColor(p.text).Focusable().Role(ui.RoleButton).Label(T("Refresh models"))
+				titleTip(c, b, T("Refresh models"))
 				if b.Hovered() {
 					b.Background(secondaryHover(p))
 				}
@@ -725,7 +727,7 @@ func (a *App) modelPickerRow(c *ui.Context, p palette, key, label string, requir
 							if d := pk.descs[o.id]; d != "" {
 								tip = d
 							}
-							r.Tooltip(tip)
+							titleTip(c, r, tip)
 							weight := 400
 							if r.Hovered() || on {
 								r.Background(p.pill)

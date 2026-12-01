@@ -242,7 +242,7 @@ func formInput(c *ui.Context, p palette, key string, value *string, secret bool,
 			if *reveal {
 				icon = iconEyeOff
 			}
-			b := ui.Row(c.Key("eye")).Size(40, 32).Margin(0, 12, 0, 0).Center().Cursor(ui.CursorPointer).TextColor(p.text).Label(T("Show"))
+			b := ui.Row(c.Key("eye")).Size(40, 32).Margin(0, 12, 0, 0).Center().Cursor(ui.CursorDefault).TextColor(p.text).Label(T("Show"))
 			b.Children(func() { ui.Icon(c, icon).Size(16, 16) })
 			if b.Clicked() {
 				*reveal = !*reveal

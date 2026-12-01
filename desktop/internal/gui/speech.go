@@ -492,6 +492,7 @@ func (a *App) voiceRows(c *ui.Context, p palette, d *settings.Settings, provider
 				// Base Web's buttons are primary unless they say otherwise.
 				del := ui.Row(c.Key("del")).Size(28, 28).Shrink(0).Center().Radius(14).Background(p.primaryBg).
 					Cursor(ui.CursorPointer).TextColor(p.primaryFg).Role(ui.RoleButton).Label(T("Delete"))
+				bwPrimary(del, p, false)
 				del.Children(func() { ui.Icon(c, riRiDeleteBin5Line).Size(12, 12) })
 				if del.Clicked() {
 					remove = i

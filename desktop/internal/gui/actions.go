@@ -253,6 +253,7 @@ func miniButton(c *ui.Context, p palette, key string, icon *ui.SVG, label string
 	b := ui.Row(c.Key(key)).Height(28).Padding(6, 8).Gap(12).Radius(4).AlignItems(ui.Center).
 		Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(label).
 		FocusRing(false)
+	bwPrimary(b, p, false)
 	if b.FocusVisible() {
 		// Base Web's ring of a button focused from the keyboard: 3px of
 		// the accent inside it, as on Create as a modal closes by Escape.
@@ -598,6 +599,7 @@ func (a *App) actionForm(c *ui.Context, p palette) {
 			ui.Spacer(c)
 			b := ui.Row(c.Key("submit")).Height(36).Padding(10, 12).Radius(8).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton)
+			bwPrimary(b, p, false)
 			b.Children(func() {
 				ui.Text(c, T("Submit")).FontSize(14).FontWeight(500).LineHeight(16.0 / 14).SingleLine()
 			})
@@ -648,6 +650,7 @@ func promptCaption(c *ui.Context, p palette, lines []string, withText bool) {
 func (a *App) iconPicker(c *ui.Context, p palette, value *string) {
 	b := ui.Row(c.Key("icon")).Size(32, 28).Radius(4).Center().AlignSelf(ui.Start).
 		Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(T("Icon"))
+	bwPrimary(b, p, false)
 	b.Children(func() { ui.Icon(c, actionIcon(*value)).Size(16, 16) })
 	if a.act.iconPicked {
 		// The cell picked went with the grid, and the focus with it, which
@@ -765,6 +768,7 @@ func (a *App) deleteActionDialog(c *ui.Context, p palette) {
 			}
 			ok := ui.Row(c.Key("ok")).Height(36).Padding(10, 12).Radius(8).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton)
+			bwPrimary(ok, p, false)
 			ok.Children(func() { ui.Text(c, T("Ok")).FontSize(14).FontWeight(500).SingleLine() })
 			if ok.Clicked() {
 				_ = a.Store.DeleteAction(a.act.deleting.ID)

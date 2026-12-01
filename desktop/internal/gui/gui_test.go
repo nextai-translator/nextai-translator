@@ -152,3 +152,44 @@ func TestKeepRenewedTokens(t *testing.T) {
 		t.Fatalf("%+v", draft)
 	}
 }
+
+// TestLastSyncTime checks the last sync against Node 22's
+// new Date(...).toLocaleString(locale, {timeZone: "UTC"}), which writes
+// it as Chromium's does (ICU 78.3, CLDR 48), in each of the app's
+// languages: Chinese in Taiwan and Hong Kong puts a thin space before the
+// time.
+func TestLastSyncTime(t *testing.T) {
+	times := []time.Time{
+		time.Date(2026, 12, 2, 14, 3, 5, 0, time.UTC),
+		time.Date(2026, 1, 5, 9, 7, 9, 0, time.UTC),
+		time.Date(2026, 1, 5, 0, 7, 9, 0, time.UTC),
+	}
+	for _, tc := range []struct {
+		locale string
+		want   [3]string
+	}{
+		{"", [3]string{"12/2/2026, 2:03:05 PM", "1/5/2026, 9:07:09 AM", "1/5/2026, 12:07:09 AM"}},
+		{"en-US", [3]string{"12/2/2026, 2:03:05 PM", "1/5/2026, 9:07:09 AM", "1/5/2026, 12:07:09 AM"}},
+		{"en-GB", [3]string{"02/12/2026, 14:03:05", "05/01/2026, 09:07:09", "05/01/2026, 00:07:09"}},
+		{"zh-CN", [3]string{"2026/12/2 14:03:05", "2026/1/5 09:07:09", "2026/1/5 00:07:09"}},
+		{"zh-Hans-CN", [3]string{"2026/12/2 14:03:05", "2026/1/5 09:07:09", "2026/1/5 00:07:09"}},
+		{"zh-TW", [3]string{"2026/12/2\u2009下午2:03:05", "2026/1/5\u2009上午9:07:09", "2026/1/5\u2009上午12:07:09"}},
+		{"zh-Hant-TW", [3]string{"2026/12/2\u2009下午2:03:05", "2026/1/5\u2009上午9:07:09", "2026/1/5\u2009上午12:07:09"}},
+		{"zh-HK", [3]string{"2/12/2026\u2009下午2:03:05", "5/1/2026\u2009上午9:07:09", "5/1/2026\u2009上午12:07:09"}},
+		{"ja-JP", [3]string{"2026/12/2 14:03:05", "2026/1/5 9:07:09", "2026/1/5 0:07:09"}},
+		{"ko-KR", [3]string{"2026. 12. 2. 오후 2:03:05", "2026. 1. 5. 오전 9:07:09", "2026. 1. 5. 오전 12:07:09"}},
+		{"pt-BR", [3]string{"02/12/2026, 14:03:05", "05/01/2026, 09:07:09", "05/01/2026, 00:07:09"}},
+		{"th-TH", [3]string{"2/12/2569 14:03:05", "5/1/2569 09:07:09", "5/1/2569 00:07:09"}},
+		{"tr-TR", [3]string{"02.12.2026 14:03:05", "05.01.2026 09:07:09", "05.01.2026 00:07:09"}},
+	} {
+		var langs []string
+		if tc.locale != "" {
+			langs = []string{tc.locale}
+		}
+		for i, tm := range times {
+			if got := lastSyncTime(langs, tm); got != tc.want[i] {
+				t.Errorf("lastSyncTime(%q, %v) = %q, want %q", tc.locale, tm, got, tc.want[i])
+			}
+		}
+	}
+}

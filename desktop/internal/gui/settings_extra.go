@@ -229,6 +229,7 @@ func (a *App) proxyTester(c *ui.Context, p palette, d *settings.Settings) {
 		ui.Row(c).Children(func() {
 			b := ui.Row(c.Key("proxy-test")).Height(36).Padding(10, 12).Gap(8).Radius(8).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton)
+			bwPrimary(b, p, t.testing)
 			b.Children(func() {
 				if t.testing {
 					ui.Spinner(c).Size(12, 12)
@@ -653,6 +654,7 @@ func (a *App) disclaimerDialog(c *ui.Context, p palette, lang string) {
 			}
 			yes := ui.Row(c.Key("agree")).Height(36).Padding(10, 12).Radius(8).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton)
+			bwPrimary(yes, p, false)
 			yes.Children(func() { ui.Text(c, T("Agree and continue")).FontSize(14).FontWeight(500).SingleLine() })
 			if yes.Clicked() {
 				id := ""

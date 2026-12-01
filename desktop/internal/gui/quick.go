@@ -399,11 +399,11 @@ func (a *App) quickView(c *ui.Context) {
 					ui.Text(c, strings.ToUpper(T("Quick Translator"))).FontSize(10.5).FontWeight(600).LetterSpacing(.95).SingleLine()
 					if host := a.qt.ctx.AppName; host != "" {
 						ui.Text(c, "·").FontSize(13).Opacity(.4).Margin(0, 2)
-						ui.Text(c, host).FontSize(11).FontWeight(500).TextColor(p.tertiary).SingleLine().Tooltip(host)
+						titleTip(c, ui.Text(c, host).FontSize(11).FontWeight(500).TextColor(p.tertiary).SingleLine(), host)
 					}
 				})
-				b := ui.Row(c.Key("close")).Size(22, 22).Radius(11).Center().Cursor(ui.CursorPointer).
-					Role(ui.RoleButton).Label(T("Close")).Tooltip(T("Close"))
+				b := titleTip(c, ui.Row(c.Key("close")).Size(22, 22).Radius(11).Center().Cursor(ui.CursorPointer).
+					Role(ui.RoleButton).Label(T("Close")), T("Close"))
 				// 150ms with CSS's ease, to 1.05 on hover and .95 pressed.
 				scale, opacity, bg := float32(1), float32(.55), ui.RGBA(0, 0, 0, 0)
 				if b.Hovered() {
@@ -435,7 +435,8 @@ func (a *App) quickView(c *ui.Context) {
 				}
 				for i, cd := range a.qt.candidates {
 					chip := ui.Row(c.Key(i)).Padding(5, 10, 5, 8).Gap(6).Radius(999).AlignItems(ui.Baseline).
-						Font(buttonFont).LetterSpacing(0).Border(1, hairline).Background(subtle).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(cd.reason)
+						Font(buttonFont).LetterSpacing(0).Border(1, hairline).Background(subtle).Cursor(ui.CursorPointer).Role(ui.RoleButton)
+					titleTip(c, chip, cd.reason)
 					switch {
 					case i == a.qt.active:
 						border := ui.RGBA(0, 0, 0, .14)

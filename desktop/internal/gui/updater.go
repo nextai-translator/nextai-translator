@@ -219,6 +219,7 @@ func (a *App) updaterView(c *ui.Context) {
 			}
 			ok := ui.Row(c.Key("update")).Height(36).Padding(10, 12).Gap(6).Radius(8).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton)
+			bwPrimary(ok, p, false)
 			ok.Children(func() {
 				ui.Icon(c, riMdBrowserUpdated).Size(12, 12)
 				ui.Text(c, T("Update")).FontSize(14).FontWeight(500).SingleLine()

@@ -621,7 +621,8 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 // shown while it holds text.
 func (a *App) clearInputButton(c *ui.Context, p palette) {
 	b := ui.Row(c.Key("clear-input")).Absolute().Top(4).Right(4).Size(22, 22).Radius(6).Center().
-		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Clear input")).Tooltip(T("Clear input"))
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Clear input"))
+	titleTip(c, b, T("Clear input"))
 	bg, fg := ui.RGBA(0, 0, 0, 0), p.tertiary
 	if b.Hovered() {
 		bg, fg = p.hover, p.text
@@ -720,9 +721,7 @@ func (a *App) submitRow(c *ui.Context, p palette, s settings.Settings) {
 			b := ui.Row(c.Key("submit")).Height(28).Padding(4, 8).Gap(6).Radius(4).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(T("Submit")).Shrink(0)
 			bwRing(b)
-			if b.Hovered() {
-				b.Background(p.primaryBg.Mix(p.primaryFg, .2))
-			}
+			bwPrimary(b, p, false)
 			b.Children(func() {
 				ui.Icon(c, riIoIosRocket).Size(13, 13)
 				ui.Text(c, T("Submit")).FontSize(12).SingleLine()
@@ -1104,7 +1103,7 @@ func (a *App) phoneticLine(c *ui.Context, p palette, key, line, l string, fs flo
 	enabled := !a.tr.running
 	base := ui.Span{}
 	speaker := func(k, speech string, obj ui.Span) {
-		sp := ui.RichText(c.Key(k), obj).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip("播放 " + speech).Label("播放 " + speech)
+		sp := titleTip(c, ui.RichText(c.Key(k), obj).Cursor(ui.CursorPointer).Role(ui.RoleButton), "播放 "+speech).Label("播放 " + speech)
 		if sp.Clicked() {
 			a.speak("seg-"+k, speech, l, s)
 		}

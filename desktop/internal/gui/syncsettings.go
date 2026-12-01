@@ -307,7 +307,7 @@ func (a *App) syncFooter(c *ui.Context, p palette, schedule *webdav.Schedule, fo
 		ui.Column(c).Children(func() {
 			if schedule != nil && st.saved.LastSuccess != 0 {
 				const size = ctlFont * .85
-				t := time.UnixMilli(st.saved.LastSuccess).Local().Format("1/2/2006, 3:04:05 PM")
+				t := lastSyncTime(a.Languages(), time.UnixMilli(st.saved.LastSuccess).Local())
 				plainText(ui.Text(c, T("Last successful sync: {{time}}", t))).Margin(size, 0).FontSize(size).
 					LineHeight(ctlLH).TextColor(p.text).Wrap()
 			}
@@ -384,6 +384,7 @@ func actionButton(c *ui.Context, p palette, key, label string, disabled, loading
 		b.Disabled(true).DimDisabled(false)
 	} else {
 		b.Cursor(ui.CursorPointer).Focusable()
+		bwPrimary(b, p, loading)
 	}
 	b.Children(func() {
 		if loading {

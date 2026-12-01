@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"runtime"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -92,6 +93,9 @@ func themed(view func(c *ui.Context), font string) func(c *ui.Context) {
 		if font != "" && t.Font == "" {
 			t.Font = font
 		}
+		// The Tauri app's tooltips are Base Web's StatefulTooltip, which
+		// shows after the pointer rests 200ms (onMouseEnterDelay).
+		t.TooltipDelay = bwTipDelay
 		if t != *sysTheme {
 			// A theme stays the same one while it does not change.
 			if made == nil || *made != t {
@@ -101,6 +105,36 @@ func themed(view func(c *ui.Context), font string) func(c *ui.Context) {
 		}
 		view(c)
 	}
+}
+
+// Tooltip delays: bwTipDelay is Base Web's onMouseEnterDelay default, and
+// titleTipDelay that of a title attribute's tip in Chromium
+// (kDefaultShowTooltipDelay) and GTK (gtk-tooltip-timeout).
+const (
+	bwTipDelay    = 200 * time.Millisecond
+	titleTipDelay = 500 * time.Millisecond
+)
+
+// withTipDelay builds fn, whose tooltips show after the pointer rests d on
+// their anchors instead of the window's delay.
+func withTipDelay(c *ui.Context, d time.Duration, fn func()) {
+	old := c.Theme()
+	if old.TooltipDelay == d {
+		fn()
+		return
+	}
+	t := *old
+	t.TooltipDelay = d
+	c.SetTheme(&t)
+	defer c.SetTheme(old)
+	fn()
+}
+
+// titleTip gives e the tip of a title attribute: text as the Tauri app's
+// title, after titleTipDelay.
+func titleTip(c *ui.Context, e ui.Element, text string) ui.Element {
+	withTipDelay(c, titleTipDelay, func() { e.Tooltip(text) })
+	return e
 }
 
 // palette holds the Tauri app's colors (Base Web's light and dark themes as
@@ -365,6 +399,29 @@ func primaryHover(p palette) ui.Color {
 		return ui.RGB(238, 238, 238)
 	}
 	return ui.RGB(51, 51, 51)
+}
+
+// primaryActive is Base Web's buttonPrimaryActive: primary600 light,
+// primary200 dark.
+func primaryActive(p palette) ui.Color {
+	if p.dark {
+		return ui.RGB(226, 226, 226)
+	}
+	return ui.RGB(84, 84, 84)
+}
+
+// bwPrimary gives b, a Base Web primary button with p.primaryBg, its
+// :hover (buttonPrimaryActive while loading) and :active fills, the
+// background going over timing200 on linearCurve as Base Web's does.
+func bwPrimary(b ui.Element, p palette, loading bool) ui.Element {
+	b.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
+	switch {
+	case b.Pressed(), loading && b.Hovered():
+		b.Background(primaryActive(p))
+	case b.Hovered():
+		b.Background(primaryHover(p))
+	}
+	return b
 }
 
 // bwMenuShadow is the shadow of a Base Web menu in its popover: the

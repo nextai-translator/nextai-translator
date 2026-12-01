@@ -95,6 +95,7 @@ func (a *App) historyView(c *ui.Context) {
 			}
 			ok := ui.Row(c.Key("ok")).Height(36).Padding(10, 12).Radius(8).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton)
+			bwPrimary(ok, p, false)
 			ok.Children(func() { ui.Text(c, T("Ok")).FontSize(14).FontWeight(500).SingleLine() })
 			if ok.Clicked() {
 				_ = a.Store.ClearHistory()
@@ -215,20 +216,39 @@ func (a *App) historyCard(c *ui.Context, p palette, acts []store.Action, h store
 	}
 }
 
-// historyActionName is the name of the action an entry was made with, as
-// the action list shows it.
 // historyTime writes a card's time as the Tauri page's Intl.DateTimeFormat
 // with no locale, dateStyle medium and timeStyle short: in the language of
 // the system's display, langs, as WebView2's navigator.language, not the
 // app's.
 func historyTime(langs []string, t time.Time) string {
-	locale := "en"
-	if len(langs) > 0 {
-		locale = langs[0]
-	}
-	return i18n.FormatDate(locale, t, i18n.DateOptions{Date: i18n.MediumStyle, Time: i18n.ShortStyle})
+	return webDate(langs, t, i18n.DateOptions{Date: i18n.MediumStyle, Time: i18n.ShortStyle})
 }
 
+// webDate writes t as a page's Intl.DateTimeFormat with no locale and o:
+// in the language of the system's display, langs[0], or en without one.
+// Intl's calendar in Thai is the Buddhist one, whose years are the
+// Gregorian ones plus 543, where i18n writes only the Gregorian calendar.
+func webDate(langs []string, t time.Time, o i18n.DateOptions) string {
+	locale := "en"
+	if len(langs) > 0 && langs[0] != "" {
+		locale = langs[0]
+	}
+	s := i18n.FormatDate(locale, t, o)
+	if l := strings.ToLower(locale); (l == "th" || strings.HasPrefix(l, "th-")) && !strings.Contains(l, "-u-ca-") {
+		s = strings.Replace(s, strconv.Itoa(t.Year()), strconv.Itoa(t.Year()+543), 1)
+	}
+	return s
+}
+
+// lastSyncTime writes the time of the last sync as WebDAVSettings'
+// new Date(...).toLocaleString(): Intl's year, month, day, hour, minute
+// and second (yMdjms), in the language of the system's display.
+func lastSyncTime(langs []string, t time.Time) string {
+	return webDate(langs, t, i18n.DateOptions{Skeleton: "yMdjms"})
+}
+
+// historyActionName is the name of the action an entry was made with, as
+// the action list shows it.
 func historyActionName(acts []store.Action, h store.HistoryItem) string {
 	for _, act := range acts {
 		if act.ID == h.ActionID || h.ActionID == 0 && act.Mode != "" && act.Mode == h.ActionMode {
