@@ -128,6 +128,14 @@ function genLangOptions(langs: [LangCode, string][]): Value {
 const sourceLangOptions = genLangOptions(sourceLanguages)
 const targetLangOptions = genLangOptions(targetLanguages)
 
+// The speaker icon handles its own clicks; pass on a click that lands on the
+// padding around it, so the whole button speaks and not only the icon.
+const clickSpeakerIcon = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) {
+        ;(event.currentTarget.firstElementChild as HTMLElement | null)?.click()
+    }
+}
+
 const isProviderValue = (value: unknown): value is Provider => {
     return typeof value === 'string' && Object.prototype.hasOwnProperty.call(providerToEngine, value)
 }
@@ -442,7 +450,7 @@ const useStyles = createUseStyles({
         'display': 'flex',
         'alignItems': 'center',
         'justifyContent': 'center',
-        'padding': '6px',
+        'padding': '7px',
         'borderRadius': '8px',
         'transition': 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
         '&:hover': {
@@ -462,8 +470,8 @@ const useStyles = createUseStyles({
         'display': 'flex',
         'alignItems': 'center',
         'justifyContent': 'center',
-        'width': '22px',
-        'height': '22px',
+        'width': '28px',
+        'height': '28px',
         'padding': 0,
         'border': 'none',
         'borderRadius': '6px',
@@ -485,7 +493,7 @@ const useStyles = createUseStyles({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '6px',
+        padding: '7px',
         borderRadius: '8px',
         opacity: 0.4,
     }),
@@ -2662,7 +2670,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                     title={t('Clear input')}
                                                     onClick={clearInput}
                                                 >
-                                                    <RxCross2 size={14} />
+                                                    <RxCross2 size={16} />
                                                 </button>
                                             )}
                                             <Textarea
@@ -2708,7 +2716,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                     Input: {
                                                         style: {
                                                             fontSize: `${settings.fontSize}px !important`,
-                                                            padding: '4px 28px 4px 8px',
+                                                            padding: '4px 36px 4px 8px',
                                                             color:
                                                                 themeType === 'dark'
                                                                     ? theme.colors.contentSecondary
@@ -2818,7 +2826,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             {({ getRootProps, getInputProps }) => (
                                                 <div {...getRootProps()} className={styles.actionButton}>
                                                     <input {...getInputProps({ multiple: false })} />
-                                                    <BsTextareaT size={15} />
+                                                    <BsTextareaT size={18} />
                                                 </div>
                                             )}
                                         </Dropzone>
@@ -2840,18 +2848,18 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                 className={styles.actionButton}
                                                 onClick={() => setShowWordbookButtons((e) => !e)}
                                             >
-                                                <AiOutlineFileSync size={15} />
+                                                <AiOutlineFileSync size={18} />
                                             </div>
                                         </StatefulTooltip>
                                     )}
                                     {showWordbookButtons && (
                                         <>
                                             <StatefulTooltip content={t('Collection Review')} showArrow placement='top'>
-                                                <div className={styles.actionButton}>
-                                                    <MdGrade
-                                                        size={15}
-                                                        onClick={() => setVocabularyType('vocabulary')}
-                                                    />
+                                                <div
+                                                    className={styles.actionButton}
+                                                    onClick={() => setVocabularyType('vocabulary')}
+                                                >
+                                                    <MdGrade size={18} />
                                                 </div>
                                             </StatefulTooltip>
                                             <StatefulTooltip
@@ -2860,12 +2868,15 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                 placement='top'
                                             >
                                                 <div className={styles.actionButton} onClick={onCsvExport}>
-                                                    <TbCsv size={15} />
+                                                    <TbCsv size={18} />
                                                 </div>
                                             </StatefulTooltip>
                                             <StatefulTooltip content='Big Bang' showArrow placement='top'>
-                                                <div className={styles.actionButton}>
-                                                    <FcIdea size={15} onClick={() => setVocabularyType('article')} />
+                                                <div
+                                                    className={styles.actionButton}
+                                                    onClick={() => setVocabularyType('article')}
+                                                >
+                                                    <FcIdea size={18} />
                                                 </div>
                                             </StatefulTooltip>
                                         </>
@@ -2877,21 +2888,21 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                         {isLoading && (
                                             <Tooltip content={t('Stop')} placement='bottom'>
                                                 <div className={styles.actionButton} onClick={handleStopGenerating}>
-                                                    <RxStop size={15} />
+                                                    <RxStop size={18} />
                                                 </div>
                                             </Tooltip>
                                         )}
                                         {!isLoading && translatedText && (
                                             <Tooltip content={t('Retry')} placement='bottom'>
                                                 <div onClick={() => forceTranslate()} className={styles.actionButton}>
-                                                    <RxReload size={15} />
+                                                    <RxReload size={18} />
                                                 </div>
                                             </Tooltip>
                                         )}
                                         <Tooltip content={t('Speak')} placement='bottom'>
-                                            <div className={styles.actionButton}>
+                                            <div className={styles.actionButton} onClick={clickSpeakerIcon}>
                                                 <SpeakerIcon
-                                                    size={15}
+                                                    size={18}
                                                     divRef={editableTextSpeakingIconRef}
                                                     provider={settings.tts?.provider}
                                                     text={selectedWord ? selectedWord : editableText}
@@ -2958,7 +2969,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             <span>{errorMessage}</span>
                                             <Tooltip content={t('Retry')} placement='bottom'>
                                                 <div onClick={() => forceTranslate()} className={styles.actionButton}>
-                                                    <RxReload size={15} />
+                                                    <RxReload size={18} />
                                                 </div>
                                             </Tooltip>
                                         </div>
@@ -3106,9 +3117,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                                                         }
                                                                                     >
                                                                                         {isCollectedWord ? (
-                                                                                            <MdGrade size={15} />
+                                                                                            <MdGrade size={18} />
                                                                                         ) : (
-                                                                                            <MdOutlineGrade size={15} />
+                                                                                            <MdOutlineGrade size={18} />
                                                                                         )}
                                                                                     </div>
                                                                                 </StatefulTooltip>
@@ -3160,14 +3171,14 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                             onClick={() => forceTranslate()}
                                                             className={styles.actionButton}
                                                         >
-                                                            <RxReload size={15} />
+                                                            <RxReload size={18} />
                                                         </div>
                                                     </Tooltip>
                                                 )}
                                                 <Tooltip content={t('Speak')} placement='bottom'>
-                                                    <div className={styles.actionButton}>
+                                                    <div className={styles.actionButton} onClick={clickSpeakerIcon}>
                                                         <SpeakerIcon
-                                                            size={15}
+                                                            size={18}
                                                             provider={settings.tts?.provider}
                                                             text={translatedText}
                                                             lang={targetLang ?? 'en'}
@@ -3200,9 +3211,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                             }}
                                                         >
                                                             {isAutoCollectOn ? (
-                                                                <LuStar size={15} />
+                                                                <LuStar size={18} />
                                                             ) : (
-                                                                <LuStarOff size={15} />
+                                                                <LuStarOff size={18} />
                                                             )}
                                                         </div>
                                                     </Tooltip>
@@ -3218,7 +3229,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                             className={styles.actionButton}
                                                             onClick={handleInsertTranslatedText}
                                                         >
-                                                            <RxEnter size={15} />
+                                                            <RxEnter size={18} />
                                                         </div>
                                                     </Tooltip>
                                                 )}

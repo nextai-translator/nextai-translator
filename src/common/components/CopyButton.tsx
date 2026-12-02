@@ -20,7 +20,7 @@ export function CopyButton({ text, styles }: { text: string; styles: { actionBut
                     options={{ format: 'text/plain' }}
                 >
                     <div className={styles.actionButton}>
-                        <RxCopy size={13} />
+                        <RxCopy size={16} />
                     </div>
                 </CopyToClipboard>
             </div>
