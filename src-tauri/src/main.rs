@@ -655,6 +655,13 @@ fn main() {
 
             api.prevent_close();
         }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Moved(position),
+            ..
+        } if label == TRANSLATOR_WIN_NAME => {
+            windows::remember_translator_window_position(position);
+        }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen {
             has_visible_windows,

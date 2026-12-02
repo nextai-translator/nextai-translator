@@ -631,6 +631,92 @@ fn focus_translator_window(window: &tauri::WebviewWindow) {
     }
 }
 
+const TRANSLATOR_POSITION_FILE: &str = "translator-window-position.json";
+
+/// The translator window's latest position and when it got there, waiting to
+/// be written to disk.
+static PENDING_TRANSLATOR_POSITION: parking_lot::Mutex<
+    Option<(PhysicalPosition<i32>, std::time::Instant)>,
+> = parking_lot::Mutex::new(None);
+static TRANSLATOR_POSITION_SAVER_RUNNING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn translator_position_path() -> Option<std::path::PathBuf> {
+    let dir = APP_HANDLE
+        .get()?
+        .path()
+        .resolve(
+            "xyz.yetone.apps.openai-translator",
+            tauri::path::BaseDirectory::Config,
+        )
+        .ok()?;
+    Some(dir.join(TRANSLATOR_POSITION_FILE))
+}
+
+/// Remembers where the translator window is, so that with "Fixed Position"
+/// on it reopens there after the app is quit and started again. A drag sends
+/// a stream of moves; the position is written once the window has been still
+/// for half a second.
+pub fn remember_translator_window_position(position: PhysicalPosition<i32>) {
+    *PENDING_TRANSLATOR_POSITION.lock() = Some((position, std::time::Instant::now()));
+    if TRANSLATOR_POSITION_SAVER_RUNNING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let position = loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let mut pending = PENDING_TRANSLATOR_POSITION.lock();
+            match *pending {
+                Some((_, moved_at)) if moved_at.elapsed() < Duration::from_millis(500) => {}
+                _ => {
+                    TRANSLATOR_POSITION_SAVER_RUNNING.store(false, Ordering::Release);
+                    break pending.take().map(|(position, _)| position);
+                }
+            }
+        };
+        let Some(position) = position else { return };
+        // A minimized window on Windows reports (-32000, -32000).
+        let minimized = APP_HANDLE
+            .get()
+            .and_then(|handle| handle.get_webview_window(TRANSLATOR_WIN_NAME))
+            .map(|window| window.is_minimized().unwrap_or(false))
+            .unwrap_or(false);
+        if minimized {
+            return;
+        }
+        if let Some(path) = translator_position_path() {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let content = json!({ "x": position.x, "y": position.y }).to_string();
+            if let Err(e) = std::fs::write(&path, content) {
+                eprintln!("Error saving translator window position: {}", e);
+            }
+        }
+    });
+}
+
+/// The saved translator window position, if its title bar would still be on
+/// a connected display.
+fn saved_translator_window_position(
+    window: &tauri::WebviewWindow,
+) -> Option<PhysicalPosition<i32>> {
+    let content = std::fs::read_to_string(translator_position_path()?).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&content).ok()?;
+    let x = i32::try_from(value.get("x")?.as_i64()?).ok()?;
+    let y = i32::try_from(value.get("y")?.as_i64()?).ok()?;
+    let (title_x, title_y) = (x.saturating_add(60), y.saturating_add(10));
+    let on_screen = window.available_monitors().ok()?.iter().any(|monitor| {
+        let origin = monitor.position();
+        let size = monitor.size();
+        title_x >= origin.x
+            && title_y >= origin.y
+            && title_x < origin.x + size.width as i32
+            && title_y < origin.y + size.height as i32
+    });
+    on_screen.then(|| PhysicalPosition::new(x, y))
+}
+
 pub fn get_translator_window(
     center: bool,
     to_mouse_position: bool,
@@ -638,6 +724,13 @@ pub fn get_translator_window(
 ) -> tauri::WebviewWindow {
     let current_monitor = get_current_monitor();
     let handle = APP_HANDLE.get().unwrap();
+    let restore_previous_position = match config::get_config() {
+        Ok(config) => config.restore_previous_position.unwrap_or(false),
+        Err(e) => {
+            eprintln!("Error getting config: {}", e);
+            false
+        }
+    };
     let window = match handle.get_webview_window(TRANSLATOR_WIN_NAME) {
         Some(window) => {
             window.unminimize().unwrap();
@@ -663,15 +756,15 @@ pub fn get_translator_window(
             .visible(false)
             .focused(false);
 
-            build_window(builder)
-        }
-    };
-
-    let restore_previous_position = match config::get_config() {
-        Ok(config) => config.restore_previous_position.unwrap_or(false),
-        Err(e) => {
-            eprintln!("Error getting config: {}", e);
-            false
+            let window = build_window(builder);
+            if restore_previous_position {
+                if let Some(position) = saved_translator_window_position(&window) {
+                    if let Err(e) = window.set_position(position) {
+                        eprintln!("Error restoring translator window position: {}", e);
+                    }
+                }
+            }
+            window
         }
     };
 

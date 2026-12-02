@@ -23,7 +23,7 @@ import {
 } from '../lang'
 import { translate, TranslateMode } from '../translate'
 import { Select, Value, Option } from 'baseui-sd/select'
-import { RxCross2, RxEraser, RxEnter, RxReload, RxStop } from 'react-icons/rx'
+import { RxCross2, RxEnter, RxReload, RxStop } from 'react-icons/rx'
 import { LuStar, LuStarOff } from 'react-icons/lu'
 import { clsx } from 'clsx'
 import { Button } from 'baseui-sd/button'
@@ -2922,11 +2922,6 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             </div>
                                         </Tooltip>
                                         <CopyButton text={editableText} styles={styles}></CopyButton>
-                                        <Tooltip content={t('Clear input')} placement='bottom'>
-                                            <div className={styles.actionButton} onClick={clearInput}>
-                                                <RxEraser size={15} />
-                                            </div>
-                                        </Tooltip>
                                     </>
                                 )}
                             </div>
