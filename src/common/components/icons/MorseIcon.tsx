@@ -1,8 +1,16 @@
 import { IconBaseProps } from 'react-icons'
 import Logo from '@/common/assets/images/morse.svg?react'
+import { createUseStyles } from 'react-jss'
 
-// Morse's mark is a two-tone star, so we keep its own colours instead of
-// filling it with currentColor.
+const useStyles = createUseStyles({
+    icon: {
+        '& path': {
+            fill: 'currentColor',
+        },
+    },
+})
+
 export function MorseIcon(props: IconBaseProps) {
-    return <Logo aria-label='Morse' width={props.size} height={props.size} />
+    const styles = useStyles()
+    return <Logo aria-label='Morse' className={styles.icon} width={props.size} height={props.size} />
 }
