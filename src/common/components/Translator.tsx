@@ -2042,8 +2042,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
 
     const editableTextSpeakingIconRef = useRef<HTMLDivElement>(null)
 
-    const clearInput = () => {
-        setEditableText('')
+    const clearTranslation = () => {
         setTranslatedText('')
         setTranslateDeps((v) => {
             return {
@@ -2051,6 +2050,11 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                 text: '',
             }
         })
+    }
+
+    const clearInput = () => {
+        setEditableText('')
+        clearTranslation()
         editorRef.current?.focus()
     }
 
@@ -2737,7 +2741,14 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                         ? props.editorRows
                                                         : Math.min(Math.max(editableText.split('\n').length, 3), 12)
                                                 }
-                                                onChange={(e) => setEditableText(e.target.value)}
+                                                onChange={(e) => {
+                                                    setEditableText(e.target.value)
+                                                    // Emptying the input by hand clears the translation too,
+                                                    // the same as the clear button.
+                                                    if (!e.target.value) {
+                                                        clearTranslation()
+                                                    }
+                                                }}
                                                 onKeyDown={(e) => {
                                                     e.stopPropagation()
                                                     if (e.key !== 'Enter' || e.shiftKey) {
