@@ -572,7 +572,7 @@ const useStyles = createUseStyles({
         'height': '100vh',
         'boxSizing': 'border-box',
         'overflow': 'auto',
-        'paddingTop': isMacOS ? '82px !important' : '58px !important',
+        'paddingTop': isMacOS ? '82px' : '58px',
         'paddingBottom': '42px',
         'scrollbarWidth': 'none',
         '&::-webkit-scrollbar': {
@@ -882,6 +882,11 @@ function InnerTranslator(props: IInnerTranslatorProps) {
 
     const headerRef = useRef<HTMLDivElement>(null)
     const { width: headerWidth = 0 } = useResizeObserver<HTMLDivElement>({ ref: headerRef })
+    // The desktop header is fixed over the content, so the content starts below its full height.
+    const { height: headerOuterHeight = 0 } = useResizeObserver<HTMLDivElement>({
+        ref: headerRef,
+        box: 'border-box',
+    })
 
     const logoWithTextRef = useRef<LogoWithTextRef>(null)
 
@@ -1031,6 +1036,16 @@ function InnerTranslator(props: IInnerTranslatorProps) {
     }, [isTranslate])
 
     const { theme, themeType } = useTheme()
+    // The stock dark theme fills a primary button near-white, which glares at night (#1984).
+    const quietPrimaryButtonStyle =
+        themeType === 'dark'
+            ? {
+                  'backgroundColor': 'rgba(255, 255, 255, 0.2)',
+                  'color': theme.colors.contentPrimary,
+                  ':hover': { backgroundColor: 'rgba(255, 255, 255, 0.26)' },
+                  ':active': { backgroundColor: 'rgba(255, 255, 255, 0.32)' },
+              }
+            : undefined
 
     const styles = useStyles({
         theme,
@@ -2489,6 +2504,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                         flexDirection: 'row',
                                                         alignItems: 'center',
                                                         gap: '4px',
+                                                        ...(action.id === activateAction?.id
+                                                            ? quietPrimaryButtonStyle
+                                                            : undefined),
                                                     },
                                                 },
                                             }}
@@ -2607,6 +2625,11 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                             styles.popupCardContentContainer,
                             settings.enableBackgroundBlur && styles.popupCardContentContainerBackgroundBlur
                         )}
+                        style={
+                            isDesktopApp() && headerOuterHeight
+                                ? { paddingTop: Math.round(headerOuterHeight) }
+                                : undefined
+                        }
                     >
                         {settings?.apiURL === defaultAPIURL && (
                             <div>
@@ -2720,6 +2743,10 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                     Input: {
                                                         style: {
                                                             fontSize: `${settings.fontSize}px !important`,
+                                                            // A fixed 20px line height made the lines of a large
+                                                            // font overlap (#1984). !important for the same reason
+                                                            // as fontSize: the highlight layer's `font: inherit`.
+                                                            lineHeight: 'max(20px, 1.3em) !important',
                                                             padding: '4px 36px 4px 8px',
                                                             color:
                                                                 themeType === 'dark'
@@ -2819,6 +2846,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                                 fontWeight: 'normal',
                                                                 fontSize: '12px',
                                                                 padding: '4px 8px',
+                                                                ...quietPrimaryButtonStyle,
                                                             },
                                                         },
                                                     }}
@@ -3415,7 +3443,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             style={{
                                                 display: 'block',
                                             }}
-                                            size={15}
+                                            size={18}
                                         />
                                         {shouldShowPromotionNotification &&
                                             (openaiAPIKeyPromotion || settingsHeaderPromotion) &&
@@ -3447,7 +3475,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     onClick={goBack}
                                     className={navCan.back ? styles.actionButton : styles.actionButtonDisabled}
                                 >
-                                    <IoChevronBackOutline size={15} />
+                                    <IoChevronBackOutline size={18} />
                                 </div>
                             </Tooltip>
                             <Tooltip content={t('Forward')} placement='top'>
@@ -3455,7 +3483,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     onClick={goForward}
                                     className={navCan.forward ? styles.actionButton : styles.actionButtonDisabled}
                                 >
-                                    <IoChevronForwardOutline size={15} />
+                                    <IoChevronForwardOutline size={18} />
                                 </div>
                             </Tooltip>
                         </div>
@@ -3530,7 +3558,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             gap: 6,
                                         }}
                                     >
-                                        <MdHistory size={15} />
+                                        <MdHistory size={18} />
                                     </div>
                                 </Button>
                             </Tooltip>

@@ -14,7 +14,7 @@ use mouse_position::mouse_position::Mouse;
 use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tauri::{Emitter, Listener, LogicalPosition, Manager, PhysicalPosition};
+use tauri::{Emitter, Listener, LogicalPosition, Manager, PhysicalPosition, PhysicalSize};
 use tauri_plugin_updater::UpdaterExt;
 use tauri_specta::Event;
 use tokio::time::sleep;
@@ -410,6 +410,33 @@ pub fn checked_build<R: tauri::Runtime, M: tauri::Manager<R>>(
     }
 }
 
+/// Low enough for the translator window to fit, and stay resizable, on a short or highly scaled
+/// screen (#1984).
+const TRANSLATOR_MIN_HEIGHT: f64 = 400.0;
+
+/// Shrinks a window that is taller or wider than its monitor's work area, so that no edge sits
+/// under the taskbar or off the screen, where it could not be dragged (#1984).
+fn fit_window_to_work_area<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let (Ok(outer), Ok(inner)) = (window.outer_size(), window.inner_size()) else {
+        return;
+    };
+    let work_area = monitor.work_area().size;
+    let frame_width = outer.width.saturating_sub(inner.width);
+    let frame_height = outer.height.saturating_sub(inner.height);
+    let width = inner.width.min(work_area.width.saturating_sub(frame_width));
+    let height = inner
+        .height
+        .min(work_area.height.saturating_sub(frame_height));
+    if (width, height) != (inner.width, inner.height) {
+        if let Err(e) = window.set_size(PhysicalSize::new(width, height)) {
+            eprintln!("Error fitting the window to the screen: {}", e);
+        }
+    }
+}
+
 pub fn build_window<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder: tauri::WebviewWindowBuilder<'a, R, M>,
 ) -> tauri::WebviewWindow<R> {
@@ -750,13 +777,14 @@ pub fn get_translator_window(
             .title("NextAI Translator")
             .fullscreen(false)
             .inner_size(620.0, 700.0)
-            .min_inner_size(540.0, 600.0)
+            .min_inner_size(540.0, TRANSLATOR_MIN_HEIGHT)
             .resizable(true)
             .skip_taskbar(config.hide_the_icon_in_the_dock.unwrap_or(true))
             .visible(false)
             .focused(false);
 
             let window = build_window(builder);
+            fit_window_to_work_area(&window);
             if restore_previous_position {
                 if let Some(position) = saved_translator_window_position(&window) {
                     if let Err(e) = window.set_position(position) {
@@ -785,8 +813,10 @@ pub fn get_translator_window(
                     .to_physical(scale_factor);
         }
 
-        let monitor_physical_size = current_monitor.size();
-        let monitor_physical_position = current_monitor.position();
+        // Keep the window inside the work area, so its bottom edge never lands under the taskbar
+        // or the Dock, where it could not be dragged (#1984).
+        let monitor_physical_size = &current_monitor.work_area().size;
+        let monitor_physical_position = &current_monitor.work_area().position;
 
         let mut window_physical_position = mouse_physical_position;
         if mouse_physical_position.x + (window_physical_size.width as i32)
