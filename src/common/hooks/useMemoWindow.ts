@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/window'
+import { PhysicalPosition, PhysicalSize, currentMonitor } from '@tauri-apps/api/window'
 import { useEffect } from 'react'
 
 const POSITION_KEY_SUFFIX = '_position'
@@ -45,6 +45,15 @@ export const useMemoWindow = (props: WindowMemoProps) => {
                         let { height, width } = JSON.parse(storageSize)
                         height = Math.max(height, 800)
                         width = Math.max(width, 600)
+                        // Never taller or wider than the screen's work area: an edge under the
+                        // taskbar or off the screen cannot be dragged (#1984).
+                        const monitor = await currentMonitor()
+                        if (monitor) {
+                            const [outer, inner] = await Promise.all([appWindow.outerSize(), appWindow.innerSize()])
+                            const { width: areaWidth, height: areaHeight } = monitor.workArea.size
+                            width = Math.min(width, areaWidth - (outer.width - inner.width))
+                            height = Math.min(height, areaHeight - (outer.height - inner.height))
+                        }
                         await appWindow.setSize(new PhysicalSize(width, height))
                     }
                 } else {
