@@ -933,78 +933,86 @@ pub fn get_action_manager_window() -> tauri::WebviewWindow {
     window
 }
 
+/// Brings an open window to the front where it already is.
+fn raise_window(window: &tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    nudge_webview_visibility(window);
+}
+
+/// A new window is built hidden and its page shows it once it has rendered and been put in place,
+/// so it never flashes up blank (white) at one spot and then jumps to another (#1997). When the page
+/// has shown it, wake its webview as `raise_window` does; should the page never get that far, show
+/// the window anyway after a moment.
+fn show_when_rendered(window: &tauri::WebviewWindow) {
+    let window = window.clone();
+    std::thread::spawn(move || {
+        let step = std::time::Duration::from_millis(50);
+        for _ in 0..60 {
+            std::thread::sleep(step);
+            match window.is_visible() {
+                Ok(true) => {
+                    nudge_webview_visibility(&window);
+                    return;
+                }
+                Ok(false) => {}
+                // The window was closed before it was shown.
+                Err(_) => return,
+            }
+        }
+        raise_window(&window);
+    });
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn show_history_window() {
-    let window = get_history_window();
-    window.center().unwrap();
-    window.show().unwrap();
-    nudge_webview_visibility(&window);
-}
-
-pub fn get_history_window() -> tauri::WebviewWindow {
     let handle = APP_HANDLE.get().unwrap();
-    let window = match handle.get_webview_window(HISTORY_WIN_NAME) {
-        Some(window) => {
-            window.unminimize().unwrap();
-            window.set_focus().unwrap();
-            window
-        }
-        None => {
-            let builder = tauri::WebviewWindowBuilder::new(
-                handle,
-                HISTORY_WIN_NAME,
-                tauri::WebviewUrl::App("src/tauri/index.html".into()),
-            )
-            .title("NextAI Translator History")
-            .fullscreen(false)
-            .inner_size(760.0, 720.0)
-            .min_inner_size(660.0, 600.0)
-            .resizable(true)
-            .skip_taskbar(true)
-            .focused(true);
-
-            return build_window(builder);
-        }
-    };
-
-    window
+    if let Some(window) = handle.get_webview_window(HISTORY_WIN_NAME) {
+        raise_window(&window);
+        return;
+    }
+    let builder = tauri::WebviewWindowBuilder::new(
+        handle,
+        HISTORY_WIN_NAME,
+        tauri::WebviewUrl::App("src/tauri/index.html".into()),
+    )
+    .title("NextAI Translator History")
+    .fullscreen(false)
+    .inner_size(760.0, 720.0)
+    .min_inner_size(660.0, 600.0)
+    .resizable(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .focused(true);
+    // The page restores the size and place it was last left at, then shows it.
+    let window = build_window(builder);
+    show_when_rendered(&window);
 }
 
 pub fn show_settings_window() {
-    let window = get_settings_window();
-    window.center().unwrap();
-    window.show().unwrap();
-    nudge_webview_visibility(&window);
-}
-
-pub fn get_settings_window() -> tauri::WebviewWindow {
     let handle = APP_HANDLE.get().unwrap();
-    let window = match handle.get_webview_window(SETTINGS_WIN_NAME) {
-        Some(window) => {
-            window.unminimize().unwrap();
-            window.set_focus().unwrap();
-            window
-        }
-        None => {
-            let builder = tauri::WebviewWindowBuilder::new(
-                handle,
-                SETTINGS_WIN_NAME,
-                tauri::WebviewUrl::App("src/tauri/index.html".into()),
-            )
-            .title("NextAI Translator Settings")
-            .fullscreen(false)
-            .inner_size(660.0, 800.0)
-            .min_inner_size(660.0, 600.0)
-            .resizable(true)
-            .skip_taskbar(true)
-            .focused(true);
-
-            return build_window(builder);
-        }
-    };
-
-    window
+    if let Some(window) = handle.get_webview_window(SETTINGS_WIN_NAME) {
+        raise_window(&window);
+        return;
+    }
+    let builder = tauri::WebviewWindowBuilder::new(
+        handle,
+        SETTINGS_WIN_NAME,
+        tauri::WebviewUrl::App("src/tauri/index.html".into()),
+    )
+    .title("NextAI Translator Settings")
+    .fullscreen(false)
+    .inner_size(660.0, 800.0)
+    .min_inner_size(660.0, 600.0)
+    .resizable(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .focused(true);
+    let window = build_window(builder);
+    let _ = window.center();
+    show_when_rendered(&window);
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, specta::Type, tauri_specta::Event)]

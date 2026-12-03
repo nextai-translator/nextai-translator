@@ -2069,13 +2069,23 @@ export function InnerSettings({
 
     const styles = useStyles({ theme, themeType, isDesktopApp })
 
+    // On desktop the settings scroll in their own area below the header, so the header always spans
+    // the window, and a scrollbar coming and going with the tab's length never narrows it or shifts
+    // the page sideways (#1997).
+    const scrollerRef = useRef<HTMLDivElement>(null)
+
     const [isScrolledToBottom, setIsScrolledToBottom] = useState(false)
 
     useEffect(() => {
         if (!showFooter) {
             return undefined
         }
+        const scroller = scrollerRef.current
         const isOnBottom = () => {
+            if (isDesktopApp && scroller) {
+                return scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+            }
+
             const scrollTop = document.documentElement.scrollTop
 
             const windowHeight = window.innerHeight
@@ -2091,7 +2101,8 @@ export function InnerSettings({
             setIsScrolledToBottom(isOnBottom())
         }
 
-        window.addEventListener('scroll', onScroll)
+        const scrollTarget = isDesktopApp && scroller ? scroller : window
+        scrollTarget.addEventListener('scroll', onScroll)
         window.addEventListener('resize', onScroll)
         const observer = new MutationObserver(onScroll)
         observer.observe(document.body, {
@@ -2099,11 +2110,11 @@ export function InnerSettings({
             subtree: true,
         })
         return () => {
-            window.removeEventListener('scroll', onScroll)
+            scrollTarget.removeEventListener('scroll', onScroll)
             window.removeEventListener('resize', onScroll)
             observer.disconnect()
         }
-    }, [showFooter])
+    }, [showFooter, isDesktopApp])
 
     const [showBuyMeACoffee, setShowBuyMeACoffee] = useState(false)
 
@@ -2116,16 +2127,31 @@ export function InnerSettings({
     const { height: navHeight = 0 } = useResizeObserver<HTMLElement>({ ref: navRef, box: 'border-box' })
 
     useEffect(() => {
+        const scroller = scrollerRef.current
+        const scrollTarget = isDesktopApp && scroller ? scroller : window
         const onScroll = () => {
-            setIsScrolled(window.scrollY > 0)
+            setIsScrolled(isDesktopApp && scroller ? scroller.scrollTop > 0 : window.scrollY > 0)
         }
-        window.addEventListener('scroll', onScroll)
+        scrollTarget.addEventListener('scroll', onScroll)
         return () => {
-            window.removeEventListener('scroll', onScroll)
+            scrollTarget.removeEventListener('scroll', onScroll)
         }
-    }, [])
+    }, [isDesktopApp])
 
     const tabsOverrides = {
+        // The stock highlight eases in and out over 400ms, so it sets off slowly and trails the
+        // click; follow it at once instead (#1997).
+        TabHighlight: {
+            style: ({ $animate }: { $animate?: boolean }) =>
+                $animate
+                    ? {
+                          'transitionProperty': 'transform, width',
+                          'transitionDuration': '200ms',
+                          'transitionTimingFunction': 'cubic-bezier(.23, 1, .32, 1)',
+                          '@media (prefers-reduced-motion: reduce)': { transitionDuration: '0ms' },
+                      }
+                    : {},
+        },
         Root: {
             style: {
                 '& button:hover': {
@@ -2323,19 +2349,30 @@ export function InnerSettings({
 
     console.debug('render settings')
 
+    const headerOffset = navHeight ? Math.ceil(navHeight) : 127
+
     return (
         <div
+            ref={scrollerRef}
             style={{
-                paddingTop: utils.isBrowserExtensionOptions()
-                    ? undefined
-                    : navHeight
-                    ? Math.ceil(navHeight) + 9
-                    : '136px',
+                paddingTop: utils.isBrowserExtensionOptions() ? undefined : isDesktopApp ? 9 : headerOffset + 9,
                 paddingBottom: utils.isBrowserExtensionOptions() ? undefined : '32px',
                 background: isDesktopApp ? 'transparent' : theme.colors.backgroundPrimary,
                 minWidth: isDesktopApp ? 450 : 400,
                 maxHeight: utils.isUserscript() ? 'calc(100vh - 32px)' : undefined,
                 overflow: utils.isUserscript() ? 'auto' : undefined,
+                ...(isDesktopApp
+                    ? {
+                          position: 'fixed',
+                          top: headerOffset,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          overflowY: 'auto',
+                          scrollbarGutter: 'stable',
+                          boxSizing: 'border-box',
+                      }
+                    : {}),
             }}
             data-testid='settings-container'
         >
