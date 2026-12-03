@@ -27,8 +27,8 @@ async function collectJSONStream(chunks: string[]) {
 }
 
 describe('fetchSSE with isJSONStream', () => {
-    const a = { event_type: 'text-generation', text: 'Hel' }
-    const b = { event_type: 'text-generation', text: 'lo' }
+    const a = { event_type: 'text-generation', text: 'foo' }
+    const b = { event_type: 'text-generation', text: 'bar' }
     const c = { event_type: 'stream-end', is_finished: true }
 
     it('emits every object when one chunk holds several newline-delimited objects', async () => {
