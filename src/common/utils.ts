@@ -290,10 +290,13 @@ export const isUsingOpenAIOfficial = async () => {
     return settings.provider === 'ChatGPT' || (await isUsingOpenAIOfficialAPIEndpoint())
 }
 
-// js to csv
-export async function exportToCsv<T extends Record<string, string | number>>(filename: string, rows: T[]) {
-    if (!rows.length) return
-    filename += '.csv'
+// Quote a CSV field; a double quote inside it is written as two, otherwise
+// one quote in the text ends the field early and shifts every column after it.
+function toCsvField(value: unknown) {
+    return '"' + `${value}`.replace(/"/g, '""') + '"'
+}
+
+function buildCsv<T extends Record<string, string | number>>(rows: T[]) {
     const columns = Object.keys(rows[0])
     let csvFile = ''
     for (const key of columns) {
@@ -306,7 +309,7 @@ export async function exportToCsv<T extends Record<string, string | number>>(fil
             if (key === 'updatedAt') {
                 s += '\t' + `${row[key]}` + ','
             } else {
-                s += '"' + `${row[key]}` + '"' + ','
+                s += toCsvField(row[key]) + ','
             }
         }
         return s + '\r\n'
@@ -315,6 +318,14 @@ export async function exportToCsv<T extends Record<string, string | number>>(fil
     for (let i = 0; i < rows.length; i++) {
         csvFile += processRow(rows[i])
     }
+    return csvFile
+}
+
+// js to csv
+export async function exportToCsv<T extends Record<string, string | number>>(filename: string, rows: T[]) {
+    if (!rows.length) return
+    filename += '.csv'
+    const csvFile = buildCsv(rows)
 
     if (isDesktopApp()) {
         const { BaseDirectory, writeTextFile } = await import('@tauri-apps/plugin-fs')
@@ -326,7 +337,7 @@ export async function exportToCsv<T extends Record<string, string | number>>(fil
     } else {
         const link = document.createElement('a')
         if (link.download !== undefined) {
-            link.setAttribute('href', 'data:text/csv;charset=utf-8,ufeff' + encodeURIComponent(csvFile))
+            link.setAttribute('href', 'data:text/csv;charset=utf-8,' + encodeURIComponent('\ufeff' + csvFile))
             link.setAttribute('download', filename)
             // link.style.visibility = 'hidden'
             document.body.appendChild(link)
