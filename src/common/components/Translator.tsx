@@ -125,6 +125,8 @@ function genLangOptions(langs: [LangCode, string][]): Value {
         ]
     }, [] as Value)
 }
+const EDITOR_HEIGHT_KEY = 'translator_editor_height'
+
 const sourceLangOptions = genLangOptions(sourceLanguages)
 const targetLangOptions = genLangOptions(targetLanguages)
 
@@ -814,6 +816,34 @@ function InnerTranslator(props: IInnerTranslatorProps) {
         editor.focus()
         editor.spellcheck = false
     }, [props.uuid, showSettings])
+
+    // Keep the height the input box was dragged to with its resize grip across restarts (#1986).
+    useEffect(() => {
+        const editor = editorRef.current
+        if (!editor || !isDesktopApp()) {
+            return undefined
+        }
+        const saved = Number(localStorage.getItem(EDITOR_HEIGHT_KEY))
+        if (saved > 0) {
+            editor.style.height = `${Math.min(saved, Math.round(window.innerHeight * 0.7))}px`
+        }
+        let heightAtPress = 0
+        const onPointerDown = () => {
+            heightAtPress = editor.offsetHeight
+        }
+        const onPointerUp = () => {
+            if (heightAtPress && editor.style.height && editor.offsetHeight !== heightAtPress) {
+                localStorage.setItem(EDITOR_HEIGHT_KEY, String(editor.offsetHeight))
+            }
+            heightAtPress = 0
+        }
+        editor.addEventListener('pointerdown', onPointerDown)
+        window.addEventListener('pointerup', onPointerUp)
+        return () => {
+            editor.removeEventListener('pointerdown', onPointerDown)
+            window.removeEventListener('pointerup', onPointerUp)
+        }
+    }, [])
 
     useEffect(() => {
         if (!isTauri()) {

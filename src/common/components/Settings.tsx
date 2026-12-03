@@ -69,6 +69,7 @@ import { CUSTOM_MODEL_ID } from '../constants'
 import { filterModelOptions, isDatedModel, sortModelOptions } from './model-option-filter'
 import modelPickerStyles from './ModelPicker.module.css'
 import { isMacOS } from '../utils'
+import useResizeObserver from 'use-resize-observer'
 import NumberInput from './NumberInput'
 import { WebDAVSettings } from './WebDAVSettings'
 import { SettingsGroup, SettingsRow } from './SettingsRow'
@@ -2086,6 +2087,10 @@ export function InnerSettings({
 
     const [isScrolled, setIsScrolled] = useState(window.scrollY > 0)
 
+    // The header is fixed over the page, so the page starts below its real height (#1987).
+    const navRef = useRef<HTMLElement>(null)
+    const { height: navHeight = 0 } = useResizeObserver<HTMLElement>({ ref: navRef, box: 'border-box' })
+
     useEffect(() => {
         const onScroll = () => {
             setIsScrolled(window.scrollY > 0)
@@ -2315,7 +2320,11 @@ export function InnerSettings({
     return (
         <div
             style={{
-                paddingTop: utils.isBrowserExtensionOptions() ? undefined : '136px',
+                paddingTop: utils.isBrowserExtensionOptions()
+                    ? undefined
+                    : navHeight
+                    ? Math.ceil(navHeight) + 9
+                    : '136px',
                 paddingBottom: utils.isBrowserExtensionOptions() ? undefined : '32px',
                 background: isDesktopApp ? 'transparent' : theme.colors.backgroundPrimary,
                 minWidth: isDesktopApp ? 450 : 400,
@@ -2325,6 +2334,7 @@ export function InnerSettings({
             data-testid='settings-container'
         >
             <nav
+                ref={navRef}
                 style={{
                     position: utils.isBrowserExtensionOptions() ? 'sticky' : 'fixed',
                     left: 0,
@@ -2346,12 +2356,14 @@ export function InnerSettings({
                         alignItems: 'center',
                         color: isDarkTheme ? theme.colors.contentPrimary : '#333',
                         gap: 10,
-                        padding: '15px 25px 0 25px',
+                        // Clear the traffic lights on macOS; elsewhere the title bar is native (#1987).
+                        padding: `${isDesktopApp && isMacOS ? 32 : 14}px 25px 12px 25px`,
                     }}
                 >
                     <img width='22' src={utils.getAssetUrl(icon)} alt='logo' />
                     <h2
                         style={{
+                            margin: 0,
                             display: 'flex',
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -2713,7 +2725,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -2782,7 +2794,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -2867,7 +2879,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 required={values.provider === 'Kimi' && utils.isDesktopApp()}
@@ -2892,7 +2904,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                         </div>
                         <div
@@ -2923,7 +2935,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 required={values.provider === 'ChatGLM' && utils.isDesktopApp()}
@@ -2948,7 +2960,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                         </div>
                         <div
@@ -2978,7 +2990,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3018,7 +3030,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3058,7 +3070,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3146,13 +3158,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input
-                                    autoFocus={!openaiAPIKeyPromotion}
-                                    type='password'
-                                    size='compact'
-                                    name='apiKey'
-                                    onBlur={onBlur}
-                                />
+                                <Input type='password' size='compact' name='apiKey' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 compact
@@ -3227,7 +3233,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3314,7 +3320,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3354,7 +3360,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3394,7 +3400,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3434,7 +3440,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3474,7 +3480,7 @@ export function InnerSettings({
                                     </div>
                                 }
                             >
-                                <Input autoFocus type='password' size='compact' onBlur={onBlur} />
+                                <Input type='password' size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 inlineLabel
@@ -3501,7 +3507,7 @@ export function InnerSettings({
                                 label={t('API URL')}
                                 caption='The base URL of your LiteLLM proxy server, e.g. http://localhost:4000'
                             >
-                                <Input autoFocus size='compact' onBlur={onBlur} />
+                                <Input size='compact' onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 required={values.provider === 'LiteLLM'}

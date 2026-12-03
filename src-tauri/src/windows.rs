@@ -167,6 +167,7 @@ pub fn do_hide_translator_window() {
     if let Some(handle) = APP_HANDLE.get() {
         match handle.get_webview_window(TRANSLATOR_WIN_NAME) {
             Some(window) => {
+                flush_translator_window_position();
                 #[cfg(not(target_os = "macos"))]
                 {
                     window.hide().unwrap();
@@ -702,29 +703,50 @@ pub fn remember_translator_window_position(position: PhysicalPosition<i32>) {
             }
         };
         let Some(position) = position else { return };
-        // A minimized window on Windows reports (-32000, -32000).
-        let minimized = APP_HANDLE
+        // Only where the user put it: Windows moves a minimized window to
+        // (-32000, -32000), and moves hidden windows around while displays
+        // come and go, e.g. while signing in (#1986).
+        let user_placed = APP_HANDLE
             .get()
             .and_then(|handle| handle.get_webview_window(TRANSLATOR_WIN_NAME))
-            .map(|window| window.is_minimized().unwrap_or(false))
+            .map(|window| {
+                window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+            })
             .unwrap_or(false);
-        if minimized {
-            return;
-        }
-        if let Some(path) = translator_position_path() {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let content = json!({ "x": position.x, "y": position.y }).to_string();
-            if let Err(e) = std::fs::write(&path, content) {
-                eprintln!("Error saving translator window position: {}", e);
-            }
+        if user_placed {
+            write_translator_window_position(position);
         }
     });
 }
 
+fn write_translator_window_position(position: PhysicalPosition<i32>) {
+    if position.x <= -32000 || position.y <= -32000 {
+        return;
+    }
+    let Some(path) = translator_position_path() else {
+        return;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let content = json!({ "x": position.x, "y": position.y }).to_string();
+    if let Err(e) = std::fs::write(&path, content) {
+        eprintln!("Error saving translator window position: {}", e);
+    }
+}
+
+/// Writes a move that is still waiting out its half second, before the window
+/// is hidden and such moves stop counting.
+pub fn flush_translator_window_position() {
+    let pending = PENDING_TRANSLATOR_POSITION.lock().take();
+    if let Some((position, _)) = pending {
+        write_translator_window_position(position);
+    }
+}
+
 /// The saved translator window position, if its title bar would still be on
-/// a connected display.
+/// a connected display, moved as needed to bring the whole window inside that
+/// display's work area (#1986).
 fn saved_translator_window_position(
     window: &tauri::WebviewWindow,
 ) -> Option<PhysicalPosition<i32>> {
@@ -733,15 +755,36 @@ fn saved_translator_window_position(
     let x = i32::try_from(value.get("x")?.as_i64()?).ok()?;
     let y = i32::try_from(value.get("y")?.as_i64()?).ok()?;
     let (title_x, title_y) = (x.saturating_add(60), y.saturating_add(10));
-    let on_screen = window.available_monitors().ok()?.iter().any(|monitor| {
+    let monitors = window.available_monitors().ok()?;
+    let monitor = monitors.iter().find(|monitor| {
         let origin = monitor.position();
         let size = monitor.size();
         title_x >= origin.x
             && title_y >= origin.y
             && title_x < origin.x + size.width as i32
             && title_y < origin.y + size.height as i32
-    });
-    on_screen.then(|| PhysicalPosition::new(x, y))
+    })?;
+    let area = monitor.work_area();
+    let size = window.outer_size().ok()?;
+    let clamp = |at: i32, length: u32, start: i32, room: u32| {
+        // Windows draws a few pixels of invisible resize border around the frame,
+        // so a window flush with a screen edge sits slightly past it; leave that be.
+        let slack = 8;
+        let end = start + room as i32 - length as i32 + slack;
+        at.min(end).max(start - slack)
+    };
+    Some(PhysicalPosition::new(
+        clamp(x, size.width, area.position.x, area.size.width),
+        clamp(y, size.height, area.position.y, area.size.height),
+    ))
+}
+
+fn restore_translator_window_position(window: &tauri::WebviewWindow) {
+    if let Some(position) = saved_translator_window_position(window) {
+        if let Err(e) = window.set_position(position) {
+            eprintln!("Error restoring translator window position: {}", e);
+        }
+    }
 }
 
 pub fn get_translator_window(
@@ -760,6 +803,10 @@ pub fn get_translator_window(
     };
     let window = match handle.get_webview_window(TRANSLATOR_WIN_NAME) {
         Some(window) => {
+            // The system may have moved the window while it was hidden (#1986).
+            if restore_previous_position && !window.is_visible().unwrap_or(true) {
+                restore_translator_window_position(&window);
+            }
             window.unminimize().unwrap();
             if set_focus {
                 window.set_focus().unwrap();
@@ -786,11 +833,7 @@ pub fn get_translator_window(
             let window = build_window(builder);
             fit_window_to_work_area(&window);
             if restore_previous_position {
-                if let Some(position) = saved_translator_window_position(&window) {
-                    if let Err(e) = window.set_position(position) {
-                        eprintln!("Error restoring translator window position: {}", e);
-                    }
-                }
+                restore_translator_window_position(&window);
             }
             window
         }
