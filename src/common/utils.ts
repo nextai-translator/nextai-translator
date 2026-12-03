@@ -36,13 +36,19 @@ export const defaulti18n = 'en'
 
 export async function getApiKey(): Promise<string> {
     const settings = await getSettings()
-    const apiKeys = (settings.apiKeys ?? '').split(',').map((s) => s.trim())
+    const apiKeys = (settings.apiKeys ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
     return apiKeys[Math.floor(Math.random() * apiKeys.length)] ?? ''
 }
 
 export async function getAzureApiKey(): Promise<string> {
     const settings = await getSettings()
-    const apiKeys = (settings.azureAPIKeys ?? '').split(',').map((s) => s.trim())
+    const apiKeys = (settings.azureAPIKeys ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
     return apiKeys[Math.floor(Math.random() * apiKeys.length)] ?? ''
 }
 
