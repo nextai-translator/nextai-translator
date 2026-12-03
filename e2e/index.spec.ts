@@ -194,9 +194,9 @@ test('short settings choices work as keyboard-accessible segments and persist', 
     await modelOptions.hover()
     const pageScroll = await page.evaluate(() => window.scrollY)
     await page.mouse.wheel(0, 400)
-    // Let the browser deliver the wheel input and process any scroll chaining.
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll)
+    // At the end of the list the wheel goes on to scroll the page, so the pointer
+    // resting over the list never traps the page (#1987).
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(pageScroll)
     await modelOptions.evaluate((list) => list.style.removeProperty('max-height'))
 
     await modelInput.fill('4.1-mini')
