@@ -125,6 +125,8 @@ const fields = {
     liteLLMAPIURL: 'string',
     liteLLMAPIKey: 'string',
     liteLLMAPIModel: 'string',
+    morseAPIKey: 'string',
+    morseAPIModel: 'string',
     fontSize: 'number',
     uiFontSize: 'number',
     iconSize: 'number',
