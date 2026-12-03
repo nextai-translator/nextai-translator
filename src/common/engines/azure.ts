@@ -57,7 +57,10 @@ export class Azure extends AbstractOpenAI {
 
     async getAPIKey(): Promise<string> {
         const settings = await getSettings()
-        const apiKeys = (settings.azureAPIKeys ?? '').split(',').map((s) => s.trim())
+        const apiKeys = (settings.azureAPIKeys ?? '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
         const apiKey = apiKeys[Math.floor(Math.random() * apiKeys.length)] ?? ''
         return apiKey
     }
