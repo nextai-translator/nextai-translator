@@ -70,18 +70,22 @@ test('Chinese settings tabs stay on one line and shortcut recorders fit their ro
 
     for (const width of [584, 440]) {
         await page.setViewportSize({ width, height: 780 })
-        const tabs = await tablist.getByRole('tab').evaluateAll((elements) =>
-            elements.map((tab) => {
-                const range = document.createRange()
-                range.selectNodeContents(tab)
-                const text = [...tab.childNodes].find((child) => child.nodeType === Node.TEXT_NODE)
-                if (text) range.selectNodeContents(text)
-                const textLines = [...range.getClientRects()].filter((rect) => rect.height > 0).length
-                return { textLines, whiteSpace: getComputedStyle(tab).whiteSpace }
-            })
-        )
-        expect(tabs).toHaveLength(5)
-        expect(tabs.every(({ textLines, whiteSpace }) => textLines === 1 && whiteSpace === 'nowrap')).toBe(true)
+        // The resize re-renders the tab bar, so wait for it to settle instead of
+        // measuring the tabs mid-render, when they briefly have no layout.
+        await expect
+            .poll(() =>
+                tablist.getByRole('tab').evaluateAll((elements) =>
+                    elements.map((tab) => {
+                        const range = document.createRange()
+                        range.selectNodeContents(tab)
+                        const text = [...tab.childNodes].find((child) => child.nodeType === Node.TEXT_NODE)
+                        if (text) range.selectNodeContents(text)
+                        const textLines = [...range.getClientRects()].filter((rect) => rect.height > 0).length
+                        return `${textLines}:${getComputedStyle(tab).whiteSpace}`
+                    })
+                )
+            )
+            .toEqual(Array(5).fill('1:nowrap'))
         await shortcuts.click()
         for (const id of ['hotkey-recorder', 'display-window-hotkey-recorder']) {
             const recorder = page.getByTestId(id)
