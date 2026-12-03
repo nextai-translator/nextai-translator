@@ -14,6 +14,13 @@ import {
 import { FetchStreamTimings, markPerf, recordPerfServerTimings } from './perf'
 import { settingKeys } from './settings-schema'
 
+// Hotkeys used to be stored as 'ctrl-shift-y'; today they are 'ctrl+shift+y'.
+// Only convert the old separator, otherwise the '-' key in 'ctrl+-' becomes '+'.
+export function normalizeHotkey(hotkey: string | undefined): string {
+    const trimmed = hotkey?.trim() ?? ''
+    return trimmed.includes('+') ? trimmed : trimmed.replace(/-/g, '+')
+}
+
 export const defaultAPIURL = 'https://api.openai.com'
 export const defaultAPIURLPath = OPENAI_CHAT_COMPLETIONS_API_PATH
 export const defaultProvider = 'OpenAI'

@@ -308,7 +308,7 @@ async function main() {
 }
 
 export async function bindHotKey(hotkey_: string | undefined) {
-    const hotkey = hotkey_?.trim().replace(/-/g, '+')
+    const hotkey = utils.normalizeHotkey(hotkey_)
 
     if (!hotkey) {
         return

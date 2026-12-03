@@ -1281,8 +1281,8 @@ function HotkeyRecorder({ value, onChange, onBlur, testId }: IHotkeyRecorderProp
     useEffect(() => {
         if (value) {
             setHotKeys(
-                value
-                    .replace(/-/g, '+')
+                utils
+                    .normalizeHotkey(value)
                     .split('+')
                     .map((k) => k.trim())
                     .filter(Boolean)
