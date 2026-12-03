@@ -582,6 +582,41 @@ const useStyles = createUseStyles({
         },
         'mask': 'linear-gradient(180deg, #0000 58px, #000f 72px, #000f calc(100% - 60px), #0000 calc(100% - 40px));',
     },
+    // Desktop: the window holds still and only the translation scrolls, inside its own panel, so a
+    // scrollbar coming and going never shifts the toolbar and the input sideways (#1992).
+    'desktopContentContainer': {
+        height: '100vh',
+        boxSizing: 'border-box',
+        paddingBottom: '42px',
+        overflowY: 'auto',
+    },
+    'desktopTranslatedPanel': (props: IThemedStyleProps) => ({
+        flex: '1 1 auto',
+        minHeight: '96px',
+        display: 'flex',
+        flexDirection: 'column',
+        margin: '0 18px 12px',
+        padding: '22px 6px 6px 14px',
+        borderTop: 'none',
+        borderRadius: '10px',
+        background: props.themeType === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)',
+    }),
+    'desktopTranslatedBody': {
+        flex: '1 1 auto',
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+    },
+    'desktopTranslatedScroll': {
+        flex: '1 1 auto',
+        minHeight: 0,
+        paddingRight: '8px',
+        scrollbarGutter: 'stable',
+    },
+    'desktopActionButtons': {
+        flexShrink: 0,
+        paddingRight: '2px',
+    },
 })
 
 interface IActionStrItem {
@@ -1076,6 +1111,16 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                   ':active': { backgroundColor: 'rgba(255, 255, 255, 0.32)' },
               }
             : undefined
+
+    // The footer's icon buttons share the dimmer tone of the other icon buttons (#1992).
+    const footerIconButtonStyle = {
+        'zIndex': 1003,
+        'color': theme.colors.contentSecondary,
+        ':hover': {
+            color: theme.colors.contentPrimary,
+            backgroundColor: themeType === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
+        },
+    }
 
     const styles = useStyles({
         theme,
@@ -2398,7 +2443,8 @@ function InnerTranslator(props: IInnerTranslatorProps) {
             style={{
                 minHeight: vocabularyType !== 'hide' ? '600px' : undefined,
                 background: isDesktopApp() ? 'transparent' : theme.colors.backgroundPrimary,
-                paddingBottom: showSettings || settings.enableBackgroundBlur ? '0px' : '42px',
+                // On desktop the content container keeps the footer's room itself.
+                paddingBottom: showSettings || settings.enableBackgroundBlur || isDesktopApp() ? '0px' : '42px',
                 fontSize: settings.uiFontSize,
             }}
         >
@@ -2653,7 +2699,8 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                     <div
                         className={clsx(
                             styles.popupCardContentContainer,
-                            settings.enableBackgroundBlur && styles.popupCardContentContainerBackgroundBlur
+                            settings.enableBackgroundBlur && styles.popupCardContentContainerBackgroundBlur,
+                            isDesktopApp() && styles.desktopContentContainer
                         )}
                         style={
                             isDesktopApp() && headerOuterHeight
@@ -3008,7 +3055,10 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         </div>
                         {translateDeps.text !== '' && activateAction?.id === translateDeps.action?.id && (
                             <div
-                                className={styles.popupCardTranslatedContainer}
+                                className={clsx(
+                                    styles.popupCardTranslatedContainer,
+                                    isDesktopApp() && styles.desktopTranslatedPanel
+                                )}
                                 ref={translatedContainerRef}
                                 dir={translatedLanguageDirection}
                             >
@@ -3069,6 +3119,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     </>
                                 ) : (
                                     <div
+                                        className={clsx(isDesktopApp() && styles.desktopTranslatedBody)}
                                         style={{
                                             width: '100%',
                                         }}
@@ -3076,7 +3127,10 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                         <WordHoverProvider enabled={!isLoading} onOpenDetails={handleOpenWordDetails}>
                                             <div
                                                 ref={translatedContentRef}
-                                                className={styles.popupCardTranslatedContentContainer}
+                                                className={clsx(
+                                                    styles.popupCardTranslatedContentContainer,
+                                                    isDesktopApp() && styles.desktopTranslatedScroll
+                                                )}
                                                 style={{
                                                     fontSize: settings.fontSize,
                                                 }}
@@ -3232,7 +3286,13 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             </div>
                                         </WordHoverProvider>
                                         {translatedText && (
-                                            <div ref={actionButtonsRef} className={styles.actionButtonsContainer}>
+                                            <div
+                                                ref={actionButtonsRef}
+                                                className={clsx(
+                                                    styles.actionButtonsContainer,
+                                                    isDesktopApp() && styles.desktopActionButtons
+                                                )}
+                                            >
                                                 <div style={{ marginRight: 'auto' }} />
                                                 {!isLoading && (
                                                     <Tooltip content={t('Retry')} placement='bottom'>
@@ -3432,9 +3492,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                             kind='tertiary'
                             overrides={{
                                 Root: {
-                                    style: {
-                                        zIndex: 1003,
-                                    },
+                                    style: footerIconButtonStyle,
                                 },
                             }}
                             onClick={async (e) => {
@@ -3564,9 +3622,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     kind='tertiary'
                                     overrides={{
                                         Root: {
-                                            style: {
-                                                zIndex: 1003,
-                                            },
+                                            style: footerIconButtonStyle,
                                         },
                                     }}
                                     onClick={async (event) => {

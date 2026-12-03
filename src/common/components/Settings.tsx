@@ -1740,6 +1740,30 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
     )
 }
 
+// Defined once, outside any render: a component created inside a render is a new type every time,
+// so React would remount the whole tab bar and every panel on each re-render, e.g. while resizing.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function SettingsTabList(props: any) {
+    return (
+        <Grid behavior='fluid'>
+            <Cell span={12}>
+                <StyledTabList {...props} />
+            </Cell>
+        </Grid>
+    )
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function SettingsTabPanel(props: any) {
+    return (
+        <Grid>
+            <Cell span={[1, 2, 3]}>
+                <StyledTabPanel {...props} />
+            </Cell>
+        </Grid>
+    )
+}
+
 export function InnerSettings({
     onSave,
     showFooter = false,
@@ -2111,16 +2135,7 @@ export function InnerSettings({
         },
         TabList: {
             style: { overflowX: 'auto' },
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            component: function TabsListOverride(props: any) {
-                return (
-                    <Grid behavior='fluid'>
-                        <Cell span={12}>
-                            <StyledTabList {...props} />
-                        </Cell>
-                    </Grid>
-                )
-            },
+            component: SettingsTabList,
         },
     }
 
@@ -2129,16 +2144,7 @@ export function InnerSettings({
             style: {
                 padding: '0px',
             },
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            component: function TabsListOverride(props: any) {
-                return (
-                    <Grid>
-                        <Cell span={[1, 2, 3]}>
-                            <StyledTabPanel {...props} />
-                        </Cell>
-                    </Grid>
-                )
-            },
+            component: SettingsTabPanel,
         },
         ArtworkContainer: {
             style: { flexShrink: 0 },
@@ -3784,7 +3790,25 @@ export function InnerSettings({
                             marginRight: 'auto',
                         }}
                     />
-                    <Button isLoading={loading} size='mini' startEnhancer={<IoIosSave size={12} />}>
+                    <Button
+                        isLoading={loading}
+                        size='mini'
+                        startEnhancer={<IoIosSave size={12} />}
+                        overrides={{
+                            BaseButton: {
+                                // Same quiet fill as the translator's active buttons in the dark theme (#1985, #1992).
+                                style:
+                                    themeType === 'dark'
+                                        ? {
+                                              'backgroundColor': 'rgba(255, 255, 255, 0.2)',
+                                              'color': theme.colors.contentPrimary,
+                                              ':hover': { backgroundColor: 'rgba(255, 255, 255, 0.26)' },
+                                              ':active': { backgroundColor: 'rgba(255, 255, 255, 0.32)' },
+                                          }
+                                        : {},
+                            },
+                        }}
+                    >
                         {t('Save')}
                     </Button>
                 </div>
