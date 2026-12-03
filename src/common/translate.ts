@@ -257,11 +257,11 @@ export async function translate(query: TranslateQuery) {
                 rolePrompt = (query.action.rolePrompt ?? '')
                     .replace('${sourceLang}', sourceLangName)
                     .replace('${targetLang}', targetLangName)
-                    .replace('${text}', query.text)
+                    .replace('${text}', () => query.text)
                 commandPrompt = (query.action.commandPrompt ?? '')
                     .replace('${sourceLang}', sourceLangName)
                     .replace('${targetLang}', targetLangName)
-                    .replace('${text}', query.text)
+                    .replace('${text}', () => query.text)
                 if (query.action.outputRenderingFormat) {
                     commandPrompt =
                         `(Requirements: The output format must be ${query.action.outputRenderingFormat}) ` +
