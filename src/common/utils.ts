@@ -605,6 +605,8 @@ export function getAPIKeyForProvider(provider: string, settings: ISettings): str
             return settings.openRouterAPIKey
         case 'LiteLLM':
             return settings.liteLLMAPIKey
+        case 'AtlasCloud':
+            return settings.atlasCloudAPIKey
         case 'Moonshot':
             return settings.moonshotAPIKey
         case 'MiniMax':
