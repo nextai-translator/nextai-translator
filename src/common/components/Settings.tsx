@@ -3784,7 +3784,25 @@ export function InnerSettings({
                             marginRight: 'auto',
                         }}
                     />
-                    <Button isLoading={loading} size='mini' startEnhancer={<IoIosSave size={12} />}>
+                    <Button
+                        isLoading={loading}
+                        size='mini'
+                        startEnhancer={<IoIosSave size={12} />}
+                        overrides={{
+                            BaseButton: {
+                                // Same quiet fill as the translator's active buttons in the dark theme (#1985, #1992).
+                                style:
+                                    themeType === 'dark'
+                                        ? {
+                                              'backgroundColor': 'rgba(255, 255, 255, 0.2)',
+                                              'color': theme.colors.contentPrimary,
+                                              ':hover': { backgroundColor: 'rgba(255, 255, 255, 0.26)' },
+                                              ':active': { backgroundColor: 'rgba(255, 255, 255, 0.32)' },
+                                          }
+                                        : {},
+                            },
+                        }}
+                    >
                         {t('Save')}
                     </Button>
                 </div>
