@@ -384,14 +384,33 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
             return
         }
 
+        const buffer = prevJSONPartial + value
         try {
-            const parsedResponse = JSON.parse(prevJSONPartial + value)
+            const parsedResponse = JSON.parse(buffer)
             prevJSONPartial = ''
             onMessage(JSON.stringify(parsedResponse))
-        } catch (e) {
-            prevJSONPartial += value
             return
+        } catch (e) {
+            // Not one complete object: a chunk can also carry several newline-delimited objects
+            // (Cohere), or end in the middle of one. Parsing the whole buffer as one value failed
+            // for the rest of the stream in the first case.
         }
+        let pending = ''
+        for (const line of buffer.split('\n')) {
+            const candidate = pending + line
+            if (!candidate.trim()) {
+                continue
+            }
+            try {
+                onMessage(JSON.stringify(JSON.parse(candidate)))
+                pending = ''
+            } catch (e) {
+                // Lines are cut at '\n', which JSON forbids inside a string, so joining them back
+                // without it cannot change a value.
+                pending = candidate
+            }
+        }
+        prevJSONPartial = pending
     }
 
     const sseParser = createParser(async (event) => {
