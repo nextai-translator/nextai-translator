@@ -977,7 +977,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
     useLayoutEffect(() => {
         const handleResize = () => {
             const headerElem = headerRef.current
-            if (!headerElem) {
+            // While the settings are open the header is hidden and measures 0 wide. Keep the
+            // current layout instead of collapsing it and rebuilding it on the way back (#2002).
+            if (!headerElem || headerWidth === 0 || headerElem.getClientRects().length === 0) {
                 return
             }
             const logoWithTextElem = logoWithTextRef.current
