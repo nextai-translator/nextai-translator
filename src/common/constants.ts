@@ -21,6 +21,7 @@ export const providers = [
     'TeamoRouter',
     'OpenRouter',
     'LiteLLM',
+    'RapidMLX',
 ] as const
 
 export const builtinActionModes: { name: string; mode: Exclude<TranslateMode, 'big-bang'>; icon: string }[] = [
