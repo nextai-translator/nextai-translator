@@ -1,3 +1,4 @@
+import type { miniMaxM4ThinkingLevels } from './constants'
 import { Theme } from 'baseui-sd/theme'
 import { TranslateMode } from './translate'
 import { TTSProvider } from './tts/types'
@@ -70,6 +71,7 @@ export interface ISettings {
     miniMaxGroupID: string
     miniMaxAPIKey: string
     miniMaxAPIModel: string
+    miniMaxM4ThinkingLevel?: 'auto' | (typeof miniMaxM4ThinkingLevels)[number]
     miniMaxAPIURL: string
     geminiAPIURL: string
     geminiAPIKey: string
