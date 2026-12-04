@@ -94,8 +94,12 @@ func themed(view func(c *ui.Context), font string) func(c *ui.Context) {
 			t.Font = font
 		}
 		// The Tauri app's tooltips are Base Web's StatefulTooltip, which
-		// shows after the pointer rests 200ms (onMouseEnterDelay).
+		// shows after the pointer rests 200ms (onMouseEnterDelay), stays
+		// 200ms after it leaves (onMouseLeaveDelay), and always waits again
+		// for the next one.
 		t.TooltipDelay = bwTipDelay
+		t.TooltipHideDelay = bwTipHideDelay
+		t.TooltipWarm = -1
 		if t != *sysTheme {
 			// A theme stays the same one while it does not change.
 			if made == nil || *made != t {
@@ -111,20 +115,27 @@ func themed(view func(c *ui.Context), font string) func(c *ui.Context) {
 // titleTipDelay that of a title attribute's tip in Chromium
 // (kDefaultShowTooltipDelay) and GTK (gtk-tooltip-timeout).
 const (
-	bwTipDelay    = 200 * time.Millisecond
-	titleTipDelay = 500 * time.Millisecond
+	bwTipDelay     = 200 * time.Millisecond
+	bwTipHideDelay = 200 * time.Millisecond
+	titleTipDelay  = 500 * time.Millisecond
 )
 
 // withTipDelay builds fn, whose tooltips show after the pointer rests d on
-// their anchors instead of the window's delay.
+// their anchors instead of the window's delay. A title tip (d ==
+// titleTipDelay) hides as soon as the pointer leaves, as the browser's do.
 func withTipDelay(c *ui.Context, d time.Duration, fn func()) {
 	old := c.Theme()
-	if old.TooltipDelay == d {
+	hide := old.TooltipHideDelay
+	if d == titleTipDelay {
+		hide = 0
+	}
+	if old.TooltipDelay == d && old.TooltipHideDelay == hide {
 		fn()
 		return
 	}
 	t := *old
 	t.TooltipDelay = d
+	t.TooltipHideDelay = hide
 	c.SetTheme(&t)
 	defer c.SetTheme(old)
 	fn()

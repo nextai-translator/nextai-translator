@@ -26,4 +26,4 @@ tool github.com/egoist/mygo/cmd/mygo
 // The fork carries what the app needs ahead of upstream: tray menu
 // accelerators on Linux, highlighted text ranges, and Windows text,
 // scrolling and window sizes that match Chromium and Tao.
-replace github.com/egoist/mygo => github.com/nextai-translator/mygo v0.11.1-0.20261201205037-92bcd421df4b
+replace github.com/egoist/mygo => github.com/nextai-translator/mygo v0.11.2-0.20261204214212-29d1f5faab1e
