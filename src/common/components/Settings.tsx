@@ -240,27 +240,35 @@ function MiniMaxAPIURLSelector({ value, onChange, onBlur }: IMiniMaxAPIURLSelect
 }
 
 interface IThinkingLevelSelectorProps {
+    miniMaxM4?: boolean
     value?: string
     onChange?: (value: string) => void
     onBlur?: () => void
 }
 
-function ThinkingLevelSelector({ value, onChange, onBlur }: IThinkingLevelSelectorProps) {
+function ThinkingLevelSelector({ value, onChange, onBlur, miniMaxM4 = false }: IThinkingLevelSelectorProps) {
     const { t } = useTranslation()
 
     return (
         <SegmentedControl<string>
             aria-label={t('Thinking Level')}
-            value={value || 'medium'}
+            value={value || (miniMaxM4 ? 'auto' : 'medium')}
             onChange={(level) => {
                 onChange?.(level)
                 onBlur?.()
             }}
             onBlur={onBlur}
             options={[
+                ...(miniMaxM4 ? [{ id: 'auto', label: t('Provider default') }] : []),
                 { id: 'low', label: t('Low') },
                 { id: 'medium', label: t('Medium') },
                 { id: 'high', label: t('High') },
+                ...(miniMaxM4
+                    ? [
+                          { id: 'xhigh', label: t('Extra high') },
+                          { id: 'max', label: t('Maximum') },
+                      ]
+                    : []),
             ]}
         />
     )
@@ -1866,6 +1874,7 @@ export function InnerSettings({
     const [loading, setLoading] = useState(false)
     const { settings, setSettings } = useSettings()
     const [values, setValues] = useState<ISettings>(settings)
+    const isMiniMaxM4 = values.provider === 'MiniMax' && values.miniMaxAPIModel === 'MiniMax-M4'
     const [prevValues, setPrevValues] = useState<ISettings>(values)
 
     const valuesRef = useRef(values)
@@ -3451,6 +3460,15 @@ export function InnerSettings({
                                         apiKey={values.miniMaxAPIKey}
                                     />
                                 </FormItem>
+                                {isMiniMaxM4 && (
+                                    <FormItem
+                                        name='miniMaxM4ThinkingLevel'
+                                        label={t('Thinking Level')}
+                                        caption={t('MiniMax-M4 always thinks. Its default level is Maximum.')}
+                                    >
+                                        <ThinkingLevelSelector miniMaxM4 onBlur={onBlur} />
+                                    </FormItem>
+                                )}
                             </div>
                             <div
                                 style={{
@@ -3647,16 +3665,18 @@ export function InnerSettings({
                                     />
                                 </FormItem>
                             </div>
-                            <FormItem
-                                compact
-                                name='thinkingEnabled'
-                                label={t('Enable Thinking')}
-                                caption={t(
-                                    'Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.'
-                                )}
-                            >
-                                <MyCheckbox onBlur={onBlur} />
-                            </FormItem>
+                            {!isMiniMaxM4 && (
+                                <FormItem
+                                    compact
+                                    name='thinkingEnabled'
+                                    label={t('Enable Thinking')}
+                                    caption={t(
+                                        'Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.'
+                                    )}
+                                >
+                                    <MyCheckbox onBlur={onBlur} />
+                                </FormItem>
+                            )}
                         </SettingsGroup>
                         <SettingsGroup title={t('Translation preferences')} hidden={activeTab !== 'general'}>
                             <FormItem name='defaultTranslateMode' label={t('Default Action')}>

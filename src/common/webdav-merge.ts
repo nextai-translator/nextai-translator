@@ -26,6 +26,7 @@ export const webdavSettingKeys = [
     'miniMaxGroupID',
     'miniMaxAPIKey',
     'miniMaxAPIModel',
+    'miniMaxM4ThinkingLevel',
     'miniMaxAPIURL',
     'moonshotAPIKey',
     'moonshotAPIModel',
