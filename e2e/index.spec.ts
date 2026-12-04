@@ -70,18 +70,22 @@ test('Chinese settings tabs stay on one line and shortcut recorders fit their ro
 
     for (const width of [584, 440]) {
         await page.setViewportSize({ width, height: 780 })
-        const tabs = await tablist.getByRole('tab').evaluateAll((elements) =>
-            elements.map((tab) => {
-                const range = document.createRange()
-                range.selectNodeContents(tab)
-                const text = [...tab.childNodes].find((child) => child.nodeType === Node.TEXT_NODE)
-                if (text) range.selectNodeContents(text)
-                const textLines = [...range.getClientRects()].filter((rect) => rect.height > 0).length
-                return { textLines, whiteSpace: getComputedStyle(tab).whiteSpace }
-            })
-        )
-        expect(tabs).toHaveLength(5)
-        expect(tabs.every(({ textLines, whiteSpace }) => textLines === 1 && whiteSpace === 'nowrap')).toBe(true)
+        // The resize re-renders the tab bar, so wait for it to settle instead of
+        // measuring the tabs mid-render, when they briefly have no layout.
+        await expect
+            .poll(() =>
+                tablist.getByRole('tab').evaluateAll((elements) =>
+                    elements.map((tab) => {
+                        const range = document.createRange()
+                        range.selectNodeContents(tab)
+                        const text = [...tab.childNodes].find((child) => child.nodeType === Node.TEXT_NODE)
+                        if (text) range.selectNodeContents(text)
+                        const textLines = [...range.getClientRects()].filter((rect) => rect.height > 0).length
+                        return `${textLines}:${getComputedStyle(tab).whiteSpace}`
+                    })
+                )
+            )
+            .toEqual(Array(5).fill('1:nowrap'))
         await shortcuts.click()
         for (const id of ['hotkey-recorder', 'display-window-hotkey-recorder']) {
             const recorder = page.getByTestId(id)
@@ -194,9 +198,9 @@ test('short settings choices work as keyboard-accessible segments and persist', 
     await modelOptions.hover()
     const pageScroll = await page.evaluate(() => window.scrollY)
     await page.mouse.wheel(0, 400)
-    // Let the browser deliver the wheel input and process any scroll chaining.
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll)
+    // At the end of the list the wheel goes on to scroll the page, so the pointer
+    // resting over the list never traps the page (#1987).
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(pageScroll)
     await modelOptions.evaluate((list) => list.style.removeProperty('max-height'))
 
     await modelInput.fill('4.1-mini')

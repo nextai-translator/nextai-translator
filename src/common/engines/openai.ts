@@ -18,7 +18,10 @@ export class OpenAI extends AbstractOpenAI {
 
     async getAPIKey(): Promise<string> {
         const settings = await getSettings()
-        const apiKeys = (settings.apiKeys ?? '').split(',').map((s) => s.trim())
+        const apiKeys = (settings.apiKeys ?? '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
         const apiKey = apiKeys[Math.floor(Math.random() * apiKeys.length)] ?? ''
         return apiKey
     }

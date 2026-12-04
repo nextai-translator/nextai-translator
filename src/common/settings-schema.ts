@@ -1,4 +1,4 @@
-import { providers } from './constants'
+import { miniMaxM4ThinkingLevels, providers } from './constants'
 import type { ISettings } from './types'
 
 type Field = 'string' | 'boolean' | 'number' | ((value: unknown) => boolean) | { [key: string]: Field }
@@ -60,6 +60,7 @@ const fields = {
     miniMaxGroupID: 'string',
     miniMaxAPIKey: 'string',
     miniMaxAPIModel: 'string',
+    miniMaxM4ThinkingLevel: oneOf(['auto', ...miniMaxM4ThinkingLevels]),
     miniMaxAPIURL: 'string',
     moonshotAPIKey: 'string',
     moonshotAPIModel: 'string',

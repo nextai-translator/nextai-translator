@@ -279,7 +279,6 @@ export function TranslatorWindow() {
                 autoFocus
                 defaultShowSettings
                 editorRows={10}
-                containerStyle={{ paddingTop: settings.enableBackgroundBlur ? '' : '26px' }}
                 onSettingsSave={onSettingsSave}
                 onSettingsShow={onSettingsShow}
             />

@@ -38,7 +38,6 @@
     gap: 6px;
     max-height: 228px;
     overflow: auto;
-    overscroll-behavior: contain;
     padding: 2px;
 }
 

@@ -14,6 +14,13 @@ import {
 import { FetchStreamTimings, markPerf, recordPerfServerTimings } from './perf'
 import { settingKeys } from './settings-schema'
 
+// Hotkeys used to be stored as 'ctrl-shift-y'; today they are 'ctrl+shift+y'.
+// Only convert the old separator, otherwise the '-' key in 'ctrl+-' becomes '+'.
+export function normalizeHotkey(hotkey: string | undefined): string {
+    const trimmed = hotkey?.trim() ?? ''
+    return trimmed.includes('+') ? trimmed : trimmed.replace(/-/g, '+')
+}
+
 export const defaultAPIURL = 'https://api.openai.com'
 export const defaultAPIURLPath = OPENAI_CHAT_COMPLETIONS_API_PATH
 export const defaultProvider = 'OpenAI'
@@ -36,13 +43,19 @@ export const defaulti18n = 'en'
 
 export async function getApiKey(): Promise<string> {
     const settings = await getSettings()
-    const apiKeys = (settings.apiKeys ?? '').split(',').map((s) => s.trim())
+    const apiKeys = (settings.apiKeys ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
     return apiKeys[Math.floor(Math.random() * apiKeys.length)] ?? ''
 }
 
 export async function getAzureApiKey(): Promise<string> {
     const settings = await getSettings()
-    const apiKeys = (settings.azureAPIKeys ?? '').split(',').map((s) => s.trim())
+    const apiKeys = (settings.azureAPIKeys ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
     return apiKeys[Math.floor(Math.random() * apiKeys.length)] ?? ''
 }
 
@@ -284,10 +297,13 @@ export const isUsingOpenAIOfficial = async () => {
     return settings.provider === 'ChatGPT' || (await isUsingOpenAIOfficialAPIEndpoint())
 }
 
-// js to csv
-export async function exportToCsv<T extends Record<string, string | number>>(filename: string, rows: T[]) {
-    if (!rows.length) return
-    filename += '.csv'
+// Quote a CSV field; a double quote inside it is written as two, otherwise
+// one quote in the text ends the field early and shifts every column after it.
+function toCsvField(value: unknown) {
+    return '"' + `${value}`.replace(/"/g, '""') + '"'
+}
+
+function buildCsv<T extends Record<string, string | number>>(rows: T[]) {
     const columns = Object.keys(rows[0])
     let csvFile = ''
     for (const key of columns) {
@@ -300,7 +316,7 @@ export async function exportToCsv<T extends Record<string, string | number>>(fil
             if (key === 'updatedAt') {
                 s += '\t' + `${row[key]}` + ','
             } else {
-                s += '"' + `${row[key]}` + '"' + ','
+                s += toCsvField(row[key]) + ','
             }
         }
         return s + '\r\n'
@@ -309,6 +325,14 @@ export async function exportToCsv<T extends Record<string, string | number>>(fil
     for (let i = 0; i < rows.length; i++) {
         csvFile += processRow(rows[i])
     }
+    return csvFile
+}
+
+// js to csv
+export async function exportToCsv<T extends Record<string, string | number>>(filename: string, rows: T[]) {
+    if (!rows.length) return
+    filename += '.csv'
+    const csvFile = buildCsv(rows)
 
     if (isDesktopApp()) {
         const { BaseDirectory, writeTextFile } = await import('@tauri-apps/plugin-fs')
@@ -320,7 +344,7 @@ export async function exportToCsv<T extends Record<string, string | number>>(fil
     } else {
         const link = document.createElement('a')
         if (link.download !== undefined) {
-            link.setAttribute('href', 'data:text/csv;charset=utf-8,ufeff' + encodeURIComponent(csvFile))
+            link.setAttribute('href', 'data:text/csv;charset=utf-8,' + encodeURIComponent('\ufeff' + csvFile))
             link.setAttribute('download', filename)
             // link.style.visibility = 'hidden'
             document.body.appendChild(link)
@@ -378,14 +402,33 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
             return
         }
 
+        const buffer = prevJSONPartial + value
         try {
-            const parsedResponse = JSON.parse(prevJSONPartial + value)
+            const parsedResponse = JSON.parse(buffer)
             prevJSONPartial = ''
             onMessage(JSON.stringify(parsedResponse))
-        } catch (e) {
-            prevJSONPartial += value
             return
+        } catch (e) {
+            // Not one complete object: a chunk can also carry several newline-delimited objects
+            // (Cohere), or end in the middle of one. Parsing the whole buffer as one value failed
+            // for the rest of the stream in the first case.
         }
+        let pending = ''
+        for (const line of buffer.split('\n')) {
+            const candidate = pending + line
+            if (!candidate.trim()) {
+                continue
+            }
+            try {
+                onMessage(JSON.stringify(JSON.parse(candidate)))
+                pending = ''
+            } catch (e) {
+                // Lines are cut at '\n', which JSON forbids inside a string, so joining them back
+                // without it cannot change a value.
+                pending = candidate
+            }
+        }
+        prevJSONPartial = pending
     }
 
     const sseParser = createParser(async (event) => {

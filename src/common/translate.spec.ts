@@ -1,0 +1,42 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { translate, TranslateQuery } from './translate'
+import { getEngine } from './engines'
+import type { Action } from './internal-services/db'
+
+vi.mock('./engines', () => ({
+    getEngine: vi.fn(),
+}))
+
+vi.mock('./utils', () => ({
+    getSettings: vi.fn().mockResolvedValue({ provider: 'OpenAI' }),
+}))
+
+const sendMessage = vi.fn().mockResolvedValue(undefined)
+
+function createQuery(text: string, action: Partial<Action>): TranslateQuery {
+    return {
+        text,
+        detectFrom: 'en',
+        detectTo: 'fr',
+        action: { idx: 0, name: 'custom', ...action } as Action,
+        onMessage: vi.fn(),
+        onError: vi.fn(),
+        onFinish: vi.fn(),
+        signal: new AbortController().signal,
+    }
+}
+
+describe('translate custom action prompts', () => {
+    beforeEach(() => {
+        sendMessage.mockClear()
+        vi.mocked(getEngine).mockReturnValue({ sendMessage } as unknown as ReturnType<typeof getEngine>)
+    })
+
+    it('inserts the text into ${text} as is, even with $ replacement patterns', async () => {
+        const text = "price $$5 and $& and $` and $' and $1"
+        await translate(createQuery(text, { rolePrompt: 'Role: ${text}', commandPrompt: 'Command: ${text}' }))
+        const req = sendMessage.mock.calls[0][0]
+        expect(req.rolePrompt).toBe(`Role: ${text}`)
+        expect(req.commandPrompt).toBe(`Command: ${text}`)
+    })
+})
