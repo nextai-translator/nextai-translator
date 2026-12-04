@@ -142,3 +142,14 @@ func TestRunOpenAI(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Ported from src/common/translate.spec.ts: the text goes into ${text} as
+// is, $ replacement patterns included.
+func TestBuildCustomActionKeepsDollarPatterns(t *testing.T) {
+	text := "price $$5 and $& and $` and $' and $1"
+	p := Build(Query{Text: text, Source: "en", Target: "fr",
+		Action: store.Action{Name: "custom", RolePrompt: "Role: ${text}", CommandPrompt: "Command: ${text}"}})
+	if p.RolePrompt != "Role: "+text || p.CommandPrompt != "Command: "+text {
+		t.Fatalf("role %q command %q", p.RolePrompt, p.CommandPrompt)
+	}
+}

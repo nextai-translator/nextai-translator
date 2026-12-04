@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/nextai-translator/nextai-translator/desktop/internal/settings"
@@ -568,8 +569,18 @@ func newMiniMax(s settings.Settings, client *http.Client) *compat {
 	return &compat{
 		provider: MiniMax, client: client, url: MiniMaxAPIURL(s), path: chatCompletionsPath,
 		key: func() string { return s.MiniMaxAPIKey }, model: s.MiniMaxAPIModel, thinking: s.ThinkingEnabled,
+		baseBody: func(model string) map[string]any {
+			body := defaultBody(model)
+			// M4 always thinks; a chosen level goes out as reasoning_effort,
+			// "auto" (or none) leaves M4 its own default. Other models, an
+			// action's included, never get it.
+			if model == settings.MiniMaxM4Model && slices.Contains(settings.MiniMaxM4ThinkingLevels, s.MiniMaxM4ThinkingLevel) {
+				body["reasoning_effort"] = s.MiniMaxM4ThinkingLevel
+			}
+			return body
+		},
 		list: func(context.Context, string) ([]Model, error) {
-			return staticModels("MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"), nil
+			return staticModels("MiniMax-M3", settings.MiniMaxM4Model, "MiniMax-M2.7", "MiniMax-M2.7-highspeed"), nil
 		},
 	}
 }

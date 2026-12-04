@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/nextai-translator/nextai-translator/desktop/internal/settings"
 )
 
 // settingKeys are the settings that sync, in webdav-merge.ts's order:
@@ -11,7 +13,8 @@ import (
 var settingKeys = []string{
 	"automaticCheckForUpdates", "apiKeys", "apiURL", "apiURLPath", "apiModel", "provider", "chatgptModel",
 	"azureAPIKeys", "azureAPIURL", "azureAPIURLPath", "azureAPIModel", "azMaxWords",
-	"miniMaxGroupID", "miniMaxAPIKey", "miniMaxAPIModel", "miniMaxAPIURL", "moonshotAPIKey", "moonshotAPIModel",
+	"miniMaxGroupID", "miniMaxAPIKey", "miniMaxAPIModel", "miniMaxM4ThinkingLevel", "miniMaxAPIURL",
+	"moonshotAPIKey", "moonshotAPIModel",
 	"geminiAPIURL", "geminiAPIKey", "geminiAPIModel", "autoTranslate", "defaultTargetLanguage",
 	"writingTargetLanguage", "themeType", "i18n", "selectInputElementsText", "readSelectedWordsFromInputElementsText",
 	"disableCollectingStatistics", "autoCollect", "languageDetectionEngine", "customModelName", "thinkingEnabled",
@@ -109,6 +112,7 @@ var schema = func() map[string]field {
 		"noModelsAPISupport": b, "claudeThinking": b, "claudeThinkingLevel": oneOf("low", "medium", "high"),
 		"useCompactLookup": b,
 	}
+	m["miniMaxM4ThinkingLevel"] = oneOf(append([]string{"auto"}, settings.MiniMaxM4ThinkingLevels...)...)
 	return m
 }()
 

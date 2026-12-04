@@ -311,6 +311,44 @@ func TestMiniMaxEndpoint(t *testing.T) {
 	}
 }
 
+// Ported from the M4 cases of src/common/engines/minimax.spec.ts.
+func TestMiniMaxM4ThinkingLevel(t *testing.T) {
+	body := func(s settings.Settings, override string) map[string]any {
+		t.Helper()
+		f, client := fake(t, evChatStop)
+		s.MiniMaxAPIKey = "test-api-key"
+		req := testReq
+		req.ModelOverride = override
+		send(t, newMiniMax(s, nil).withClient(client), req)
+		return f.reqs[0].body
+	}
+	for _, level := range settings.MiniMaxM4ThinkingLevels {
+		// An action using M4, with thinking otherwise off.
+		b := body(settings.Settings{MiniMaxAPIModel: "MiniMax-M3", MiniMaxM4ThinkingLevel: level}, "MiniMax-M4")
+		if b["model"] != "MiniMax-M4" || b["reasoning_effort"] != level || b["stream"] != true {
+			t.Errorf("%s: %v", level, b)
+		}
+	}
+	for _, level := range []string{"", "auto", "bogus"} {
+		b := body(settings.Settings{MiniMaxAPIModel: "MiniMax-M4", MiniMaxM4ThinkingLevel: level}, "")
+		if _, ok := b["reasoning_effort"]; ok || b["model"] != "MiniMax-M4" {
+			t.Errorf("%q: M4 should keep its default: %v", level, b)
+		}
+	}
+	b := body(settings.Settings{MiniMaxAPIModel: "MiniMax-M4", MiniMaxM4ThinkingLevel: "max"}, "MiniMax-M3")
+	if _, ok := b["reasoning_effort"]; ok || b["model"] != "MiniMax-M3" {
+		t.Errorf("the M4 effort went to another model: %v", b)
+	}
+	ms, _ := newMiniMax(settings.Settings{}, nil).ListModels(context.Background(), "")
+	var ids []string
+	for _, m := range ms {
+		ids = append(ids, m.ID)
+	}
+	if !reflect.DeepEqual(ids, []string{"MiniMax-M3", "MiniMax-M4", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"}) {
+		t.Errorf("models %v", ids)
+	}
+}
+
 // Ported from the stream cases of src/common/engines/gemini.spec.ts.
 func TestGeminiStreamFinish(t *testing.T) {
 	for _, c := range []struct {

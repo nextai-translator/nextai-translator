@@ -138,7 +138,9 @@ func (s *Store) mergeWords(words []VocabularyItem) bool {
 // VocabularyCSV is the word book as exportToCsv (src/common/utils.ts)
 // writes it: a header of the keys, each followed by a comma, then a row per
 // word, its updatedAt behind a tab (so that a spreadsheet keeps it as text)
-// and the other fields quoted, lines ended by CRLF.
+// and the other fields quoted, a quote inside one doubled, lines ended by
+// CRLF. The desktop export has no byte order mark: the Tauri app wrote the
+// file with writeTextFile, and only the browser download starts with one.
 func VocabularyCSV(words []VocabularyItem) string {
 	if len(words) == 0 {
 		return ""
@@ -148,7 +150,9 @@ func VocabularyCSV(words []VocabularyItem) string {
 		b.WriteString(k + ",")
 	}
 	b.WriteString("\r\n")
-	q := func(v string) { b.WriteString(`"` + v + `",`) }
+	// toCsvField: one bare quote would end the field early and shift every
+	// column after it.
+	q := func(v string) { b.WriteString(`"` + strings.ReplaceAll(v, `"`, `""`) + `",`) }
 	for _, w := range words {
 		q(w.Word)
 		q(strconv.Itoa(w.ReviewCount))

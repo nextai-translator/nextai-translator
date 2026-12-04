@@ -11,6 +11,9 @@ func TestAccelerator(t *testing.T) {
 		"Option+Space":             "Alt+Space",
 		"shift+KeyD":               "Shift+D",
 		"F2":                       "F2",
+		"ctrl+-":                   "Ctrl+-",
+		"CommandOrControl+Shift+-": "CmdOrCtrl+Shift+-",
+		"ctrl+minus":               "Ctrl+-",
 	} {
 		if got, ok := Accelerator(in); !ok || got != want {
 			t.Errorf("Accelerator(%q) = %q %v, want %q", in, got, ok, want)
@@ -19,6 +22,21 @@ func TestAccelerator(t *testing.T) {
 	for _, in := range []string{"", "shift", "CommandOrControl+Shift", "a+b"} {
 		if got, ok := Accelerator(in); ok {
 			t.Errorf("Accelerator(%q) = %q, want refused", in, got)
+		}
+	}
+}
+
+// Ported from src/common/hotkey.spec.ts.
+func TestNormalizeHotkey(t *testing.T) {
+	for in, want := range map[string]string{
+		"ctrl+-":                   "ctrl+-",
+		"CommandOrControl+Shift+-": "CommandOrControl+Shift+-",
+		"ctrl-shift-y":             "ctrl+shift+y",
+		" alt+y ":                  "alt+y",
+		"":                         "",
+	} {
+		if got := NormalizeHotkey(in); got != want {
+			t.Errorf("NormalizeHotkey(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

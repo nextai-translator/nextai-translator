@@ -286,11 +286,11 @@ var comboKeys = map[string]string{
 }
 
 // parseCombo parses a stored hotkey ("shift+enter", "CommandOrControl+v",
-// "ctrl-alt-a") for goos: one key, which may be a modifier-free character,
+// "ctrl-alt-a", "ctrl+-") for goos: one key, which may be a modifier-free character,
 // with any modifiers.
 func parseCombo(combo, goos string) (keyCombo, error) {
 	var c keyCombo
-	parts := strings.FieldsFunc(strings.ReplaceAll(combo, "-", "+"), func(r rune) bool { return r == '+' })
+	parts := strings.FieldsFunc(NormalizeHotkey(combo), func(r rune) bool { return r == '+' })
 	for _, p := range parts {
 		name := strings.ToLower(strings.TrimSpace(p))
 		if name == "" {

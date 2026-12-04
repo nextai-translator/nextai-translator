@@ -28,6 +28,13 @@ const (
 	MiniMaxChinaAPIURL  = "https://api.minimaxi.com"
 )
 
+// MiniMaxM4Model is the MiniMax model that always thinks and takes a
+// thinking level; MiniMaxM4ThinkingLevels are the levels it accepts, in the
+// settings' order. "auto" (or no value) is the provider's default, Maximum.
+const MiniMaxM4Model = "MiniMax-M4"
+
+var MiniMaxM4ThinkingLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
 // The OpenAI model of a fresh install, and the default before it, which
 // OpenAI shuts down on 2026-12-11 (#1963).
 const (
@@ -86,7 +93,10 @@ type Settings struct {
 	MiniMaxGroupID  string `json:"miniMaxGroupID"`
 	MiniMaxAPIKey   string `json:"miniMaxAPIKey"`
 	MiniMaxAPIModel string `json:"miniMaxAPIModel"`
-	MiniMaxAPIURL   string `json:"miniMaxAPIURL"`
+	// MiniMaxM4ThinkingLevel is MiniMax-M4's reasoning effort: "" or
+	// "auto" for the provider's default, else one of MiniMaxM4ThinkingLevels.
+	MiniMaxM4ThinkingLevel string `json:"miniMaxM4ThinkingLevel,omitempty"`
+	MiniMaxAPIURL          string `json:"miniMaxAPIURL"`
 
 	GeminiAPIURL   string `json:"geminiAPIURL"`
 	GeminiAPIKey   string `json:"geminiAPIKey"`

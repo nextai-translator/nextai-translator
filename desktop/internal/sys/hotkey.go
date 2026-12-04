@@ -25,11 +25,23 @@ var keyNames = map[string]string{
 
 var modifierNames = map[string]bool{"CmdOrCtrl": true, "Cmd": true, "Super": true, "Ctrl": true, "Alt": true, "Shift": true}
 
+// NormalizeHotkey is normalizeHotkey (src/common/utils.ts): hotkeys used
+// to be stored as "ctrl-shift-y" and are "ctrl+shift+y" today. Only a hotkey
+// without a "+" has the old separator, otherwise the "-" key of "ctrl+-"
+// would become a "+".
+func NormalizeHotkey(hotkey string) string {
+	hotkey = strings.TrimSpace(hotkey)
+	if strings.Contains(hotkey, "+") {
+		return hotkey
+	}
+	return strings.ReplaceAll(hotkey, "-", "+")
+}
+
 // Accelerator turns a stored hotkey ("CommandOrControl+Shift+x",
-// "ctrl-alt-a") into a MyGo accelerator. It reports false for an empty
-// hotkey or one of modifiers only, which the old app refused too.
+// "ctrl-alt-a", "ctrl+-") into a MyGo accelerator. It reports false for an
+// empty hotkey or one of modifiers only, which the old app refused too.
 func Accelerator(hotkey string) (string, bool) {
-	parts := strings.FieldsFunc(strings.ReplaceAll(hotkey, "-", "+"), func(r rune) bool { return r == '+' })
+	parts := strings.FieldsFunc(NormalizeHotkey(hotkey), func(r rune) bool { return r == '+' })
 	var mods []string
 	key := ""
 	for _, p := range parts {

@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -76,6 +77,17 @@ func TestVocabularyCSV(t *testing.T) {
 		"\"apple\",\"2\",\"n. 苹果\",\t1700000000500,\"1700000000000\",\r\n"
 	if got != want {
 		t.Fatalf("csv =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// Ported from src/common/export-csv.spec.ts.
+func TestVocabularyCSVEscapesQuotes(t *testing.T) {
+	got := VocabularyCSV([]VocabularyItem{{Word: `say "foo"`, ReviewCount: 1, Description: `a "b" c`, UpdatedAt: "1", CreatedAt: "1"}})
+	if !strings.Contains(got, `"say ""foo""","1","a ""b"" c",`) {
+		t.Fatalf("csv %q", got)
+	}
+	if strings.Contains(got, "ufeff") || strings.HasPrefix(got, "\ufeff") {
+		t.Fatalf("csv starts with a byte order mark or its name: %q", got)
 	}
 }
 

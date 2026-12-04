@@ -23,6 +23,9 @@ func TestParseCombo(t *testing.T) {
 		{"ctrl+period", "windows", keyCombo{modCtrl, "."}},
 		{"F5", "windows", keyCombo{0, "f5"}},
 		{"shift+F12", "darwin", keyCombo{modShift, "f12"}},
+		// The minus key of a plus-separated hotkey (#1995).
+		{"ctrl+-", "windows", keyCombo{modCtrl, "-"}},
+		{"CommandOrControl+Shift+-", "darwin", keyCombo{modMeta | modShift, "-"}},
 	} {
 		got, err := parseCombo(tc.in, tc.goos)
 		if err != nil || got != tc.want {

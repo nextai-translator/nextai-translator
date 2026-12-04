@@ -90,12 +90,13 @@ func Targets() []Config {
 }
 
 // Get returns the language for code; an unknown code gives a config named
-// "Unknown", as getLangConfig does.
+// "Unknown" whose command names the code itself, as getLangConfig does.
 func Get(code string) Config {
 	if c, ok := byCode[code]; ok {
 		return c
 	}
-	return Config{Code: code, Name: "Unknown", NameEn: "Unknown"}
+	return Config{Code: code, Name: "Unknown", NameEn: "Unknown",
+		CommandPrompt: func(Config) string { return "Please translate to " + code }}
 }
 
 // Known reports whether code is in the list.

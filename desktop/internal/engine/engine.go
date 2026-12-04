@@ -123,19 +123,33 @@ func New(provider string, s settings.Settings, client *http.Client) (Engine, err
 	return nil, fmt.Errorf("unknown provider %q", provider)
 }
 
+// splitKeys is the keys of a comma-separated list, trimmed, without the
+// empty entries a trailing or doubled comma leaves.
+func splitKeys(keys string) []string {
+	var out []string
+	for _, k := range strings.Split(keys, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // pickKey picks one key from a comma-separated list, at random, as the TS
-// engines do to spread the load.
+// engines do to spread the load; "" when there is none.
 func pickKey(keys string) string {
-	parts := strings.Split(keys, ",")
-	for i := range parts {
-		parts[i] = strings.TrimSpace(parts[i])
+	parts := splitKeys(keys)
+	if len(parts) == 0 {
+		return ""
 	}
 	return parts[rand.IntN(len(parts))]
 }
 
 func firstKey(keys string) string {
-	k, _, _ := strings.Cut(keys, ",")
-	return strings.TrimSpace(k)
+	if parts := splitKeys(keys); len(parts) > 0 {
+		return parts[0]
+	}
+	return ""
 }
 
 func customOr(model, custom string) string {

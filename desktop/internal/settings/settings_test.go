@@ -98,3 +98,28 @@ func TestRawValuesAndSetRaw(t *testing.T) {
 		t.Fatalf("reopened %+v", st)
 	}
 }
+
+// miniMaxM4ThinkingLevel is absent until chosen, as in the TS app, where it
+// is undefined (the provider's default) and the schema refuses "".
+func TestMiniMaxM4ThinkingLevel(t *testing.T) {
+	s := open(t, nil)
+	if got := s.Get().MiniMaxM4ThinkingLevel; got != "" {
+		t.Fatalf("default %q", got)
+	}
+	if err := s.Save(s.Get()); err != nil {
+		t.Fatal(err)
+	}
+	if v := s.RawValues([]string{"miniMaxM4ThinkingLevel"})["miniMaxM4ThinkingLevel"]; v != nil {
+		t.Fatalf("saved %v before it was chosen", v)
+	}
+	if err := s.Update(func(st *Settings) { st.MiniMaxM4ThinkingLevel = "xhigh" }); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Get().MiniMaxM4ThinkingLevel; got != "xhigh" {
+		t.Fatalf("reopened %q", got)
+	}
+}
