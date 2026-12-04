@@ -27,16 +27,23 @@ type updaterState struct {
 	monkey      *ui.VideoPlayer // while it checks
 }
 
-// CheckForUpdates checks once in the background, and shows the updater when
-// there is a new version and automatic checks are on; then again every ten
-// minutes, quietly, as the Tauri app does.
+// CheckForUpdates checks in the background at startup and then every ten
+// minutes, as the Tauri app does, each time only while "Automatic check for
+// updates" is on, which it reads afresh each round; the tray's "Check for
+// updates" checks whatever it says (#2002). A new version found by the
+// check at startup shows the updater.
 func (a *App) CheckForUpdates() {
 	if !mygo.Updater.Enabled() {
 		return
 	}
 	go func() {
-		first := true
-		for {
+		for first := true; ; first = false {
+			if !first {
+				time.Sleep(10 * time.Minute)
+			}
+			if !a.Settings.Get().AutomaticCheckForUpdates {
+				continue
+			}
 			u, err := mygo.Updater.Check(context.Background())
 			a.post(func() {
 				if err != nil {
@@ -52,12 +59,10 @@ func (a *App) CheckForUpdates() {
 					a.OnUpdateFound(u != nil)
 				}
 			})
-			if first && err == nil && u != nil && a.Settings.Get().AutomaticCheckForUpdates {
+			if first && err == nil && u != nil {
 				time.Sleep(3 * time.Second)
 				a.post(a.OpenUpdater)
 			}
-			first = false
-			time.Sleep(10 * time.Minute)
 		}
 	}()
 }

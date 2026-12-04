@@ -111,8 +111,14 @@ type translatorState struct {
 	// bodyScroll and setScroll are where the translator's page and the
 	// settings in its place are scrolled.
 	bodyScroll, setScroll ui.ScrollState
-	// inScroll is where the input is scrolled.
-	inScroll ui.ScrollState
+	// inScroll is where the input is scrolled, outScroll the translation
+	// in its panel.
+	inScroll, outScroll ui.ScrollState
+	// headerH is how tall the last frame laid the header out, which the
+	// content under it takes from the window's height.
+	headerH float32
+	// place is the window's size and place waiting to be saved.
+	place placeState
 	// menuHot is whether the pointer is on the menu or its button, since
 	// menuSince: Base Web's hover popover opens and closes 200ms after.
 	menuHot, menuOnPanel bool
@@ -123,16 +129,20 @@ type translatorState struct {
 
 	sourceSel, targetSel shownLang
 	editorH              float32 // the input's height dragged by its grip, 0 for its rows
-	output               string
-	err                  string
-	running              bool
-	done                 bool
-	wordMode             bool
-	cancel               context.CancelFunc
-	gen                  int
-	copied               bool
-	stopped              bool   // the last run was stopped
-	selected             string // the words selected in the input
+	// editorLoaded is whether editorH was read back from the store, once
+	// as the Tauri translator mounts; gripMoved, whether the grip moved
+	// the input since it was pressed, for saving the height on release.
+	editorLoaded, gripMoved bool
+	output                  string
+	err                     string
+	running                 bool
+	done                    bool
+	wordMode                bool
+	cancel                  context.CancelFunc
+	gen                     int
+	copied                  bool
+	stopped                 bool   // the last run was stopped
+	selected                string // the words selected in the input
 	// inputPressed and inputFocused are the input's state the last frame,
 	// for taking the selected word when the pointer or the focus leaves.
 	inputPressed, inputFocused bool
@@ -311,6 +321,7 @@ func (a *App) HideTranslator() {
 	if a.translator == nil || a.translator.IsDestroyed() {
 		return
 	}
+	a.saveTranslatorPlace(true)
 	if mygoGOOS == "darwin" && !a.otherWindowShown() {
 		mygo.App.Hide()
 	}
@@ -352,23 +363,38 @@ func framed(o mygo.WindowOptions, titleBar int) mygo.WindowOptions {
 
 // ShowTranslator brings the translator up, by the pointer unless it should
 // keep its place.
-func (a *App) ShowTranslator(byPointer bool) {
+func (a *App) ShowTranslator(byPointer bool) { a.showTranslator(byPointer, true) }
+
+// ShowTranslatorForSelection brings the translator up for the text the
+// selection hotkey read: by the pointer unless it should keep its place,
+// inside the pointer's whole display, as
+// show_translator_window_with_selected_text_command places it again after
+// get_translator_window did inside the work area.
+func (a *App) ShowTranslatorForSelection() { a.showTranslator(true, false) }
+
+func (a *App) showTranslator(byPointer, work bool) {
 	s := a.Settings.Get()
-	if a.translator == nil || a.translator.IsDestroyed() {
+	created := a.translator == nil || a.translator.IsDestroyed()
+	if created {
+		width, height, sized := a.savedTranslatorSize(scaleOf(mygo.Screen.PrimaryDisplay().Bounds))
+		if !sized {
+			width, height = 620, 700
+		}
 		a.translator = mygo.NewWindow(framed(mygo.WindowOptions{
 			Title:       "NextAI Translator",
 			Content:     ui.View(themed(a.translatorView, uiFont)),
-			Width:       620,
-			Height:      700,
-			MinWidth:    540,
-			MinHeight:   600,
+			Width:       width,
+			Height:      height,
+			MinWidth:    translatorMinWidth,
+			MinHeight:   translatorMinHeight,
 			Hidden:      true,
 			AlwaysOnTop: s.Pinned,
 			SkipTaskbar: s.HideTheIconInTheDock,
-			StateKey:    "translator",
 			Transparent: blurOn(s) || pageWindowClear,
 			Vibrancy:    blurMaterial(s),
 		}, 30))
+		a.fitTranslator(sized)
+		a.watchTranslatorPlace()
 		a.translator.SetVisibleOnAllWorkspaces(true)
 		a.translator.OnFocus(func() {
 			a.tr.focusEditor = true
@@ -392,8 +418,12 @@ func (a *App) ShowTranslator(byPointer bool) {
 			}
 		})
 	}
-	if byPointer && !s.RestorePreviousPosition {
-		a.placeByPointer(a.translator)
+	switch {
+	case s.RestorePreviousPosition && (created || !a.translator.IsVisible()):
+		// The system may have moved the window while it was hidden (#1986).
+		a.restoreTranslatorPlace()
+	case byPointer && !s.RestorePreviousPosition:
+		a.placeByPointer(a.translator, work)
 	}
 	// Every time, not only when the translator was hidden: open behind
 	// the app the user selected text in, it would insert into whichever
@@ -438,11 +468,18 @@ func (a *App) MinimizeTranslator() {
 	}
 }
 
-// placeByPointer puts w's corner at the pointer, as the Tauri app did,
-// moved back inside the pointer's display.
-func (a *App) placeByPointer(w *mygo.Window) {
+// placeByPointer moves w's top-left corner to the pointer, as
+// get_translator_window does, keeping its bottom and right edges inside
+// the work area, where the taskbar or the Dock would not hide them
+// (#1984). Not work: inside the whole display, and its top and left too,
+// as position_translator_window_to_cursor does after the selection hotkey.
+func (a *App) placeByPointer(w *mygo.Window, work bool) {
 	p := mygo.Screen.CursorScreenPoint()
-	area := mygo.Screen.DisplayNearestPoint(p).Bounds
+	d := mygo.Screen.DisplayNearestPoint(p)
+	area := d.WorkArea
+	if !work {
+		area = d.Bounds
+	}
 	width, height := w.Size()
 	x, y := p.X, p.Y
 	if x+width > area.X+area.Width {
@@ -451,7 +488,9 @@ func (a *App) placeByPointer(w *mygo.Window) {
 	if y+height > area.Y+area.Height {
 		y = area.Y + area.Height - height
 	}
-	x, y = max(x, area.X), max(y, area.Y)
+	if !work {
+		x, y = max(x, area.X), max(y, area.Y)
+	}
 	w.SetPosition(x, y)
 }
 
@@ -459,6 +498,16 @@ func (a *App) placeByPointer(w *mygo.Window) {
 // in. On X11 the window manager would refuse it after a global hotkey or a
 // click on the selection icon, which are no input of this app's windows,
 // and keep the window behind that app.
+// raiseWindow brings an open window to the front where it is, as
+// raise_window does.
+func raiseWindow(w *mygo.Window) {
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Show()
+	focusWindow(w)
+}
+
 func focusWindow(w *mygo.Window) {
 	w.Focus()
 	if mygoGOOS == "linux" {

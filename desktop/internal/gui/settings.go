@@ -2,6 +2,7 @@ package gui
 
 import (
 	_ "embed"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +27,6 @@ type settingsState struct {
 	hotkeyErrs map[string]error
 	saveErr    string
 	scroll     ui.ScrollState // the window's page
-	keyFocused string         // the provider whose API key input took the focus
 	recorder   recorder       // the hotkey recorder recording
 
 	reveal   map[string]bool // passwords shown
@@ -45,13 +45,11 @@ type settingsState struct {
 
 // OpenSettings shows the settings window.
 func (a *App) OpenSettings() {
-	// The Tauri app centered the window each time it showed it and
-	// kept no size or position for it.
+	// The Tauri app centres a new window and keeps no size or position for
+	// it; an open one comes to the front where it is (#1997).
 	if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
-		a.settingsWin.Center()
+		raiseWindow(a.settingsWin)
 		a.noteSettingsScale()
-		a.settingsWin.Show()
-		focusWindow(a.settingsWin)
 		return
 	}
 	if !a.tr.settings { // the translator's form, when it shows its settings
@@ -161,7 +159,7 @@ func providerItems(s *settings.Settings, p string) []item {
 		if s.MiniMaxAPIURL == settings.MiniMaxChinaAPIURL {
 			page = "https://platform.minimaxi.com/user-center/basic-information/interface-key"
 		}
-		return []item{
+		items := []item{
 			{kind: itemSeg, label: T("API URL"), value: &s.MiniMaxAPIURL, required: true, def: settings.MiniMaxGlobalAPIURL,
 				seg: []segOpt{
 					{id: settings.MiniMaxGlobalAPIURL, label: T("Global"), title: "api.minimax.io"},
@@ -170,6 +168,12 @@ func providerItems(s *settings.Settings, p string) []item {
 			key("MiniMax API Key", &s.MiniMaxAPIKey, goTo(T("MiniMax page"), page, keyCap)),
 			model(&s.MiniMaxAPIModel),
 		}
+		if s.MiniMaxAPIModel == settings.MiniMaxM4Model {
+			// Its level, "Provider default" while none is picked (#2001).
+			items = append(items, item{kind: itemSeg, label: T("Thinking Level"), value: &s.MiniMaxM4ThinkingLevel, def: "auto",
+				seg: miniMaxM4LevelSegs(), cap: plain(T("MiniMax-M4 always thinks. Its default level is Maximum."))})
+		}
+		return items
 	case engine.Gemini:
 		return []item{
 			url(&s.GeminiAPIURL, nil, ""),
@@ -239,6 +243,23 @@ func levelSegs() []segOpt {
 	return []segOpt{{id: "low", label: T("Low")}, {id: "medium", label: T("Medium")}, {id: "high", label: T("High")}}
 }
 
+// isMiniMaxM4 is whether the settings use MiniMax-M4, which always thinks
+// at a level of its own.
+func isMiniMaxM4(s settings.Settings) bool {
+	return s.Provider == engine.MiniMax && s.MiniMaxAPIModel == settings.MiniMaxM4Model
+}
+
+// miniMaxM4LevelSegs are ThinkingLevelSelector's segments for
+// MiniMax-M4: the provider's default, then its levels.
+func miniMaxM4LevelSegs() []segOpt {
+	labels := map[string]string{"low": T("Low"), "medium": T("Medium"), "high": T("High"), "xhigh": T("Extra high"), "max": T("Maximum")}
+	segs := []segOpt{{id: "auto", label: T("Provider default")}}
+	for _, l := range settings.MiniMaxM4ThinkingLevels {
+		segs = append(segs, segOpt{id: l, label: labels[l]})
+	}
+	return segs
+}
+
 // keepRenewedTokens keeps the tokens an engine renewed while the settings
 // were open, unless the user typed new ones: the old refresh token would no
 // longer work.
@@ -293,9 +314,9 @@ func (a *App) settingsView(c *ui.Context) {
 		a.saveSettings(false)
 	}
 	ui.Column(c).Fill().TextColor(p.text).CaretColor(p.text).Children(func() {
-		// The page leaves its scroll bar's gutter see-through, as the
-		// Tauri window, transparent, does on Windows.
-		pageBackdrop(c, p.bg, pageGutter(&a.set.scroll))
+		// Only the form's box scrolls, so the document has no bar to leave
+		// see-through.
+		pageBackdrop(c, p.bg, 0)
 		a.settingsPage(c, p, &a.set.scroll)
 		a.settingsFooter(c, p, &a.set.scroll)
 	})
@@ -312,30 +333,59 @@ func (a *App) settingsDialogs(c *ui.Context, p palette) {
 	a.ttsNotifier(c, p)
 }
 
+// The settings header: the title row, 14 over it (32 on macOS, clear of
+// the traffic lights) and 12 under it (#1987), round the h2's 36.03, the
+// tabs' 48 and the highlight's bar's 5.
+const (
+	settingsTitleHeight = 36.03
+	settingsTabsHeight  = 48 + 5
+)
+
+func settingsTitleTop() float32 {
+	if overlayTitleBar {
+		return 32
+	}
+	return 14
+}
+
+// settingsNavHeight is the settings header's height.
+func settingsNavHeight() float32 {
+	return settingsTitleTop() + settingsTitleHeight + 12 + settingsTabsHeight
+}
+
 // settingsPage is InnerSettings: the header with the tabs and the form
-// under it, in the settings window or in place of the translator. The
-// page gives its scroll bar's gutter up as the Tauri page does, the
-// header with it.
+// under it, in the settings window or in place of the translator. On
+// desktop only the form scrolls, in a box from the header's height,
+// rounded up, to the window's bottom, so the header always spans the
+// window (#1997). The box keeps its bar's gutter whether or not the form
+// overflows (scrollbar-gutter: stable): on Windows the browser's standard
+// bar, which the page's scrollbar-color reaches and its scrollbar-width
+// does not.
 func (a *App) settingsPage(c *ui.Context, p palette, s *ui.ScrollState) {
 	d := &a.set.draft
 	w, _ := c.Size()
-	g := pageGutter(s)
-	nav := ui.Column(c).ZIndex(2).Padding(0, g, 0, 0)
-	// Base Web's shadow600 once the page is scrolled.
+	navH := settingsNavHeight()
+	nav := ui.Column(c.Key("settings-nav")).ZIndex(2).Height(navH)
+	// Base Web's shadow600 once the box is scrolled.
 	if s.Y > 0 {
 		nav.Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
 	}
 	nav.Children(func() {
-		a.settingsNav(c, p, w-g)
+		a.settingsNav(c, p, w)
 	})
-	sc := pageScroll(ui.Scroll(c.Key("settings-body")).Grow(1), s)
+	ui.Box(c).Height(float32(math.Ceil(float64(navH))) - navH)
+	var g float32
+	sc := ui.Scroll(c.Key("settings-body")).Grow(1).TrackScroll(s)
+	if mygoGOOS == "windows" {
+		g = browserBarWidth
+		browserBars(sc, ui.Color{})
+	}
 	sc.Children(func() {
-		ui.Column(c).Padding(0, g, 0, 0).Children(func() {
+		ui.Column(c).Padding(9, g, 32, 0).Children(func() {
 			a.promotionEffects(d.Provider)
 			a.headerPromotion(c, p, d.I18n)
-			// The form's 20 25, less the nav's .4 over the page's 136, and
-			// the page's 32 under it.
-			ui.Column(c).Padding(19.6, 25, 52, 25).Children(func() {
+			// The form's 20 25.
+			ui.Column(c).Padding(20, 25).Children(func() {
 				switch a.set.tab {
 				case 0:
 					a.generalSettings(c, p, d)
@@ -353,7 +403,13 @@ func (a *App) settingsPage(c *ui.Context, p palette, s *ui.ScrollState) {
 			})
 		})
 	})
-	pageArrows(c, sc, s)
+	// The arrows run to the window's bottom, under the footer.
+	if g > 0 && s.MaxY >= .5 {
+		r := sc.LayoutBounds()
+		ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Children(func() {
+			browserBarArrows(c, true, false, ui.Color{})
+		})
+	}
 }
 
 func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
@@ -370,13 +426,14 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 	if p.dark {
 		head, tabFg, hover, active = p.text, p.text, ui.RGBA(255, 255, 255, .08), ui.RGBA(255, 255, 255, .12)
 	}
-	ui.Column(c).Height(136.4).Clip().Children(func() {
+	ui.Column(c).Height(settingsNavHeight()).Clip().Children(func() {
 		bw, bh := ui.ImageSize(beams)
 		ui.Image(c, beams).Absolute().Top(0).Left((w-bw)/2).Size(bw, bh)
 		if p.dark {
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(24, 24, 24, .88))
 		}
-		ui.Row(c).ZIndex(1).Height(83.4).Padding(15, 25, 0, 25).Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
+		top := settingsTitleTop()
+		ui.Row(c).ZIndex(1).Height(top+settingsTitleHeight+12).Padding(top, 25, 12, 25).Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
 			ui.Image(c, logo).Size(22, 22)
 			title := ui.Row(c).Gap(6).AlignItems(ui.Center)
 			if mygoGOOS == "windows" {
@@ -439,11 +496,15 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 			x += tw
 		}
 		ui.Box(c).ZIndex(1).Height(5).Background(bar).Children(func() {
-			// Base Web's highlight slides to the tab picked in 400ms on its
-			// easeInOutQuintic: the Tauri app's, kept over the shorter
-			// motion the rest of the app uses.
+			// The highlight follows the tab picked in 200ms, eased out, in
+			// place of Base Web's 400ms easeInOutQuintic, which trailed the
+			// click; at once with reduced motion (#1997).
+			move := 200 * time.Millisecond
+			if c.Preferences().ReduceMotion {
+				move = 0
+			}
 			ui.Box(c.Key("highlight")).Absolute().Top(0).Left(x).Size(widths[a.set.tab], 5).Background(line).
-				Transition(ui.ElementTransition{Duration: 400 * time.Millisecond, Ease: ui.CubicBezier(.86, 0, .07, 1),
+				Transition(ui.ElementTransition{Duration: move, Ease: ui.CubicBezier(.23, 1, .32, 1),
 					Position: true, Size: true})
 		})
 	})
@@ -469,7 +530,6 @@ func settingsTabWidths(c *ui.Context, width float32, labels []string) []float32 
 }
 
 func (a *App) settingsFooter(c *ui.Context, p palette, sc *ui.ScrollState) {
-	gutter := pageGutter(sc)
 	// rgba(255,255,255,.65) or rgba(31,31,31,.65) over the page, with a
 	// 20px backdrop blur.
 	bg := ui.RGBA(255, 255, 255, .65)
@@ -480,11 +540,14 @@ func (a *App) settingsFooter(c *ui.Context, p palette, sc *ui.ScrollState) {
 	if p.dark {
 		line = ui.RGBA(255, 255, 255, .06)
 	}
-	// The actions sit 7 over the window's bottom, apart from the bar.
-	bar := ui.Row(c).Absolute().Left(0).Right(gutter).Bottom(0).Height(42).Padding(0, 25, 7, 25).Gap(10).AlignItems(ui.End).
+	// The bar spans the window, over the end of the form's box and its
+	// bar; the actions sit 7 over the window's bottom and 25 from its
+	// right, apart from the bar.
+	bar := ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(42).Padding(0, 25, 7, 25).Gap(10).AlignItems(ui.End).
 		Material(frosted{20, bg}).BorderWidth(1, 0, 0, 0).BorderColor(line)
-	// Base Web's shadow700, while the form goes on under the bar.
-	if sc.Y < sc.MaxY-.5 {
+	// Base Web's shadow700, until the form's box is scrolled to within a
+	// pixel of its end.
+	if sc.Y < sc.MaxY-1 {
 		bar.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .16))
 	}
 	bar.Children(func() {
@@ -505,7 +568,7 @@ func (a *App) saveButton(c *ui.Context, p palette, inline bool) ui.Element {
 	// 0.95em on a 1.25 line.
 	b := ui.Row(c.Key("save")).Height(ctlSize).Padding(0, 10).Gap(12).Radius(8).AlignItems(ui.Center).
 		Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Save"))
-	bwPrimary(b, p, false)
+	quietPrimary(b, p)
 	b.Children(func() {
 		ui.Icon(c, riIoIosSave).Size(12, 12)
 		t := ui.Text(c, T("Save")).FontSize(ctlFont).LineHeight(ctlLH).FontWeight(500)
@@ -651,10 +714,13 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 				func(v string) { providerIcon(c, p, v) }, look)
 		})
 		a.providerSettings(c, p, d)
-		settingsRow(c, p, "thinking", T("Enable Thinking"), rowOpts{compact: true,
-			cap: plain(T("Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks."))}, func() {
-			rowCheckbox(c, p, "thinking", &d.ThinkingEnabled)
-		})
+		// MiniMax-M4 always thinks (#2001).
+		if !isMiniMaxM4(*d) {
+			settingsRow(c, p, "thinking", T("Enable Thinking"), rowOpts{compact: true,
+				cap: plain(T("Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks."))}, func() {
+				rowCheckbox(c, p, "thinking", &d.ThinkingEnabled)
+			})
+		}
 	})
 	// Nop, then every action: a built-in one by its mode, another by its
 	// id.
@@ -762,8 +828,6 @@ func (a *App) providerSettings(c *ui.Context, p palette, d *settings.Settings) {
 	if a.set.reveal == nil {
 		a.set.reveal = map[string]bool{}
 	}
-	promo, _ := a.openAIPromo()
-	focused := false
 	for _, it := range items {
 		key := d.Provider + it.label
 		o := rowOpts{required: it.required, cap: it.cap}
@@ -803,19 +867,10 @@ func (a *App) providerSettings(c *ui.Context, p palette, d *settings.Settings) {
 				if secret {
 					r = &reveal
 				}
-				in := rowInput(c, p, key, it.value, secret, r, it.hint)
+				// No input takes the focus as it mounts: the key inputs'
+				// autoFocus scrolled the page to them (#1987).
+				rowInput(c, p, key, it.value, secret, r, it.hint)
 				a.set.reveal[key] = reveal
-				// The Tauri key inputs' autoFocus as they mount: LiteLLM's
-				// URL, OpenAI's key unless a promotion shows, and the other
-				// providers' first key.
-				first := !focused && (secret || d.Provider == engine.LiteLLM)
-				focused = focused || first
-				if first && a.set.keyFocused != d.Provider {
-					a.set.keyFocused = d.Provider
-					if d.Provider != engine.OpenAI || promo == nil {
-						in.Focus()
-					}
-				}
 			})
 		}
 	}

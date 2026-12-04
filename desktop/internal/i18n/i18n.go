@@ -3,7 +3,7 @@
 // English text to its translation, so a missing key shows the English.
 package i18n
 
-//go:generate sh -c "for d in ../../../src/common/i18n/locales/*/; do cp \"$d/translation.json\" \"locales/$(basename $d).json\"; done"
+//go:generate sh -c "for d in ../../../src/common/i18n/locales/*/; do cp \"${DOLLAR}d/translation.json\" \"locales/$(basename ${DOLLAR}d).json\"; done"
 
 import (
 	"embed"

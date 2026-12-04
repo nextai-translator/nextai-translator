@@ -424,6 +424,25 @@ func bwPrimary(b ui.Element, p palette, loading bool) ui.Element {
 	return b
 }
 
+// quietPrimary is bwPrimary in the light theme. In the dark one it gives
+// b the quiet fill of the translator's active buttons and the Save button
+// (#1984): white at .2 over the page, .26 under the pointer and .32
+// pressed, in contentPrimary, where Base Web fills it near-white.
+func quietPrimary(b ui.Element, p palette) ui.Element {
+	if !p.dark {
+		return bwPrimary(b, p, false)
+	}
+	b.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
+	alpha := float32(.2)
+	switch {
+	case b.Pressed():
+		alpha = .32
+	case b.Hovered():
+		alpha = .26
+	}
+	return b.Background(ui.RGBA(255, 255, 255, alpha)).TextColor(p.text)
+}
+
 // bwMenuShadow is the shadow of a Base Web menu in its popover: the
 // popover's body and the list in it each cast the same one.
 func bwMenuShadow(e ui.Element) ui.Element {

@@ -58,8 +58,9 @@ func (a *App) translatorView(c *ui.Context) {
 			a.tr.card.hide()
 		}
 	}
-	w, _ := c.Size()
-	bg, footerPad := p.bg, float32(0)
+	w, h := c.Size()
+	a.loadEditorHeight(h)
+	bg := p.bg
 	if blurOn(s) {
 		bg = ui.Color{}
 	}
@@ -68,12 +69,13 @@ func (a *App) translatorView(c *ui.Context) {
 		// InnerSettings in place of the translator, under the
 		// translator's footer, with the form's Save over its right.
 		ui.Column(c).Fill().TextColor(p.text).CaretColor(p.text).FontSize(float32(s.UIFontSize)).Children(func() {
-			g := pageGutter(&a.tr.setScroll)
-			pageBackdrop(c, bg, g)
+			// Only the form's box scrolls, so the footer and Save, fixed
+			// over it, take the window's width.
+			pageBackdrop(c, bg, 0)
 			a.settingsPage(c, p, &a.tr.setScroll)
-			ui.Box(c).Absolute().Left(0).Right(g).Bottom(0).Children(func() { a.footer(c, p, s) })
+			ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Children(func() { a.footer(c, p, s) })
 			if a.set.tab != syncTab {
-				a.saveButton(c, p, true).Absolute().Right(25 + g).Bottom(7)
+				a.saveButton(c, p, true).Absolute().Right(25).Bottom(7)
 			}
 		})
 		if overlayTitleBar {
@@ -83,14 +85,33 @@ func (a *App) translatorView(c *ui.Context) {
 		toastViewport(c, &a.tr.toasts)
 		return
 	}
-	g := pageGutter(&a.tr.bodyScroll)
+	// The page holds still under its fixed header and footer: only the
+	// content between them scrolls, in a box of its own with the
+	// browser's standard bar on Windows (desktopContentContainer), and the
+	// translation in its panel, which takes the rest of the box (#1992).
+	g := float32(0)
+	if mygoGOOS == "windows" && a.tr.bodyScroll.MaxY >= .5 {
+		g = browserBarWidth
+	}
 	ui.Column(c).Fill().TextColor(p.text).CaretColor(p.text).FontSize(float32(s.UIFontSize)).Children(func() {
-		pageBackdrop(c, bg, g)
-		ui.Column(c).Padding(0, g, 0, 0).Children(func() { a.header(c, p, w-g) })
-		sc := pageScroll(ui.Scroll(c.Key("body")).Grow(1).Padding(0, 0, footerPad, 0), &a.tr.bodyScroll)
+		pageBackdrop(c, bg, 0)
+		hdr := ui.Column(c.Key("header")).Children(func() { a.header(c, p, w) })
+		// A header not laid out yet, as on the way back from the settings,
+		// measures 0: keep the height it had, as the Tauri header keeps its
+		// layout while hidden (#2002).
+		if hh := hdr.LayoutBounds().H; hh > 0 && hh != a.tr.headerH {
+			// The content's box is laid out from the header's height:
+			// lay it out again from the new one.
+			a.tr.headerH = hh
+			c.After(0)
+		}
+		sc := ui.Scroll(c.Key("body")).Grow(1).TrackScroll(&a.tr.bodyScroll)
+		if mygoGOOS == "windows" {
+			browserBars(sc, ui.Color{})
+		}
 		sc.Children(func() {
-			ui.Column(c).Padding(0, g, 0, 0).Children(func() {
-				plainText(ui.Column(c.Key("notices"))).Padding(0, 18).Children(func() {
+			ui.Column(c).MinHeight(max(0, h-a.tr.headerH-footerHeight)).Padding(0, g, 0, 0).Children(func() {
+				plainText(ui.Column(c.Key("notices"))).Padding(0, 18).Shrink(0).Children(func() {
 					a.ipNotice(c, p, s)
 					if a.tr.img.dragOver {
 						dropArea(c, p)
@@ -99,12 +120,17 @@ func (a *App) translatorView(c *ui.Context) {
 				})
 				a.editor(c, p, s)
 				if a.tr.running || a.tr.done || a.tr.err != "" {
-					a.answer(c, p, s, w-g)
+					a.answer(c, p, s)
 				}
 			})
 		})
-		ui.Column(c).Padding(0, g, 0, 0).Children(func() { a.footer(c, p, s) })
-		pageArrows(c, sc, &a.tr.bodyScroll)
+		a.footer(c, p, s)
+		if g > 0 {
+			r := sc.LayoutBounds()
+			ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Children(func() {
+				browserBarArrows(c, true, false, ui.Color{})
+			})
+		}
 	})
 	if overlayTitleBar {
 		a.pinButton(c, p)
@@ -259,6 +285,8 @@ func (a *App) actionButton(c *ui.Context, p palette, act store.Action, active bo
 	// Base Web's button: its hover fill in 200ms, linear.
 	b.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
 	switch {
+	case active && p.dark:
+		quietPrimary(b, p)
 	case active:
 		b.Background(p.primaryBg).TextColor(p.primaryFg)
 		if b.Hovered() {
@@ -390,9 +418,30 @@ func langSelect(c *ui.Context, p palette, value *string, codes, names []string) 
 // high there, where the popup's grows from 3 to 12.
 const editorRows = 10
 
-// editorHeight is the height of the input of rows lines of 20 DIPs, in its
+// editorHeight is the height of the input of rows lines of fs, in its
 // padding and border.
-func editorHeight(rows int) float32 { return float32(rows)*20 + 8 + 4 }
+func editorHeight(rows int, fs float32) float32 { return float32(rows)*editorLineHeight(fs) + 8 + 4 }
+
+// editorLineHeight is the input's line height for its font size fs:
+// max(20px, 1.3em), so that the lines of a large font do not overlap.
+func editorLineHeight(fs float32) float32 { return max(20, 1.3*fs) }
+
+// editorHeightKey is where the Tauri translator keeps the height its
+// input was dragged to, in its localStorage.
+const editorHeightKey = "translator_editor_height"
+
+// loadEditorHeight gives the input the height it was dragged to before,
+// at most 70% of the window's height h, as the Tauri translator does
+// once as it mounts.
+func (a *App) loadEditorHeight(h float32) {
+	if a.tr.editorLoaded {
+		return
+	}
+	a.tr.editorLoaded = true
+	if v, err := strconv.ParseFloat(a.Store.GetItem(editorHeightKey), 64); err == nil && v > 0 {
+		a.tr.editorH = min(float32(v), float32(math.Round(float64(h)*.7)))
+	}
+}
 
 // highlightRanges are the rune ranges of words in text, any case, as
 // HighlightInTextarea marks them.
@@ -415,9 +464,9 @@ func highlightRanges(text string, words []string) [][2]int {
 }
 
 // actionIconButton is the Tauri translator's actionButton: an icon padded
-// 6 on a rounded hover, gray until hovered.
+// 7 on a rounded hover, gray until hovered.
 func actionIconButton(c *ui.Context, p palette, key string, icon *ui.SVG, size float32, label string, side ...tipSide) ui.Element {
-	b := ui.Row(c.Key(key)).Padding(6).Radius(8).Center().Cursor(ui.CursorPointer).Shrink(0).
+	b := ui.Row(c.Key(key)).Padding(7).Radius(8).Center().Cursor(ui.CursorPointer).Shrink(0).
 		Role(ui.RoleButton).Label(label)
 	bwTip(c, p, b, label, append(side, tipBottom)[0])
 	actionMotion(b, p)
@@ -458,7 +507,7 @@ func hoverMotion(b ui.Element, p palette, grow, shrink float32, rest ui.Color) {
 // click.
 func disabledIconButton(c *ui.Context, p palette, key string, icon *ui.SVG, size float32, label string) {
 	// Its tip shows, as the Tauri div's does: it is only styled disabled.
-	b := ui.Row(c.Key(key)).Padding(6).Radius(8).Center().Opacity(.4).TextColor(p.faint).
+	b := ui.Row(c.Key(key)).Padding(7).Radius(8).Center().Opacity(.4).TextColor(p.faint).
 		Role(ui.RoleButton).Label(label)
 	bwTip(c, p, b, label, tipTop)
 	b.Children(func() {
@@ -469,26 +518,24 @@ func disabledIconButton(c *ui.Context, p palette, key string, icon *ui.SVG, size
 func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 	act := a.currentAction()
 	isTranslate := act.Mode == store.ModeTranslate
-	// The Tauri app's textarea is 26+52+18px from the top without the
-	// blur, under a fixed header 20px shorter than the macOS one.
-	top := float32(13)
-	if !overlayTitleBar && !blurOn(s) {
-		top = 33
-	}
-	ui.Column(c.Key("editor")).Padding(top, 18, 14, 18).Children(func() {
+	// The Tauri content starts the header's full height down, the
+	// editor's container 18 below it.
+	ui.Column(c.Key("editor")).Padding(18, 18, 14, 18).Children(func() {
 		// The Dropzone's root takes the focus by Tab (tabIndex 0), ringed
 		// by Chromium; Enter or Space there opens a file picker, which a
-		// click does not (noClick).
-		drag := chromeRing(ui.Column(c.Key("drop-zone")).Focusable()).Children(func() {
+		// click does not (noClick). It is no button (role="presentation"),
+		// so the input and its clear button inside it keep their own names.
+		drag := chromeRing(ui.Column(c.Key("drop-zone")).Focusable().Role(ui.RoleGroup)).Children(func() {
 			// The textarea and its resize grip (resize='vertical').
 			ui.Column(c.Key("input-box")).Children(func() {
-				height := editorHeight(editorRows)
+				fs := float32(s.FontSize)
+				height := editorHeight(editorRows, fs)
 				if a.tr.editorH > 0 {
 					height = a.tr.editorH
 				}
 				ta := ui.TextAreaBase(c.Key("input"), &a.tr.input).AutoFocus().Label(T("Please enter the text you want to translate here.")).
-					Height(height).Padding(4, 28, 4, 8).Radius(8).Border(2, p.control).TextColor(p.body).
-					FontSize(float32(s.FontSize)).LineHeight(20.0 / float32(s.FontSize)).
+					Height(height).Padding(4, 36, 4, 8).Radius(8).Border(2, p.control).TextColor(p.body).
+					FontSize(fs).LineHeight(editorLineHeight(fs) / fs).
 					OnTextKey(func(k ui.TextKey) bool {
 						// Enter submits, Shift+Enter breaks the line.
 						if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
@@ -504,6 +551,13 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 							return true
 						}
 						return false
+					}).
+					OnChange(func() {
+						// Emptying the input by hand clears the translation
+						// too, as the clear button does.
+						if a.tr.input == "" {
+							a.clearTranslation()
+						}
 					})
 				if act.Mode == store.ModeExplainCode {
 					ta.Font(webMono)
@@ -519,7 +573,7 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 					ta.Border(1, p.control)
 				}
 				// The right padding leaves room for the clear button.
-				areaScroll(ta, &a.tr.inScroll, [4]float32{4, 28, 4, 8})
+				areaScroll(ta, &a.tr.inScroll, [4]float32{4, 36, 4, 8})
 				// The marks of highlight-in-textarea: the word being read, or
 				// else the word the run explains, or else the words of the Big
 				// Bang, behind the text.
@@ -617,10 +671,10 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 	})
 }
 
-// clearInputButton is the 22px cross at the input's top right corner,
+// clearInputButton is the 28px cross at the input's top right corner,
 // shown while it holds text.
 func (a *App) clearInputButton(c *ui.Context, p palette) {
-	b := ui.Row(c.Key("clear-input")).Absolute().Top(4).Right(4).Size(22, 22).Radius(6).Center().
+	b := ui.Row(c.Key("clear-input")).Absolute().Top(4).Right(4).Size(28, 28).Radius(6).Center().
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(T("Clear input"))
 	titleTip(c, b, T("Clear input"))
 	bg, fg := ui.RGBA(0, 0, 0, 0), p.tertiary
@@ -633,7 +687,7 @@ func (a *App) clearInputButton(c *ui.Context, p palette) {
 	if b.Pressed() {
 		b.Scale(.97, .97)
 	}
-	b.Children(func() { ui.Icon(c, riRxCross2).Size(14, 14) })
+	b.Children(func() { ui.Icon(c, riRxCross2).Size(16, 16) })
 	if b.Clicked() {
 		a.clearInput()
 	}
@@ -645,6 +699,15 @@ func (a *App) clearInput() {
 	a.SetInput("", false)
 	a.tr.lastSubmitted, a.tr.ran = "", navEntry{}
 	a.tr.focusEditor = true
+}
+
+// clearTranslation drops the translation and stops the run writing it, as
+// the Tauri clearTranslation empties translateDeps.text, whose effect
+// aborts the run.
+func (a *App) clearTranslation() {
+	a.Stop()
+	a.tr.lastSubmitted, a.tr.ran = "", navEntry{}
+	a.tr.output, a.tr.err, a.tr.done, a.tr.notLogin = "", "", false, false
 }
 
 // editorGrip is the corner of Chromium's textarea resizer, which drags
@@ -667,7 +730,14 @@ func (a *App) editorGrip(c *ui.Context, p palette, height float32) {
 		Cursor(ui.CursorResizeNS).TextColor(col)
 	g.Children(func() { ui.Icon(c, icon).Size(10, 10).Margin(0, in, in, 0) })
 	if _, dy, ok := g.Dragged(); ok && dy != 0 {
-		a.tr.editorH = max(height+dy, editorHeight(1))
+		a.tr.editorH = max(height+dy, editorHeight(1, float32(a.Settings.Get().FontSize)))
+		a.tr.gripMoved = true
+	}
+	// The height is kept once the pointer lets go, in whole pixels, as the
+	// textarea's offsetHeight.
+	if a.tr.gripMoved && !g.Pressed() {
+		a.tr.gripMoved = false
+		_ = a.Store.SetItem(editorHeightKey, strconv.Itoa(int(math.Round(float64(a.tr.editorH)))))
 	}
 }
 
@@ -721,7 +791,7 @@ func (a *App) submitRow(c *ui.Context, p palette, s settings.Settings) {
 			b := ui.Row(c.Key("submit")).Height(28).Padding(4, 8).Gap(6).Radius(4).AlignItems(ui.Center).
 				Background(p.primaryBg).TextColor(p.primaryFg).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(T("Submit")).Shrink(0)
 			bwRing(b)
-			bwPrimary(b, p, false)
+			quietPrimary(b, p)
 			b.Children(func() {
 				ui.Icon(c, riIoIosRocket).Size(13, 13)
 				ui.Text(c, T("Submit")).FontSize(12).SingleLine()
@@ -734,7 +804,8 @@ func (a *App) submitRow(c *ui.Context, p palette, s settings.Settings) {
 }
 
 // editorButtons are the row under the input: the image upload and the
-// word book on the left; stop or retry, speak, copy and clear on the right.
+// word book on the left; stop or retry, speak and copy on the right. The
+// cross in the input clears it.
 func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 	ui.Row(c.Key("editor-buttons")).Margin(4, 0, 0, 0).Gap(4).AlignItems(ui.Center).Children(func() {
 		// The upload is a Dropzone's root, which Tab reaches; the other
@@ -748,7 +819,7 @@ func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 			if a.tr.img.tipOff {
 				tip = ""
 			}
-			b := actionIconButton(c, p, "upload", riBsTextareaT, 15, tip).Label(label)
+			b := actionIconButton(c, p, "upload", riBsTextareaT, 18, tip).Label(label)
 			upload = b.Clicked()
 			// The tip comes back once the pointer is off the button, given
 			// the moment the window takes to see it again after the dialog.
@@ -764,18 +835,18 @@ func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 			a.uploadImage()
 		}
 		total := strconv.Itoa(a.Store.CountWords())
-		if actionIconButton(c, p, "wordbook", riAiOutlineFileSync, 15, T("words are collected", total), tipTop).Clicked() {
+		if actionIconButton(c, p, "wordbook", riAiOutlineFileSync, 18, T("words are collected", total), tipTop).Clicked() {
 			a.tr.showWordbook = !a.tr.showWordbook
 		}
 		if a.tr.showWordbook {
-			if actionIconButton(c, p, "review", riMdGrade, 15, T("Collection Review"), tipTop).Clicked() {
+			if actionIconButton(c, p, "review", riMdGrade, 18, T("Collection Review"), tipTop).Clicked() {
 				a.openVocab("vocabulary")
 			}
-			if actionIconButton(c, p, "csv", riTbCsv, 15, T("Export your collection as a csv file"), tipTop).Clicked() {
+			if actionIconButton(c, p, "csv", riTbCsv, 18, T("Export your collection as a csv file"), tipTop).Clicked() {
 				a.exportVocabulary()
 			}
-			bb := actionIconButton(c, p, "big-bang", nil, 15, "Big Bang", tipTop)
-			bb.Children(func() { ui.Image(c, riFcIdea).Size(15, 15) })
+			bb := actionIconButton(c, p, "big-bang", nil, 18, "Big Bang", tipTop)
+			bb.Children(func() { ui.Image(c, riFcIdea).Size(18, 18) })
 			if bb.Clicked() {
 				a.openVocab("article")
 			}
@@ -785,11 +856,11 @@ func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 			return
 		}
 		if a.tr.running {
-			if actionIconButton(c, p, "stop", riRxStop, 15, T("Stop")).Clicked() {
+			if actionIconButton(c, p, "stop", riRxStop, 18, T("Stop")).Clicked() {
 				a.Stop()
 			}
 		} else if a.tr.output != "" {
-			if actionIconButton(c, p, "retry", riRxReload, 15, T("Retry")).Clicked() {
+			if actionIconButton(c, p, "retry", riRxReload, 18, T("Retry")).Clicked() {
 				a.Retry()
 			}
 		}
@@ -803,22 +874,19 @@ func (a *App) editorButtons(c *ui.Context, p palette, s settings.Settings) {
 		if a.tr.selectedWord != "" {
 			offset = strings.Index(a.tr.input, a.tr.selectedWord)
 		}
-		a.speakerButtonWords(c, p, "input", spoken, a.inputLang(), 15, func(start, end int) {
+		a.speakerButtonWords(c, p, "input", spoken, a.inputLang(), 18, func(start, end int) {
 			if offset >= 0 {
 				a.tr.speakIn = spokenWord{offset + start, offset + end, a.sp.gen}
 			}
 		})
 		a.copyButton(c, p, "copy-input", a.tr.input)
-		if actionIconButton(c, p, "clear", riRxEraser, 15, T("Clear input")).Clicked() {
-			a.clearInput()
-		}
 	})
 }
 
-// copyButton is the Tauri CopyButton: a 13px icon that copies text and
+// copyButton is the Tauri CopyButton: a 16px icon that copies text and
 // says so in a toast.
 func (a *App) copyButton(c *ui.Context, p palette, key, text string) {
-	if actionIconButton(c, p, key, riRxCopy, 13, T("Copy to clipboard")).Clicked() {
+	if actionIconButton(c, p, key, riRxCopy, 16, T("Copy to clipboard")).Clicked() {
 		c.WriteClipboardThen(text, func(err error) {
 			if err == nil {
 				a.toast(T("Copy to clipboard"), "👏", 3*time.Second)
@@ -887,16 +955,22 @@ func noteLine(c *ui.Context, p palette, key string, size float32, before, label,
 	})
 }
 
-func (a *App) answer(c *ui.Context, p palette, s settings.Settings, w float32) {
-	line := ui.RGBA(0, 0, 0, .06)
+// answer is the translation's panel (desktopTranslatedPanel): it takes
+// the rest of the content's box, at least 96 tall, and the translation
+// scrolls inside it, over the buttons that act on it.
+func (a *App) answer(c *ui.Context, p palette, s settings.Settings) {
+	fill := ui.RGBA(0, 0, 0, .035)
 	if p.dark {
-		line = ui.RGBA(255, 255, 255, .06)
+		fill = ui.RGBA(255, 255, 255, .04)
 	}
 	dir := ui.LeftToRight
 	if lang.Get(a.outputLang(s)).RTL {
 		dir = ui.RightToLeft
 	}
-	plainText(ui.Column(c.Key("answer"))).Padding(16, 18, 18, 18).BorderWidth(1, 0, 0, 0).BorderColor(line).Direction(dir).Children(func() {
+	// Its padding is 22 at the top, where the translation's box goes 14
+	// up into it.
+	plainText(ui.Column(c.Key("answer"))).Basis(96).Grow(1).Shrink(0).MinHeight(96).Margin(0, 18, 12, 18).
+		Padding(8, 6, 6, 14).Radius(10).Background(fill).Direction(dir).Children(func() {
 		word, emoji := a.status()
 		pillBg, pillFg := p.pill, p.secondary
 		if a.tr.err != "" {
@@ -905,7 +979,7 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings, w float32) {
 				pillBg, pillFg = ui.RGBA(220, 38, 38, .15), ui.RGB(252, 165, 165)
 			}
 		}
-		ui.Row(c).Absolute().Top(-12).Left(0).Width(w).Justify(ui.Center).Children(func() {
+		ui.Row(c).Absolute().Top(-12).Left(0).Right(0).Justify(ui.Center).Children(func() {
 			ui.Row(c).Padding(4, 16).Gap(6).Radius(12).Background(pillBg).AlignItems(ui.Center).LetterSpacing(.3).Children(func() {
 				ui.Text(c, word).FontSize(10).FontWeight(500).LetterSpacing(.3).LineHeight(1.6).TextColor(pillFg).SingleLine()
 				if !a.tr.running {
@@ -934,11 +1008,29 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings, w float32) {
 			a.errorBox(c, p, s)
 			return
 		}
-		if a.tr.output != "" {
-			a.output(c, p, s)
-			a.outputButtons(c, p, s)
-		}
-		a.notLoginNote(c, p, s)
+		body := ui.Column(c.Key("answer-body")).Grow(1)
+		body.Children(func() {
+			if a.tr.output != "" {
+				// desktopTranslatedScroll: 8 clear of its bar, whose
+				// gutter, the browser's standard one on Windows, it keeps
+				// whether or not the translation overflows.
+				gutter := float32(0)
+				sc := ui.Scroll(c.Key("answer-scroll")).Grow(1).TrackScroll(&a.tr.outScroll)
+				if mygoGOOS == "windows" {
+					gutter = browserBarWidth
+					browserBars(sc, ui.Color{})
+				}
+				sc.Padding(0, 8+gutter, 0, 0).Children(func() { a.output(c, p, s) })
+				a.outputButtons(c, p, s)
+				if gutter > 0 && a.tr.outScroll.MaxY >= .5 {
+					r, b := sc.LayoutBounds(), body.LayoutBounds()
+					ui.Box(c).Absolute().Left(r.X-b.X).Top(r.Y-b.Y).Size(r.W, r.H).Children(func() {
+						browserBarArrows(c, true, false, ui.Color{})
+					})
+				}
+			}
+			a.notLoginNote(c, p, s)
+		})
 	})
 }
 
@@ -951,7 +1043,7 @@ func (a *App) errorBox(c *ui.Context, p palette, s settings.Settings) {
 	ui.Row(c.Key("error")).Margin(14, 0, 0, 0).Padding(10, 14).Gap(8).Radius(10).Background(bg).Border(1, border).
 		AlignItems(ui.Center).Role(ui.RoleAlert).Children(func() {
 		ui.Text(c, a.tr.err).FontSize(13).LineHeight(1.6).TextColor(fg).Selectable().Wrap().Grow(1)
-		if actionIconButton(c, p, "err-retry", riRxReload, 15, T("Retry")).Clicked() {
+		if actionIconButton(c, p, "err-retry", riRxReload, 18, T("Retry")).Clicked() {
 			a.Retry()
 		}
 	})
@@ -1083,7 +1175,7 @@ func (a *App) outputLines(c *ui.Context, p palette, s settings.Settings) {
 					if a.tr.collected {
 						label, icon = T("Remove from collection"), riMdGrade
 					}
-					if actionIconButton(c, p, "collect", icon, 15, label, tipRight).Clicked() {
+					if actionIconButton(c, p, "collect", icon, 18, label, tipRight).Clicked() {
 						a.toggleCollection()
 					}
 				})
@@ -1199,14 +1291,14 @@ func readingBackground(p palette) ui.Color {
 // outputButtons are the row under the answer: retry, speak, auto
 // collect, insert and copy.
 func (a *App) outputButtons(c *ui.Context, p palette, s settings.Settings) {
-	ui.Row(c.Key("output-buttons")).Margin(4, 0, 0, 0).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("output-buttons")).Margin(4, 0, 0, 0).Padding(0, 2, 0, 0).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() {
 		ui.Spacer(c)
 		if !a.tr.running {
-			if actionIconButton(c, p, "out-retry", riRxReload, 15, T("Retry")).Clicked() {
+			if actionIconButton(c, p, "out-retry", riRxReload, 18, T("Retry")).Clicked() {
 				a.Retry()
 			}
 		}
-		a.speakerButtonWords(c, p, "output", a.tr.output, a.outputLang(s), 15, func(start, end int) {
+		a.speakerButtonWords(c, p, "output", a.tr.output, a.outputLang(s), 18, func(start, end int) {
 			a.tr.speakOut = spokenWord{start, end, a.sp.gen}
 		})
 		if a.tr.wordMode {
@@ -1214,7 +1306,7 @@ func (a *App) outputButtons(c *ui.Context, p palette, s settings.Settings) {
 			if s.AutoCollect {
 				icon = riLuStar
 			}
-			if actionIconButton(c, p, "auto-collect", icon, 15, T("Auto collect")).Clicked() {
+			if actionIconButton(c, p, "auto-collect", icon, 18, T("Auto collect")).Clicked() {
 				_ = a.Settings.Update(func(st *settings.Settings) { st.AutoCollect = !st.AutoCollect })
 			}
 		}
@@ -1222,30 +1314,28 @@ func (a *App) outputButtons(c *ui.Context, p palette, s settings.Settings) {
 		if mygoGOOS != "darwin" {
 			keys = "Ctrl+Shift+Enter"
 		}
-		if actionIconButton(c, p, "insert", riRxEnter, 15, T("Insert into previous input")+" ("+keys+")").Clicked() {
+		if actionIconButton(c, p, "insert", riRxEnter, 18, T("Insert into previous input")+" ("+keys+")").Clicked() {
 			a.insertIntoPrevious()
 		}
 		a.copyButton(c, p, "out-copy", a.tr.output)
 	})
 }
 
+// footerHeight is the footer's height, which the content's box leaves
+// it at the bottom of the window.
+const footerHeight = 42
+
 func (a *App) footer(c *ui.Context, p palette, s settings.Settings) {
 	// Half the page's color over the page, none with the window's blur,
-	// with a 20px backdrop blur, and Base Web's shadow700 while the page
-	// goes on under the bar.
+	// with a 20px backdrop blur. Base Web's shadow700 shows while the
+	// document goes on under the bar, which it never does: the translator
+	// and the settings in its place each scroll only a box of their own.
 	bg := ui.RGBA(p.bg.R, p.bg.G, p.bg.B, .5)
 	if blurOn(s) {
 		bg = ui.Color{}
 	}
-	sc := &a.tr.bodyScroll
-	if a.tr.settings {
-		sc = &a.tr.setScroll
-	}
-	bar := plainText(ui.Row(c.Key("footer"))).Height(42).Padding(0, 14).Gap(10).AlignItems(ui.Center).Material(frosted{20, bg}).
+	bar := plainText(ui.Row(c.Key("footer"))).Height(footerHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).Material(frosted{20, bg}).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.line)
-	if sc.Y < sc.MaxY-.5 {
-		bar.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .16))
-	}
 	bar.Children(func() {
 		if a.tr.settings {
 			if goBackButton(c, p).Clicked() {
@@ -1259,18 +1349,18 @@ func (a *App) footer(c *ui.Context, p palette, s settings.Settings) {
 		if a.tr.nav.canBack() || a.tr.nav.canForward() {
 			ui.Row(c.Key("nav")).Gap(2).AlignItems(ui.Center).Children(func() {
 				if a.tr.nav.canBack() {
-					if actionIconButton(c, p, "back", riIoChevronBackOutline, 15, T("Back"), tipTop).Clicked() {
+					if actionIconButton(c, p, "back", riIoChevronBackOutline, 18, T("Back"), tipTop).Clicked() {
 						a.navigate(-1)
 					}
 				} else {
-					disabledIconButton(c, p, "back", riIoChevronBackOutline, 15, T("Back"))
+					disabledIconButton(c, p, "back", riIoChevronBackOutline, 18, T("Back"))
 				}
 				if a.tr.nav.canForward() {
-					if actionIconButton(c, p, "forward", riIoChevronForwardOutline, 15, T("Forward"), tipTop).Clicked() {
+					if actionIconButton(c, p, "forward", riIoChevronForwardOutline, 18, T("Forward"), tipTop).Clicked() {
 						a.navigate(1)
 					}
 				} else {
-					disabledIconButton(c, p, "forward", riIoChevronForwardOutline, 15, T("Forward"))
+					disabledIconButton(c, p, "forward", riIoChevronForwardOutline, 18, T("Forward"))
 				}
 			})
 		}
@@ -1366,29 +1456,33 @@ func toastViewport(c *ui.Context, queue *[]ui.Toast) {
 	})
 }
 
-// footerButton is Base Web's mini tertiary button holding an icon.
+// footerButton is Base Web's mini tertiary button holding an 18px icon:
+// 6 above and below it, 8 beside it.
 func footerButton(c *ui.Context, p palette, icon *ui.SVG, label string, side tipSide) ui.Element {
-	b := ui.Row(c.Key(label)).Size(31, 27).Center().Radius(8).Cursor(ui.CursorPointer).
+	b := ui.Row(c.Key(label)).Size(34, 30).Center().Radius(8).Cursor(ui.CursorPointer).
 		Focusable().Role(ui.RoleButton).Label(label)
 	bwRing(b)
 	bwTip(c, p, b, label, side)
-	tertiaryHover(b, p)
-	b.Children(func() { ui.Icon(c, icon).Size(15, 15) })
+	footerHover(b, p)
+	b.Children(func() { ui.Icon(c, icon).Size(18, 18) })
 	return b
 }
 
-// tertiaryHover is a tertiary Button's fill under the pointer, faded in
-// 200ms, linear, as Base Web's stylesheet has it.
-func tertiaryHover(b ui.Element, p palette) {
-	b.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
+// footerHover is footerIconButtonStyle, the footer's buttons in the
+// dimmer tone of the other icon buttons (#1992): contentSecondary, and
+// contentPrimary on a faint fill under the pointer. The fill fades in
+// Base Web's 200ms, linear; the color changes at once, as Base Web's
+// transition is of the background only.
+func footerHover(b ui.Element, p palette) {
+	fg, bg := p.secondary, ui.RGBA(0, 0, 0, 0)
 	if b.Hovered() {
-		// Base Web's tertiary button, as the Tauri stylesheet has it.
+		fg, bg = p.text, ui.RGBA(0, 0, 0, .05)
 		if p.dark {
-			b.Background(ui.RGB(51, 51, 51))
-		} else {
-			b.Background(ui.RGB(246, 246, 246))
+			bg = ui.RGBA(255, 255, 255, .08)
 		}
 	}
+	ease := ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.Linear}
+	b.TextColor(fg).Background(b.AnimateColor("bg", bg, ease))
 }
 
 // goBackButton is the footer's button while the settings show in place of
@@ -1400,7 +1494,7 @@ func goBackButton(c *ui.Context, p palette) ui.Element {
 		b.Font(uiFont)
 	}
 	bwTip(c, p, b, T("Go to Translator"), tipRight)
-	tertiaryHover(b, p)
+	footerHover(b, p)
 	b.Children(func() {
 		ui.Icon(c, riTiArrowBack).Size(15, 15)
 		ui.Text(c, T("Go back")).FontSize(11).SingleLine()

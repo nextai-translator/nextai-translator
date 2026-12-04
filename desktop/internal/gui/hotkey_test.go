@@ -38,6 +38,8 @@ func TestHotkeyShownAsTauri(t *testing.T) {
 	for in, want := range map[string]string{
 		"CommandOrControl+Shift+K": "CommandOrControl + Shift + K",
 		"ctrl-alt-a":               "ctrl + alt + a",
+		"ctrl+-":                   "ctrl + -",
+		"CommandOrControl+Shift+-": "CommandOrControl + Shift + -",
 		"":                         "",
 	} {
 		if got := hotkeyShown(in); got != want {

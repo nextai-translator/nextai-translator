@@ -27,12 +27,10 @@ type historyState struct {
 
 // OpenHistory shows the history window.
 func (a *App) OpenHistory() {
-	// The Tauri app centered an open window each time it showed it; a
-	// new one takes the size and position it was left at (useMemoWindow).
+	// An open window comes to the front where it is; a new one takes the
+	// size and position it was left at (useMemoWindow) (#1997).
 	if a.historyWin != nil && !a.historyWin.IsDestroyed() {
-		a.historyWin.Center()
-		a.historyWin.Show()
-		focusWindow(a.historyWin)
+		raiseWindow(a.historyWin)
 		return
 	}
 	a.historyWin = mygo.NewWindow(framed(mygo.WindowOptions{

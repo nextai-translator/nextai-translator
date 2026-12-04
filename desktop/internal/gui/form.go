@@ -495,10 +495,14 @@ func parseNum(s string) float64 {
 }
 
 // hotkeyShown spells a hotkey as the Tauri recorder shows it: its parts,
-// split at "+" or "-", between " + ".
+// split at "+" (or at "-" in an old hotkey with no "+"), between " + ".
+// sys.NormalizeHotkey's rule, so the minus key of "ctrl+-" stays.
 func hotkeyShown(hk string) string {
+	if !strings.Contains(hk, "+") {
+		hk = strings.ReplaceAll(hk, "-", "+")
+	}
 	var parts []string
-	for _, s := range strings.Split(strings.ReplaceAll(hk, "-", "+"), "+") {
+	for _, s := range strings.Split(hk, "+") {
 		if s = strings.TrimSpace(s); s != "" {
 			parts = append(parts, s)
 		}
