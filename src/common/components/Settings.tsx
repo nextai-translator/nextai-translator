@@ -2073,6 +2073,7 @@ export function InnerSettings({
     // the window, and a scrollbar coming and going with the tab's length never narrows it or shifts
     // the page sideways (#1997).
     const scrollerRef = useRef<HTMLDivElement>(null)
+    const formId = useId()
 
     const [isScrolledToBottom, setIsScrolledToBottom] = useState(false)
 
@@ -2351,28 +2352,62 @@ export function InnerSettings({
 
     const headerOffset = navHeight ? Math.ceil(navHeight) : 127
 
+    // The save button floats at the bottom right. On desktop it sits outside the scrolling part, below.
+    const actions = (
+        <div
+            className={settingsRowStyles.actions}
+            style={{
+                position: utils.isBrowserExtensionOptions() ? 'sticky' : 'fixed',
+                bottom: '7px',
+                right: '25px',
+                paddingBottom: utils.isBrowserExtensionOptions() ? '10px' : undefined,
+                display: 'flex',
+                alignItems: 'center',
+                flexDirection: 'row',
+                zIndex: 1000,
+                gap: 10,
+            }}
+        >
+            <div
+                style={{
+                    marginRight: 'auto',
+                }}
+            />
+            <Button
+                isLoading={loading}
+                size='mini'
+                startEnhancer={<IoIosSave size={12} />}
+                overrides={{
+                    BaseButton: {
+                        // On desktop the button sits outside the form, so it names the form it saves (#1999).
+                        props: { form: formId },
+                        // Same quiet fill as the translator's active buttons in the dark theme (#1985, #1992).
+                        style:
+                            themeType === 'dark'
+                                ? {
+                                      'backgroundColor': 'rgba(255, 255, 255, 0.2)',
+                                      'color': theme.colors.contentPrimary,
+                                      ':hover': { backgroundColor: 'rgba(255, 255, 255, 0.26)' },
+                                      ':active': { backgroundColor: 'rgba(255, 255, 255, 0.32)' },
+                                  }
+                                : {},
+                    },
+                }}
+            >
+                {t('Save')}
+            </Button>
+        </div>
+    )
+
     return (
         <div
-            ref={scrollerRef}
             style={{
-                paddingTop: utils.isBrowserExtensionOptions() ? undefined : isDesktopApp ? 9 : headerOffset + 9,
-                paddingBottom: utils.isBrowserExtensionOptions() ? undefined : '32px',
+                paddingTop: utils.isBrowserExtensionOptions() || isDesktopApp ? undefined : headerOffset + 9,
+                paddingBottom: utils.isBrowserExtensionOptions() || isDesktopApp ? undefined : '32px',
                 background: isDesktopApp ? 'transparent' : theme.colors.backgroundPrimary,
                 minWidth: isDesktopApp ? 450 : 400,
                 maxHeight: utils.isUserscript() ? 'calc(100vh - 32px)' : undefined,
                 overflow: utils.isUserscript() ? 'auto' : undefined,
-                ...(isDesktopApp
-                    ? {
-                          position: 'fixed',
-                          top: headerOffset,
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          overflowY: 'auto',
-                          scrollbarGutter: 'stable',
-                          boxSizing: 'border-box',
-                      }
-                    : {}),
             }}
             data-testid='settings-container'
         >
@@ -2513,1344 +2548,1344 @@ export function InnerSettings({
                     )}
                 </Tabs>
             </nav>
-            {headerPromotion && !headerPromotionNeverDisplay && (
-                <div
-                    className={styles.headerPromotion}
-                    onClick={(e) => {
-                        if ((e.target as HTMLElement).tagName === 'A') {
-                            const href = (e.target as HTMLAnchorElement).href
-                            if (href && href.startsWith('http')) {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                setDisclaimerPromotion(headerPromotion)
-                                setDisclaimerAgreeLink(href)
-                            }
-                        }
-                    }}
-                >
-                    <Notification
-                        overrides={{
-                            Body: {
-                                style: {
-                                    width: 'auto',
-                                    fontSize: '12px',
-                                    lineHeight: '1.6',
-                                    marginTop: '10px',
-                                    marginBottom: '0px',
-                                    paddingLeft: '14px',
-                                    paddingRight: '8px',
-                                    paddingTop: '6px',
-                                    paddingBottom: '6px',
-                                    color: theme.colors.contentPrimary,
-                                },
-                            },
-                        }}
-                        closeable={headerPromotion.can_never_display}
-                        onClose={() => {
-                            setHeaderPromotionNeverDisplay(true)
-                        }}
-                    >
-                        {renderI18nPromotionContent(headerPromotion.promotion)}
-                    </Notification>
-                </div>
-            )}
-            {!isDesktopApp && (
-                <div
-                    style={{
-                        padding: '20px 25px 0px 25px',
-                        color: theme.colors.contentPrimary,
-                    }}
-                >
-                    {t(
-                        'It is recommended to download the desktop application of NextAI Translator to enjoy the wonderful experience of word translation in all software!'
-                    )}{' '}
-                    <a
-                        target='_blank'
-                        href={
-                            values?.i18n?.toLowerCase().includes('zh')
-                                ? 'https://github.com/nextai-translator/nextai-translator/blob/main/README-CN.md#%E5%AE%89%E8%A3%85'
-                                : 'https://github.com/nextai-translator/nextai-translator#installation'
-                        }
-                        rel='noreferrer'
-                        style={{
-                            color: theme.colors.linkText,
-                        }}
-                    >
-                        {t('Download Link')}
-                    </a>
-                </div>
-            )}
-            {showWebDAV && (
-                <div hidden={activeTab !== 'webdav'} style={{ padding: '20px 25px' }}>
-                    <WebDAVSettings
-                        disabled={loading || !_.isEqual(values, prevValues)}
-                        applySettings={applySyncedSettings}
-                    />
-                </div>
-            )}
-            <Form
-                autoComplete='off'
-                autoCapitalize='off'
-                form={form}
-                style={{
-                    display: activeTab === 'webdav' ? 'none' : undefined,
-                    padding: '20px 25px',
-                    paddingBottom: utils.isBrowserExtensionOptions() ? 0 : undefined,
-                }}
-                onFinish={onSubmit}
-                initialValues={values}
-                onValuesChange={onChange}
+            {/* On desktop only this part scrolls. The fixed header and save button stay outside it: while
+                they sat inside it, the macOS web view didn't draw the header (#1999). */}
+            <div
+                ref={scrollerRef}
+                style={
+                    isDesktopApp
+                        ? {
+                              position: 'fixed',
+                              top: headerOffset,
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              overflowY: 'auto',
+                              scrollbarGutter: 'stable',
+                              boxSizing: 'border-box',
+                              paddingTop: 9,
+                              paddingBottom: 32,
+                          }
+                        : undefined
+                }
             >
-                <div>
-                    <SettingsGroup title={t('Appearance')} hidden={activeTab !== 'general'}>
-                        <FormItem name='i18n' label={t('i18n')}>
-                            <Ii18nSelector onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem name='themeType' label={t('Theme')}>
-                            <ThemeTypeSelector onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            name='fontSize'
-                            label={t('Font size')}
-                            caption={t('Controls the font size of the input box and the translation text.')}
-                        >
-                            <NumberInput
-                                size='compact'
-                                min={8}
-                                max={40}
-                                step={1}
-                                overrides={{ Root: { style: { width: '104px' } } }}
-                            />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            name='uiFontSize'
-                            label={t('UI font size')}
-                            caption={t('Controls the font size of the app interface (toolbar, menus, labels).')}
-                        >
-                            <NumberInput
-                                size='compact'
-                                min={8}
-                                max={24}
-                                step={1}
-                                overrides={{ Root: { style: { width: '104px' } } }}
-                            />
-                        </FormItem>
-                    </SettingsGroup>
-                    <SettingsGroup title={t('Translation provider')} hidden={activeTab !== 'general'}>
-                        <FormItem
-                            name='provider'
-                            label={
-                                <div
-                                    style={{
-                                        display: 'flex',
-                                        flexDirection: 'row',
-                                        alignItems: 'center',
-                                        gap: 10,
-                                    }}
-                                >
-                                    {t('Default service provider')}
-                                    {openaiAPIKeyPromotion !== undefined && !openaiAPIKeyPromotionShowed && (
-                                        <div
-                                            style={{
-                                                width: '0.45rem',
-                                                height: '0.45rem',
-                                                borderRadius: '50%',
-                                                backgroundColor: theme.colors.warning300,
-                                            }}
-                                        />
-                                    )}
-                                </div>
+                {headerPromotion && !headerPromotionNeverDisplay && (
+                    <div
+                        className={styles.headerPromotion}
+                        onClick={(e) => {
+                            if ((e.target as HTMLElement).tagName === 'A') {
+                                const href = (e.target as HTMLAnchorElement).href
+                                if (href && href.startsWith('http')) {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    setDisclaimerPromotion(headerPromotion)
+                                    setDisclaimerAgreeLink(href)
+                                }
                             }
-                            required
-                            caption={
-                                values.provider === 'Ollama' ? (
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://github.com/ollama/ollama#ollama'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Ollama Homepage
-                                        </a>{' '}
-                                        {t('to learn how to install and setup.')}
-                                    </div>
-                                ) : undefined
+                        }}
+                    >
+                        <Notification
+                            overrides={{
+                                Body: {
+                                    style: {
+                                        width: 'auto',
+                                        fontSize: '12px',
+                                        lineHeight: '1.6',
+                                        marginTop: '10px',
+                                        marginBottom: '0px',
+                                        paddingLeft: '14px',
+                                        paddingRight: '8px',
+                                        paddingTop: '6px',
+                                        paddingBottom: '6px',
+                                        color: theme.colors.contentPrimary,
+                                    },
+                                },
+                            }}
+                            closeable={headerPromotion.can_never_display}
+                            onClose={() => {
+                                setHeaderPromotionNeverDisplay(true)
+                            }}
+                        >
+                            {renderI18nPromotionContent(headerPromotion.promotion)}
+                        </Notification>
+                    </div>
+                )}
+                {!isDesktopApp && (
+                    <div
+                        style={{
+                            padding: '20px 25px 0px 25px',
+                            color: theme.colors.contentPrimary,
+                        }}
+                    >
+                        {t(
+                            'It is recommended to download the desktop application of NextAI Translator to enjoy the wonderful experience of word translation in all software!'
+                        )}{' '}
+                        <a
+                            target='_blank'
+                            href={
+                                values?.i18n?.toLowerCase().includes('zh')
+                                    ? 'https://github.com/nextai-translator/nextai-translator/blob/main/README-CN.md#%E5%AE%89%E8%A3%85'
+                                    : 'https://github.com/nextai-translator/nextai-translator#installation'
                             }
-                        >
-                            <ProviderSelector
-                                hasPromotion={openaiAPIKeyPromotion !== undefined && !openaiAPIKeyPromotionShowed}
-                            />
-                        </FormItem>
-                        <div
+                            rel='noreferrer'
                             style={{
-                                display: values.provider === 'Ollama' ? 'block' : 'none',
+                                color: theme.colors.linkText,
                             }}
                         >
-                            <FormItem
-                                name='ollamaAPIURL'
-                                label={t('API URL')}
-                                required={values.provider === 'Ollama'}
-                                caption={t('Generally, there is no need to modify this item.')}
-                            >
-                                <Input size='compact' onBlur={onBlur} />
+                            {t('Download Link')}
+                        </a>
+                    </div>
+                )}
+                {showWebDAV && (
+                    <div hidden={activeTab !== 'webdav'} style={{ padding: '20px 25px' }}>
+                        <WebDAVSettings
+                            disabled={loading || !_.isEqual(values, prevValues)}
+                            applySettings={applySyncedSettings}
+                        />
+                    </div>
+                )}
+                <Form
+                    autoComplete='off'
+                    autoCapitalize='off'
+                    form={form}
+                    id={formId}
+                    style={{
+                        display: activeTab === 'webdav' ? 'none' : undefined,
+                        padding: '20px 25px',
+                        paddingBottom: utils.isBrowserExtensionOptions() ? 0 : undefined,
+                    }}
+                    onFinish={onSubmit}
+                    initialValues={values}
+                    onValuesChange={onChange}
+                >
+                    <div>
+                        <SettingsGroup title={t('Appearance')} hidden={activeTab !== 'general'}>
+                            <FormItem name='i18n' label={t('i18n')}>
+                                <Ii18nSelector onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem name='themeType' label={t('Theme')}>
+                                <ThemeTypeSelector onBlur={onBlur} />
                             </FormItem>
                             <FormItem
-                                name='ollamaModelLifetimeInMemory'
-                                label={t('The survival time of the Ollama model in memory')}
-                                required={values.provider === 'Ollama'}
+                                compact
+                                name='fontSize'
+                                label={t('Font size')}
+                                caption={t('Controls the font size of the input box and the translation text.')}
                             >
-                                <DurationPicker size='compact' />
-                            </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='ollamaAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Ollama'}
-                                caption={
-                                    <div>
-                                        <div>
-                                            {t(
-                                                'Model needs to first use the `ollama pull` command to download locally, please view all models from this page:'
-                                            )}{' '}
-                                            <a
-                                                target='_blank'
-                                                href='https://ollama.com/library'
-                                                rel='noreferrer'
-                                                style={linkStyle}
-                                            >
-                                                Models
-                                            </a>
-                                        </div>
-                                    </div>
-                                }
-                            >
-                                <APIModelSelector provider='Ollama' currentProvider={values.provider} onBlur={onBlur} />
-                            </FormItem>
-                            <div
-                                style={{
-                                    display: values.ollamaAPIModel === CUSTOM_MODEL_ID ? 'block' : 'none',
-                                }}
-                            >
-                                <FormItem
-                                    name='ollamaCustomModelName'
-                                    label={t('Custom Model Name')}
-                                    required={values.provider === 'Ollama' && values.ollamaAPIModel === CUSTOM_MODEL_ID}
-                                >
-                                    <Input autoComplete='off' size='compact' />
-                                </FormItem>
-                            </div>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Groq' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'Groq'}
-                                name='groqAPIKey'
-                                label='Groq API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://console.groq.com/keys'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            GroqCloud
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='groqAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Groq'}
-                            >
-                                <APIModelSelector
-                                    provider='Groq'
-                                    currentProvider={values.provider}
-                                    apiKey={values.groqAPIKey}
-                                    onBlur={onBlur}
+                                <NumberInput
+                                    size='compact'
+                                    min={8}
+                                    max={40}
+                                    step={1}
+                                    overrides={{ Root: { style: { width: '104px' } } }}
                                 />
                             </FormItem>
-                            <div
-                                style={{
-                                    display: values.groqAPIModel === CUSTOM_MODEL_ID ? 'block' : 'none',
-                                }}
-                            >
-                                <FormItem
-                                    name='groqCustomModelName'
-                                    label={t('Custom Model Name')}
-                                    required={values.provider === 'Groq' && values.groqAPIModel === CUSTOM_MODEL_ID}
-                                >
-                                    <Input autoComplete='off' size='compact' />
-                                </FormItem>
-                            </div>
                             <FormItem
-                                name='groqAPIURL'
-                                label={t('API URL')}
-                                required={values.provider === 'Groq'}
-                                caption={t('Generally, there is no need to modify this item.')}
+                                compact
+                                name='uiFontSize'
+                                label={t('UI font size')}
+                                caption={t('Controls the font size of the app interface (toolbar, menus, labels).')}
                             >
-                                <Input size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                name='groqAPIURLPath'
-                                label={t('API URL Path')}
-                                required={values.provider === 'Groq'}
-                                caption={t('Generally, there is no need to modify this item.')}
-                            >
-                                <Input size='compact' onBlur={onBlur} />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Claude' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'Claude'}
-                                name='claudeAPIKey'
-                                label='Claude API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://console.anthropic.com/settings/keys'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Anthropic Console
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='claudeAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Claude'}
-                            >
-                                <APIModelSelector
-                                    provider='Claude'
-                                    currentProvider={values.provider}
-                                    apiKey={values.claudeAPIKey}
-                                    onBlur={onBlur}
+                                <NumberInput
+                                    size='compact'
+                                    min={8}
+                                    max={24}
+                                    step={1}
+                                    overrides={{ Root: { style: { width: '104px' } } }}
                                 />
                             </FormItem>
-                            <div
-                                style={{
-                                    display: values.claudeAPIModel === CUSTOM_MODEL_ID ? 'block' : 'none',
-                                }}
-                            >
-                                <FormItem
-                                    name='claudeCustomModelName'
-                                    label={t('Custom Model Name')}
-                                    required={values.provider === 'Claude' && values.claudeAPIModel === CUSTOM_MODEL_ID}
-                                >
-                                    <Input autoComplete='off' size='compact' />
-                                </FormItem>
-                            </div>
-                            <FormItem compact name='claudeThinking' label={t('Enable Extended Thinking')}>
-                                <MyCheckbox onBlur={onBlur} />
-                            </FormItem>
-                            <div
-                                style={{
-                                    display: values.claudeThinking ? 'block' : 'none',
-                                }}
-                            >
-                                <FormItem name='claudeThinkingLevel' label={t('Thinking Level')}>
-                                    <ThinkingLevelSelector onBlur={onBlur} />
-                                </FormItem>
-                            </div>
+                        </SettingsGroup>
+                        <SettingsGroup title={t('Translation provider')} hidden={activeTab !== 'general'}>
                             <FormItem
-                                name='claudeAPIURL'
-                                label={t('API URL')}
-                                required={values.provider === 'Claude'}
-                                caption={t('Generally, there is no need to modify this item.')}
-                            >
-                                <Input size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                name='claudeAPIURLPath'
-                                label={t('API URL Path')}
-                                required={values.provider === 'Claude'}
-                                caption={t('Generally, there is no need to modify this item.')}
-                            >
-                                <Input size='compact' onBlur={onBlur} />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Kimi' && utils.isDesktopApp() ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'Kimi' && utils.isDesktopApp()}
-                                name='kimiRefreshToken'
-                                label='Kimi Refresh Token'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href={
-                                                values?.i18n?.toLowerCase().includes('zh')
-                                                    ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi-cn.md'
-                                                    : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi.md'
-                                            }
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Tutorial
-                                        </a>{' '}
-                                        {t('to get your refresh_token.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                required={values.provider === 'Kimi' && utils.isDesktopApp()}
-                                name='kimiAccessToken'
-                                label='Kimi Access Token'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href={
-                                                values?.i18n?.toLowerCase().includes('zh')
-                                                    ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi-cn.md'
-                                                    : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi.md'
-                                            }
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Tutorial
-                                        </a>{' '}
-                                        {t('to get your access_token.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'ChatGLM' && utils.isDesktopApp() ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'ChatGLM' && utils.isDesktopApp()}
-                                name='chatglmRefreshToken'
-                                label={`${t('ChatGLM')} Refresh Token`}
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href={
-                                                values?.i18n?.toLowerCase().includes('zh')
-                                                    ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm-cn.md'
-                                                    : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm.md'
-                                            }
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Tutorial
-                                        </a>{' '}
-                                        {t('to get your refresh_token.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                required={values.provider === 'ChatGLM' && utils.isDesktopApp()}
-                                name='chatglmAccessToken'
-                                label={`${t('ChatGLM')} Token`}
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href={
-                                                values?.i18n?.toLowerCase().includes('zh')
-                                                    ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm-cn.md'
-                                                    : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm.md'
-                                            }
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Tutorial
-                                        </a>{' '}
-                                        {t('to get your token.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Gemini' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem name='geminiAPIURL' label={t('API URL')} required={values.provider === 'Gemini'}>
-                                <Input size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                required={values.provider === 'Gemini'}
-                                name='geminiAPIKey'
-                                label='Gemini API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://makersuite.google.com/app/apikey'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Google AI Studio
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='geminiAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Gemini'}
-                            >
-                                <APIModelSelector
-                                    provider='Gemini'
-                                    currentProvider={values.provider}
-                                    apiKey={values.geminiAPIKey}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Cohere' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'Cohere'}
-                                name='cohereAPIKey'
-                                label='Cohere API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://dashboard.cohere.com/api-keys'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Cohere Dashboard
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='cohereAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Cohere'}
-                            >
-                                <APIModelSelector
-                                    provider='Cohere'
-                                    currentProvider={values.provider}
-                                    apiKey={values.cohereAPIKey}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'DeepSeek' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'DeepSeek'}
-                                name='deepSeekAPIKey'
-                                label='DeepSeek API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://platform.deepseek.com/api_keys'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            DeepSeek Dashboard
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='deepSeekAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'DeepSeek'}
-                            >
-                                <APIModelSelector
-                                    provider='DeepSeek'
-                                    currentProvider={values.provider}
-                                    apiKey={values.deepSeekAPIKey}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'OpenAI' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'OpenAI'}
-                                name='apiKeys'
-                                label={t('API Key')}
-                                caption={
+                                name='provider'
+                                label={
                                     <div
                                         style={{
                                             display: 'flex',
-                                            flexDirection: 'column',
-                                            gap: 3,
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            gap: 10,
                                         }}
                                     >
+                                        {t('Default service provider')}
+                                        {openaiAPIKeyPromotion !== undefined && !openaiAPIKeyPromotionShowed && (
+                                            <div
+                                                style={{
+                                                    width: '0.45rem',
+                                                    height: '0.45rem',
+                                                    borderRadius: '50%',
+                                                    backgroundColor: theme.colors.warning300,
+                                                }}
+                                            />
+                                        )}
+                                    </div>
+                                }
+                                required
+                                caption={
+                                    values.provider === 'Ollama' ? (
                                         <div>
                                             {t('Go to the')}{' '}
                                             <a
                                                 target='_blank'
-                                                href='https://platform.openai.com/account/api-keys'
+                                                href='https://github.com/ollama/ollama#ollama'
                                                 rel='noreferrer'
                                                 style={linkStyle}
                                             >
-                                                {t('OpenAI page')}
+                                                Ollama Homepage
+                                            </a>{' '}
+                                            {t('to learn how to install and setup.')}
+                                        </div>
+                                    ) : undefined
+                                }
+                            >
+                                <ProviderSelector
+                                    hasPromotion={openaiAPIKeyPromotion !== undefined && !openaiAPIKeyPromotionShowed}
+                                />
+                            </FormItem>
+                            <div
+                                style={{
+                                    display: values.provider === 'Ollama' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    name='ollamaAPIURL'
+                                    label={t('API URL')}
+                                    required={values.provider === 'Ollama'}
+                                    caption={t('Generally, there is no need to modify this item.')}
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    name='ollamaModelLifetimeInMemory'
+                                    label={t('The survival time of the Ollama model in memory')}
+                                    required={values.provider === 'Ollama'}
+                                >
+                                    <DurationPicker size='compact' />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='ollamaAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Ollama'}
+                                    caption={
+                                        <div>
+                                            <div>
+                                                {t(
+                                                    'Model needs to first use the `ollama pull` command to download locally, please view all models from this page:'
+                                                )}{' '}
+                                                <a
+                                                    target='_blank'
+                                                    href='https://ollama.com/library'
+                                                    rel='noreferrer'
+                                                    style={linkStyle}
+                                                >
+                                                    Models
+                                                </a>
+                                            </div>
+                                        </div>
+                                    }
+                                >
+                                    <APIModelSelector
+                                        provider='Ollama'
+                                        currentProvider={values.provider}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                                <div
+                                    style={{
+                                        display: values.ollamaAPIModel === CUSTOM_MODEL_ID ? 'block' : 'none',
+                                    }}
+                                >
+                                    <FormItem
+                                        name='ollamaCustomModelName'
+                                        label={t('Custom Model Name')}
+                                        required={
+                                            values.provider === 'Ollama' && values.ollamaAPIModel === CUSTOM_MODEL_ID
+                                        }
+                                    >
+                                        <Input autoComplete='off' size='compact' />
+                                    </FormItem>
+                                </div>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Groq' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Groq'}
+                                    name='groqAPIKey'
+                                    label='Groq API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://console.groq.com/keys'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                GroqCloud
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='groqAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Groq'}
+                                >
+                                    <APIModelSelector
+                                        provider='Groq'
+                                        currentProvider={values.provider}
+                                        apiKey={values.groqAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                                <div
+                                    style={{
+                                        display: values.groqAPIModel === CUSTOM_MODEL_ID ? 'block' : 'none',
+                                    }}
+                                >
+                                    <FormItem
+                                        name='groqCustomModelName'
+                                        label={t('Custom Model Name')}
+                                        required={values.provider === 'Groq' && values.groqAPIModel === CUSTOM_MODEL_ID}
+                                    >
+                                        <Input autoComplete='off' size='compact' />
+                                    </FormItem>
+                                </div>
+                                <FormItem
+                                    name='groqAPIURL'
+                                    label={t('API URL')}
+                                    required={values.provider === 'Groq'}
+                                    caption={t('Generally, there is no need to modify this item.')}
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    name='groqAPIURLPath'
+                                    label={t('API URL Path')}
+                                    required={values.provider === 'Groq'}
+                                    caption={t('Generally, there is no need to modify this item.')}
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Claude' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Claude'}
+                                    name='claudeAPIKey'
+                                    label='Claude API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://console.anthropic.com/settings/keys'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Anthropic Console
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='claudeAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Claude'}
+                                >
+                                    <APIModelSelector
+                                        provider='Claude'
+                                        currentProvider={values.provider}
+                                        apiKey={values.claudeAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                                <div
+                                    style={{
+                                        display: values.claudeAPIModel === CUSTOM_MODEL_ID ? 'block' : 'none',
+                                    }}
+                                >
+                                    <FormItem
+                                        name='claudeCustomModelName'
+                                        label={t('Custom Model Name')}
+                                        required={
+                                            values.provider === 'Claude' && values.claudeAPIModel === CUSTOM_MODEL_ID
+                                        }
+                                    >
+                                        <Input autoComplete='off' size='compact' />
+                                    </FormItem>
+                                </div>
+                                <FormItem compact name='claudeThinking' label={t('Enable Extended Thinking')}>
+                                    <MyCheckbox onBlur={onBlur} />
+                                </FormItem>
+                                <div
+                                    style={{
+                                        display: values.claudeThinking ? 'block' : 'none',
+                                    }}
+                                >
+                                    <FormItem name='claudeThinkingLevel' label={t('Thinking Level')}>
+                                        <ThinkingLevelSelector onBlur={onBlur} />
+                                    </FormItem>
+                                </div>
+                                <FormItem
+                                    name='claudeAPIURL'
+                                    label={t('API URL')}
+                                    required={values.provider === 'Claude'}
+                                    caption={t('Generally, there is no need to modify this item.')}
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    name='claudeAPIURLPath'
+                                    label={t('API URL Path')}
+                                    required={values.provider === 'Claude'}
+                                    caption={t('Generally, there is no need to modify this item.')}
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Kimi' && utils.isDesktopApp() ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Kimi' && utils.isDesktopApp()}
+                                    name='kimiRefreshToken'
+                                    label='Kimi Refresh Token'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href={
+                                                    values?.i18n?.toLowerCase().includes('zh')
+                                                        ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi-cn.md'
+                                                        : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi.md'
+                                                }
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Tutorial
+                                            </a>{' '}
+                                            {t('to get your refresh_token.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    required={values.provider === 'Kimi' && utils.isDesktopApp()}
+                                    name='kimiAccessToken'
+                                    label='Kimi Access Token'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href={
+                                                    values?.i18n?.toLowerCase().includes('zh')
+                                                        ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi-cn.md'
+                                                        : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/kimi.md'
+                                                }
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Tutorial
+                                            </a>{' '}
+                                            {t('to get your access_token.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'ChatGLM' && utils.isDesktopApp() ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'ChatGLM' && utils.isDesktopApp()}
+                                    name='chatglmRefreshToken'
+                                    label={`${t('ChatGLM')} Refresh Token`}
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href={
+                                                    values?.i18n?.toLowerCase().includes('zh')
+                                                        ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm-cn.md'
+                                                        : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm.md'
+                                                }
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Tutorial
+                                            </a>{' '}
+                                            {t('to get your refresh_token.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    required={values.provider === 'ChatGLM' && utils.isDesktopApp()}
+                                    name='chatglmAccessToken'
+                                    label={`${t('ChatGLM')} Token`}
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href={
+                                                    values?.i18n?.toLowerCase().includes('zh')
+                                                        ? 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm-cn.md'
+                                                        : 'https://github.com/nextai-translator/nextai-translator/blob/main/docs/chatglm.md'
+                                                }
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Tutorial
+                                            </a>{' '}
+                                            {t('to get your token.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Gemini' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    name='geminiAPIURL'
+                                    label={t('API URL')}
+                                    required={values.provider === 'Gemini'}
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    required={values.provider === 'Gemini'}
+                                    name='geminiAPIKey'
+                                    label='Gemini API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://makersuite.google.com/app/apikey'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Google AI Studio
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='geminiAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Gemini'}
+                                >
+                                    <APIModelSelector
+                                        provider='Gemini'
+                                        currentProvider={values.provider}
+                                        apiKey={values.geminiAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Cohere' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Cohere'}
+                                    name='cohereAPIKey'
+                                    label='Cohere API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://dashboard.cohere.com/api-keys'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Cohere Dashboard
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='cohereAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Cohere'}
+                                >
+                                    <APIModelSelector
+                                        provider='Cohere'
+                                        currentProvider={values.provider}
+                                        apiKey={values.cohereAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'DeepSeek' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'DeepSeek'}
+                                    name='deepSeekAPIKey'
+                                    label='DeepSeek API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://platform.deepseek.com/api_keys'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                DeepSeek Dashboard
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='deepSeekAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'DeepSeek'}
+                                >
+                                    <APIModelSelector
+                                        provider='DeepSeek'
+                                        currentProvider={values.provider}
+                                        apiKey={values.deepSeekAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'OpenAI' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'OpenAI'}
+                                    name='apiKeys'
+                                    label={t('API Key')}
+                                    caption={
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: 3,
+                                            }}
+                                        >
+                                            <div>
+                                                {t('Go to the')}{' '}
+                                                <a
+                                                    target='_blank'
+                                                    href='https://platform.openai.com/account/api-keys'
+                                                    rel='noreferrer'
+                                                    style={linkStyle}
+                                                >
+                                                    {t('OpenAI page')}
+                                                </a>{' '}
+                                                {t(
+                                                    'to get your API Key. You can separate multiple API Keys with English commas to achieve quota doubling and load balancing.'
+                                                )}
+                                            </div>
+                                            {openaiAPIKeyPromotion && (
+                                                <div className={styles.promotion}>
+                                                    <div
+                                                        onClick={(e) => {
+                                                            if ((e.target as HTMLElement).tagName === 'A') {
+                                                                const href = (e.target as HTMLAnchorElement).href
+                                                                if (href && href.startsWith('http')) {
+                                                                    e.preventDefault()
+                                                                    e.stopPropagation()
+                                                                    setDisclaimerPromotion(openaiAPIKeyPromotion)
+                                                                    setDisclaimerAgreeLink(href)
+                                                                }
+                                                            }
+                                                        }}
+                                                    >
+                                                        {renderI18nPromotionContent(openaiAPIKeyPromotion.promotion)}
+                                                    </div>
+                                                    {openaiAPIKeyPromotion.configuration_doc_link && (
+                                                        <div
+                                                            style={{
+                                                                display: 'flex',
+                                                                flexDirection: 'row',
+                                                                alignItems: 'center',
+                                                                gap: 3,
+                                                            }}
+                                                        >
+                                                            <IoIosHelpCircleOutline size={12} />
+                                                            <a
+                                                                href={openaiAPIKeyPromotion.configuration_doc_link}
+                                                                target='_blank'
+                                                                rel='noreferrer'
+                                                            >
+                                                                {t('How to Use')}
+                                                            </a>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' name='apiKey' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    compact
+                                    name='noModelsAPISupport'
+                                    label={t('No models API support')}
+                                    caption={t(
+                                        "Some providers claiming to be compatible with OpenAI's API do not actually support OpenAI's standard model API. Therefore, we have no choice but to offer this option. If you choose this option (and then need to click the save button), we will not attempt to dynamically fetch the latest model list from the model API, but will only use a fixed model list and custom models."
+                                    )}
+                                >
+                                    <MyCheckbox onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='apiModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'OpenAI'}
+                                >
+                                    <APIModelSelector
+                                        provider='OpenAI'
+                                        currentProvider={values.provider}
+                                        apiKey={values.apiKeys}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                                <div
+                                    style={{
+                                        display: values.apiModel === CUSTOM_MODEL_ID ? 'block' : 'none',
+                                    }}
+                                >
+                                    <FormItem
+                                        name='customModelName'
+                                        label={t('Custom Model Name')}
+                                        required={values.provider === 'OpenAI' && values.apiModel === CUSTOM_MODEL_ID}
+                                    >
+                                        <Input autoComplete='off' size='compact' />
+                                    </FormItem>
+                                </div>
+                                <FormItem name='apiURL' label={t('API URL')} required={values.provider === 'OpenAI'}>
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    name='apiURLPath'
+                                    label={t('API URL Path')}
+                                    required={values.provider === 'OpenAI'}
+                                >
+                                    <Input size='compact' />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Azure' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Azure'}
+                                    name='azureAPIKeys'
+                                    label={t('API Key')}
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://learn.microsoft.com/en-us/azure/cognitive-services/openai/chatgpt-quickstart?tabs=command-line&pivots=rest-api#retrieve-key-and-endpoint'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                {t('Azure OpenAI Service page')}
                                             </a>{' '}
                                             {t(
                                                 'to get your API Key. You can separate multiple API Keys with English commas to achieve quota doubling and load balancing.'
                                             )}
                                         </div>
-                                        {openaiAPIKeyPromotion && (
-                                            <div className={styles.promotion}>
-                                                <div
-                                                    onClick={(e) => {
-                                                        if ((e.target as HTMLElement).tagName === 'A') {
-                                                            const href = (e.target as HTMLAnchorElement).href
-                                                            if (href && href.startsWith('http')) {
-                                                                e.preventDefault()
-                                                                e.stopPropagation()
-                                                                setDisclaimerPromotion(openaiAPIKeyPromotion)
-                                                                setDisclaimerAgreeLink(href)
-                                                            }
-                                                        }
-                                                    }}
-                                                >
-                                                    {renderI18nPromotionContent(openaiAPIKeyPromotion.promotion)}
-                                                </div>
-                                                {openaiAPIKeyPromotion.configuration_doc_link && (
-                                                    <div
-                                                        style={{
-                                                            display: 'flex',
-                                                            flexDirection: 'row',
-                                                            alignItems: 'center',
-                                                            gap: 3,
-                                                        }}
-                                                    >
-                                                        <IoIosHelpCircleOutline size={12} />
-                                                        <a
-                                                            href={openaiAPIKeyPromotion.configuration_doc_link}
-                                                            target='_blank'
-                                                            rel='noreferrer'
-                                                        >
-                                                            {t('How to Use')}
-                                                        </a>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                }
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='azureAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Azure'}
+                                >
+                                    <APIModelSelector
+                                        provider='Azure'
+                                        currentProvider={values.provider}
+                                        apiKey={values.azureAPIKeys}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                                <FormItem
+                                    name='azureAPIURL'
+                                    label={t('API URL')}
+                                    required={values.provider === 'Azure'}
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    name='azureAPIURLPath'
+                                    label={t('API URL Path')}
+                                    required={values.provider === 'Azure'}
+                                >
+                                    <Input size='compact' />
+                                </FormItem>
+                                <FormItem
+                                    compact
+                                    name='azMaxWords'
+                                    label='Max Tokens'
+                                    required={values.provider === 'Azure'}
+                                >
+                                    <NumberInput size='compact' />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'ChatGPT' ? 'block' : 'none',
+                                }}
                             >
-                                <Input type='password' size='compact' name='apiKey' onBlur={onBlur} />
+                                <FormItem
+                                    inlineLabel
+                                    name='chatgptModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'ChatGPT'}
+                                >
+                                    <APIModelSelector
+                                        provider='ChatGPT'
+                                        currentProvider={values.provider}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'MiniMax' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    name='miniMaxAPIURL'
+                                    label={t('API URL')}
+                                    required={values.provider === 'MiniMax'}
+                                >
+                                    <MiniMaxAPIURLSelector onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    required={values.provider === 'MiniMax'}
+                                    name='miniMaxAPIKey'
+                                    label='MiniMax API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href={
+                                                    values.miniMaxAPIURL === utils.miniMaxChinaAPIURL
+                                                        ? 'https://platform.minimaxi.com/user-center/basic-information/interface-key'
+                                                        : 'https://platform.minimax.io/user-center/basic-information/interface-key'
+                                                }
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                {t('MiniMax page')}
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='miniMaxAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'MiniMax'}
+                                >
+                                    <APIModelSelector
+                                        provider='MiniMax'
+                                        currentProvider={values.provider}
+                                        onBlur={onBlur}
+                                        apiKey={values.miniMaxAPIKey}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Moonshot' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Moonshot'}
+                                    name='moonshotAPIKey'
+                                    label='Moonshot API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://www.moonshot.cn/'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Moonshot Page
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='moonshotAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Moonshot'}
+                                >
+                                    <APIModelSelector
+                                        provider='Moonshot'
+                                        currentProvider={values.provider}
+                                        onBlur={onBlur}
+                                        apiKey={values.moonshotAPIKey}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Cerebras' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Cerebras'}
+                                    name='cerebrasAPIKey'
+                                    label='Cerebras API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://cloud.cerebras.ai/'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Cerebras Page
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='cerebrasAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Cerebras'}
+                                >
+                                    <APIModelSelector
+                                        provider='Cerebras'
+                                        currentProvider={values.provider}
+                                        apiKey={values.cerebrasAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'TeamoRouter' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'TeamoRouter'}
+                                    name='teamoRouterAPIKey'
+                                    label='TeamoRouter API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://teamorouter.com/?utm_source=nextai_translator&utm_medium=referral&utm_campaign=ai_directory'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                TeamoRouter Page
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='teamoRouterAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'TeamoRouter'}
+                                >
+                                    <APIModelSelector
+                                        provider='TeamoRouter'
+                                        currentProvider={values.provider}
+                                        apiKey={values.teamoRouterAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'OpenRouter' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'OpenRouter'}
+                                    name='openRouterAPIKey'
+                                    label='OpenRouter API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://openrouter.ai/settings/keys'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                OpenRouter Page
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='openRouterAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'OpenRouter'}
+                                >
+                                    <APIModelSelector
+                                        provider='OpenRouter'
+                                        currentProvider={values.provider}
+                                        apiKey={values.openRouterAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'LiteLLM' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'LiteLLM'}
+                                    name='liteLLMAPIURL'
+                                    label={t('API URL')}
+                                    caption='The base URL of your LiteLLM proxy server, e.g. http://localhost:4000'
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    required={values.provider === 'LiteLLM'}
+                                    name='liteLLMAPIKey'
+                                    label='LiteLLM API Key'
+                                    caption='Your LiteLLM proxy virtual key or master key. Leave blank if your proxy has no authentication.'
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='liteLLMAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'LiteLLM'}
+                                >
+                                    <APIModelSelector
+                                        provider='LiteLLM'
+                                        currentProvider={values.provider}
+                                        apiKey={values.liteLLMAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <FormItem
+                                compact
+                                name='thinkingEnabled'
+                                label={t('Enable Thinking')}
+                                caption={t(
+                                    'Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.'
+                                )}
+                            >
+                                <MyCheckbox onBlur={onBlur} />
+                            </FormItem>
+                        </SettingsGroup>
+                        <SettingsGroup title={t('Translation preferences')} hidden={activeTab !== 'general'}>
+                            <FormItem name='defaultTranslateMode' label={t('Default Action')}>
+                                <TranslateModeSelector onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem name='defaultTargetLanguage' label={t('Default target language')}>
+                                <LanguageSelector onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem name='languageDetectionEngine' label={t('Language detection engine')}>
+                                <LanguageDetectionEngineSelector onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 compact
-                                name='noModelsAPISupport'
-                                label={t('No models API support')}
+                                name='alwaysShowIcons'
+                                label={t('Show icon when text is selected')}
+                                caption={
+                                    isDesktopApp && (
+                                        <Trans
+                                            i18nKey='It is highly recommended to disable this feature and use the Clip Extension'
+                                            components={{
+                                                clipLink: (
+                                                    <a
+                                                        href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
+                                                        target='_blank'
+                                                        rel='noreferrer'
+                                                        style={linkStyle}
+                                                    />
+                                                ),
+                                            }}
+                                        />
+                                    )
+                                }
+                            >
+                                <MyCheckbox onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem compact name='autoTranslate' label={t('Auto Translate')}>
+                                <AutoTranslateCheckbox onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem compact name='selectInputElementsText' label={t('Word selection in input')}>
+                                <SelectInputElementsCheckbox onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem
+                                compact
+                                name='useCompactLookup'
+                                label={t('Compact inline lookup mode')}
                                 caption={t(
-                                    "Some providers claiming to be compatible with OpenAI's API do not actually support OpenAI's standard model API. Therefore, we have no choice but to offer this option. If you choose this option (and then need to click the save button), we will not attempt to dynamically fetch the latest model list from the model API, but will only use a fixed model list and custom models."
+                                    'When enabled, text selection translation shows a compact popup with only the translated result'
+                                )}
+                            >
+                                <UseCompactLookupCheckbox onBlur={onBlur} />
+                            </FormItem>
+                        </SettingsGroup>
+                        <PerActionModelConfig settings={values} hidden={activeTab !== 'general'} />
+                        <SettingsGroup title={t('Desktop behavior')} hidden={!isDesktopApp || activeTab !== 'general'}>
+                            <FormItem
+                                compact
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='enableBackgroundBlur'
+                                label={t('Window background blur')}
+                                caption={t(
+                                    "If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active."
                                 )}
                             >
                                 <MyCheckbox onBlur={onBlur} />
                             </FormItem>
                             <FormItem
-                                inlineLabel
-                                name='apiModel'
-                                label={t('API Model')}
-                                required={values.provider === 'OpenAI'}
-                            >
-                                <APIModelSelector
-                                    provider='OpenAI'
-                                    currentProvider={values.provider}
-                                    apiKey={values.apiKeys}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                            <div
+                                compact
                                 style={{
-                                    display: values.apiModel === CUSTOM_MODEL_ID ? 'block' : 'none',
+                                    display: isDesktopApp ? 'block' : 'none',
                                 }}
+                                name='restorePreviousPosition'
+                                label={t('Fixed Position')}
                             >
-                                <FormItem
-                                    name='customModelName'
-                                    label={t('Custom Model Name')}
-                                    required={values.provider === 'OpenAI' && values.apiModel === CUSTOM_MODEL_ID}
-                                >
-                                    <Input autoComplete='off' size='compact' />
+                                <RestorePreviousPositionCheckbox onBlur={onBlur} />
+                            </FormItem>
+                            {isTauri && (
+                                <FormItem compact name='runAtStartup' label={t('Run at startup')}>
+                                    <RunAtStartupCheckbox onBlur={onBlur} />
                                 </FormItem>
-                            </div>
-                            <FormItem name='apiURL' label={t('API URL')} required={values.provider === 'OpenAI'}>
-                                <Input size='compact' onBlur={onBlur} />
-                            </FormItem>
+                            )}
                             <FormItem
-                                name='apiURLPath'
-                                label={t('API URL Path')}
-                                required={values.provider === 'OpenAI'}
+                                compact
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='hideTheIconInTheDock'
+                                label={isMacOS ? t('Hide the icon in the Dock bar') : t('Hide the icon in the taskbar')}
                             >
-                                <Input size='compact' />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Azure' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'Azure'}
-                                name='azureAPIKeys'
-                                label={t('API Key')}
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://learn.microsoft.com/en-us/azure/cognitive-services/openai/chatgpt-quickstart?tabs=command-line&pivots=rest-api#retrieve-key-and-endpoint'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            {t('Azure OpenAI Service page')}
-                                        </a>{' '}
-                                        {t(
-                                            'to get your API Key. You can separate multiple API Keys with English commas to achieve quota doubling and load balancing.'
-                                        )}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='azureAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Azure'}
-                            >
-                                <APIModelSelector
-                                    provider='Azure'
-                                    currentProvider={values.provider}
-                                    apiKey={values.azureAPIKeys}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                            <FormItem name='azureAPIURL' label={t('API URL')} required={values.provider === 'Azure'}>
-                                <Input size='compact' onBlur={onBlur} />
-                            </FormItem>
-                            <FormItem
-                                name='azureAPIURLPath'
-                                label={t('API URL Path')}
-                                required={values.provider === 'Azure'}
-                            >
-                                <Input size='compact' />
+                                <MyCheckbox onBlur={onBlur} />
                             </FormItem>
                             <FormItem
                                 compact
-                                name='azMaxWords'
-                                label='Max Tokens'
-                                required={values.provider === 'Azure'}
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='autoHideWindowWhenOutOfFocus'
+                                label={t('Auto hide window when out of focus')}
                             >
-                                <NumberInput size='compact' />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'ChatGPT' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                inlineLabel
-                                name='chatgptModel'
-                                label={t('API Model')}
-                                required={values.provider === 'ChatGPT'}
-                            >
-                                <APIModelSelector
-                                    provider='ChatGPT'
-                                    currentProvider={values.provider}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'MiniMax' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                name='miniMaxAPIURL'
-                                label={t('API URL')}
-                                required={values.provider === 'MiniMax'}
-                            >
-                                <MiniMaxAPIURLSelector onBlur={onBlur} />
+                                <MyCheckbox onBlur={onBlur} />
                             </FormItem>
                             <FormItem
-                                required={values.provider === 'MiniMax'}
-                                name='miniMaxAPIKey'
-                                label='MiniMax API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href={
-                                                values.miniMaxAPIURL === utils.miniMaxChinaAPIURL
-                                                    ? 'https://platform.minimaxi.com/user-center/basic-information/interface-key'
-                                                    : 'https://platform.minimax.io/user-center/basic-information/interface-key'
-                                            }
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            {t('MiniMax page')}
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
+                                compact
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='automaticCheckForUpdates'
+                                label={t('Automatic check for updates')}
                             >
-                                <Input type='password' size='compact' onBlur={onBlur} />
+                                <MyCheckbox onBlur={onBlur} />
                             </FormItem>
                             <FormItem
-                                inlineLabel
-                                name='miniMaxAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'MiniMax'}
+                                compact
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='disableCollectingStatistics'
+                                label={t('disable collecting statistics')}
                             >
-                                <APIModelSelector
-                                    provider='MiniMax'
-                                    currentProvider={values.provider}
-                                    onBlur={onBlur}
-                                    apiKey={values.miniMaxAPIKey}
-                                />
+                                <MyCheckbox onBlur={onBlur} />
                             </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Moonshot' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'Moonshot'}
-                                name='moonshotAPIKey'
-                                label='Moonshot API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://www.moonshot.cn/'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Moonshot Page
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
+                        </SettingsGroup>
+                        <SettingsGroup hidden={!isTauri || activeTab !== 'proxy'}>
+                            <FormItem compact name={['proxy', 'enabled']} label={t('Enabled')}>
+                                <MyCheckbox />
                             </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='moonshotAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Moonshot'}
-                            >
-                                <APIModelSelector
-                                    provider='Moonshot'
-                                    currentProvider={values.provider}
-                                    onBlur={onBlur}
-                                    apiKey={values.moonshotAPIKey}
-                                />
+                            <FormItem name={['proxy', 'protocol']} label={t('Protocol')}>
+                                <ProxyProtocolSelector />
                             </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'Cerebras' ? 'block' : 'none',
-                            }}
-                        >
+                            <FormItem name={['proxy', 'server']} label={t('Server')}>
+                                <Input size='compact' />
+                            </FormItem>
+                            <FormItem name={['proxy', 'port']} label={t('Port')}>
+                                <Input type='number' size='compact' />
+                            </FormItem>
+                            <FormItem name={['proxy', 'basicAuth', 'username']} label={t('Username')}>
+                                <Input size='compact' />
+                            </FormItem>
+                            <FormItem name={['proxy', 'basicAuth', 'password']} label={t('Password')}>
+                                <Input type='password' size='compact' />
+                            </FormItem>
+                            <FormItem name={['proxy', 'noProxy']} label={t('No proxy')}>
+                                <Textarea size='compact' />
+                            </FormItem>
+                            <SettingsRow label={t('Proxy')}>
+                                <ProxyTester proxy={values.proxy} />
+                            </SettingsRow>
+                        </SettingsGroup>
+                        <SettingsGroup hidden={activeTab !== 'tts'}>
                             <FormItem
-                                required={values.provider === 'Cerebras'}
-                                name='cerebrasAPIKey'
-                                label='Cerebras API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://cloud.cerebras.ai/'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            Cerebras Page
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
+                                compact
+                                name='readSelectedWordsFromInputElementsText'
+                                label={t('Read the selected words in input')}
                             >
-                                <Input type='password' size='compact' onBlur={onBlur} />
+                                <ReadSelectedWordsFromInputElementsCheckbox onBlur={onBlur} />
+                            </FormItem>
+                            <FormItem name='tts' noStyle>
+                                <TTSVoicesSettings onBlur={onBlur} />
+                            </FormItem>
+                        </SettingsGroup>
+                        <SettingsGroup hidden={!isDesktopApp || activeTab !== 'writing'}>
+                            <FormItem
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='writingTargetLanguage'
+                                label={t('Writing target language')}
+                            >
+                                <LanguageSelector onBlur={onBlur} />
                             </FormItem>
                             <FormItem
-                                inlineLabel
-                                name='cerebrasAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'Cerebras'}
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='writingHotkey'
+                                label={t('Writing Hotkey')}
+                                caption={t(
+                                    'Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language.'
+                                )}
                             >
-                                <APIModelSelector
-                                    provider='Cerebras'
-                                    currentProvider={values.provider}
-                                    apiKey={values.cerebrasAPIKey}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'TeamoRouter' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'TeamoRouter'}
-                                name='teamoRouterAPIKey'
-                                label='TeamoRouter API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://teamorouter.com/?utm_source=nextai_translator&utm_medium=referral&utm_campaign=ai_directory'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            TeamoRouter Page
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
+                                <HotkeyRecorder onBlur={onBlur} testId='writing-hotkey-recorder' />
                             </FormItem>
                             <FormItem
-                                inlineLabel
-                                name='teamoRouterAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'TeamoRouter'}
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='writingNewlineHotkey'
+                                label={t('Writing line break shortcut')}
+                                caption={t('When writing, which key should be pressed when encountering a line break?')}
                             >
-                                <APIModelSelector
-                                    provider='TeamoRouter'
-                                    currentProvider={values.provider}
-                                    apiKey={values.teamoRouterAPIKey}
-                                    onBlur={onBlur}
-                                />
+                                <HotkeyRecorder onBlur={onBlur} testId='writing-newline-hotkey-recorder' />
                             </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'OpenRouter' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'OpenRouter'}
-                                name='openRouterAPIKey'
-                                label='OpenRouter API Key'
-                                caption={
-                                    <div>
-                                        {t('Go to the')}{' '}
-                                        <a
-                                            target='_blank'
-                                            href='https://openrouter.ai/settings/keys'
-                                            rel='noreferrer'
-                                            style={linkStyle}
-                                        >
-                                            OpenRouter Page
-                                        </a>{' '}
-                                        {t('to get your API Key.')}
-                                    </div>
-                                }
-                            >
-                                <Input type='password' size='compact' onBlur={onBlur} />
+                        </SettingsGroup>
+                        <SettingsGroup hidden={activeTab !== 'shortcuts'}>
+                            <FormItem name='hotkey' label={t('Hotkey')}>
+                                <HotkeyRecorder onBlur={onBlur} testId='hotkey-recorder' />
+                            </FormItem>
+                            <FormItem name='displayWindowHotkey' label={t('Display window Hotkey')}>
+                                <HotkeyRecorder onBlur={onBlur} testId='display-window-hotkey-recorder' />
                             </FormItem>
                             <FormItem
-                                inlineLabel
-                                name='openRouterAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'OpenRouter'}
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='ocrHotkey'
+                                label={t('OCR Hotkey')}
                             >
-                                <APIModelSelector
-                                    provider='OpenRouter'
-                                    currentProvider={values.provider}
-                                    apiKey={values.openRouterAPIKey}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                        </div>
-                        <div
-                            style={{
-                                display: values.provider === 'LiteLLM' ? 'block' : 'none',
-                            }}
-                        >
-                            <FormItem
-                                required={values.provider === 'LiteLLM'}
-                                name='liteLLMAPIURL'
-                                label={t('API URL')}
-                                caption='The base URL of your LiteLLM proxy server, e.g. http://localhost:4000'
-                            >
-                                <Input size='compact' onBlur={onBlur} />
+                                <HotkeyRecorder onBlur={onBlur} testId='ocr-hotkey-recorder' />
                             </FormItem>
                             <FormItem
-                                required={values.provider === 'LiteLLM'}
-                                name='liteLLMAPIKey'
-                                label='LiteLLM API Key'
-                                caption='Your LiteLLM proxy virtual key or master key. Leave blank if your proxy has no authentication.'
+                                style={{
+                                    display: isDesktopApp ? 'block' : 'none',
+                                }}
+                                name='quickTranslatorHotkey'
+                                label={t('Quick Translator Hotkey')}
+                                caption={t(
+                                    'Open a non-activating panel that auto-detects the word or sentence you are reading.'
+                                )}
                             >
-                                <Input type='password' size='compact' onBlur={onBlur} />
+                                <HotkeyRecorder onBlur={onBlur} testId='quick-translator-hotkey-recorder' />
                             </FormItem>
-                            <FormItem
-                                inlineLabel
-                                name='liteLLMAPIModel'
-                                label={t('API Model')}
-                                required={values.provider === 'LiteLLM'}
-                            >
-                                <APIModelSelector
-                                    provider='LiteLLM'
-                                    currentProvider={values.provider}
-                                    apiKey={values.liteLLMAPIKey}
-                                    onBlur={onBlur}
-                                />
-                            </FormItem>
-                        </div>
-                        <FormItem
-                            compact
-                            name='thinkingEnabled'
-                            label={t('Enable Thinking')}
-                            caption={t(
-                                'Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.'
-                            )}
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                    </SettingsGroup>
-                    <SettingsGroup title={t('Translation preferences')} hidden={activeTab !== 'general'}>
-                        <FormItem name='defaultTranslateMode' label={t('Default Action')}>
-                            <TranslateModeSelector onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem name='defaultTargetLanguage' label={t('Default target language')}>
-                            <LanguageSelector onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem name='languageDetectionEngine' label={t('Language detection engine')}>
-                            <LanguageDetectionEngineSelector onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            name='alwaysShowIcons'
-                            label={t('Show icon when text is selected')}
-                            caption={
-                                isDesktopApp && (
-                                    <Trans
-                                        i18nKey='It is highly recommended to disable this feature and use the Clip Extension'
-                                        components={{
-                                            clipLink: (
-                                                <a
-                                                    href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
-                                                    target='_blank'
-                                                    rel='noreferrer'
-                                                    style={linkStyle}
-                                                />
-                                            ),
-                                        }}
-                                    />
-                                )
-                            }
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem compact name='autoTranslate' label={t('Auto Translate')}>
-                            <AutoTranslateCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem compact name='selectInputElementsText' label={t('Word selection in input')}>
-                            <SelectInputElementsCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            name='useCompactLookup'
-                            label={t('Compact inline lookup mode')}
-                            caption={t(
-                                'When enabled, text selection translation shows a compact popup with only the translated result'
-                            )}
-                        >
-                            <UseCompactLookupCheckbox onBlur={onBlur} />
-                        </FormItem>
-                    </SettingsGroup>
-                    <PerActionModelConfig settings={values} hidden={activeTab !== 'general'} />
-                    <SettingsGroup title={t('Desktop behavior')} hidden={!isDesktopApp || activeTab !== 'general'}>
-                        <FormItem
-                            compact
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='enableBackgroundBlur'
-                            label={t('Window background blur')}
-                            caption={t(
-                                "If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active."
-                            )}
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='restorePreviousPosition'
-                            label={t('Fixed Position')}
-                        >
-                            <RestorePreviousPositionCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        {isTauri && (
-                            <FormItem compact name='runAtStartup' label={t('Run at startup')}>
-                                <RunAtStartupCheckbox onBlur={onBlur} />
-                            </FormItem>
-                        )}
-                        <FormItem
-                            compact
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='hideTheIconInTheDock'
-                            label={isMacOS ? t('Hide the icon in the Dock bar') : t('Hide the icon in the taskbar')}
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='autoHideWindowWhenOutOfFocus'
-                            label={t('Auto hide window when out of focus')}
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='automaticCheckForUpdates'
-                            label={t('Automatic check for updates')}
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            compact
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='disableCollectingStatistics'
-                            label={t('disable collecting statistics')}
-                        >
-                            <MyCheckbox onBlur={onBlur} />
-                        </FormItem>
-                    </SettingsGroup>
-                    <SettingsGroup hidden={!isTauri || activeTab !== 'proxy'}>
-                        <FormItem compact name={['proxy', 'enabled']} label={t('Enabled')}>
-                            <MyCheckbox />
-                        </FormItem>
-                        <FormItem name={['proxy', 'protocol']} label={t('Protocol')}>
-                            <ProxyProtocolSelector />
-                        </FormItem>
-                        <FormItem name={['proxy', 'server']} label={t('Server')}>
-                            <Input size='compact' />
-                        </FormItem>
-                        <FormItem name={['proxy', 'port']} label={t('Port')}>
-                            <Input type='number' size='compact' />
-                        </FormItem>
-                        <FormItem name={['proxy', 'basicAuth', 'username']} label={t('Username')}>
-                            <Input size='compact' />
-                        </FormItem>
-                        <FormItem name={['proxy', 'basicAuth', 'password']} label={t('Password')}>
-                            <Input type='password' size='compact' />
-                        </FormItem>
-                        <FormItem name={['proxy', 'noProxy']} label={t('No proxy')}>
-                            <Textarea size='compact' />
-                        </FormItem>
-                        <SettingsRow label={t('Proxy')}>
-                            <ProxyTester proxy={values.proxy} />
-                        </SettingsRow>
-                    </SettingsGroup>
-                    <SettingsGroup hidden={activeTab !== 'tts'}>
-                        <FormItem
-                            compact
-                            name='readSelectedWordsFromInputElementsText'
-                            label={t('Read the selected words in input')}
-                        >
-                            <ReadSelectedWordsFromInputElementsCheckbox onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem name='tts' noStyle>
-                            <TTSVoicesSettings onBlur={onBlur} />
-                        </FormItem>
-                    </SettingsGroup>
-                    <SettingsGroup hidden={!isDesktopApp || activeTab !== 'writing'}>
-                        <FormItem
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='writingTargetLanguage'
-                            label={t('Writing target language')}
-                        >
-                            <LanguageSelector onBlur={onBlur} />
-                        </FormItem>
-                        <FormItem
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='writingHotkey'
-                            label={t('Writing Hotkey')}
-                            caption={t(
-                                'Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language.'
-                            )}
-                        >
-                            <HotkeyRecorder onBlur={onBlur} testId='writing-hotkey-recorder' />
-                        </FormItem>
-                        <FormItem
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='writingNewlineHotkey'
-                            label={t('Writing line break shortcut')}
-                            caption={t('When writing, which key should be pressed when encountering a line break?')}
-                        >
-                            <HotkeyRecorder onBlur={onBlur} testId='writing-newline-hotkey-recorder' />
-                        </FormItem>
-                    </SettingsGroup>
-                    <SettingsGroup hidden={activeTab !== 'shortcuts'}>
-                        <FormItem name='hotkey' label={t('Hotkey')}>
-                            <HotkeyRecorder onBlur={onBlur} testId='hotkey-recorder' />
-                        </FormItem>
-                        <FormItem name='displayWindowHotkey' label={t('Display window Hotkey')}>
-                            <HotkeyRecorder onBlur={onBlur} testId='display-window-hotkey-recorder' />
-                        </FormItem>
-                        <FormItem
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='ocrHotkey'
-                            label={t('OCR Hotkey')}
-                        >
-                            <HotkeyRecorder onBlur={onBlur} testId='ocr-hotkey-recorder' />
-                        </FormItem>
-                        <FormItem
-                            style={{
-                                display: isDesktopApp ? 'block' : 'none',
-                            }}
-                            name='quickTranslatorHotkey'
-                            label={t('Quick Translator Hotkey')}
-                            caption={t(
-                                'Open a non-activating panel that auto-detects the word or sentence you are reading.'
-                            )}
-                        >
-                            <HotkeyRecorder onBlur={onBlur} testId='quick-translator-hotkey-recorder' />
-                        </FormItem>
-                    </SettingsGroup>
-                </div>
-                <div
-                    className={settingsRowStyles.actions}
-                    style={{
-                        position: utils.isBrowserExtensionOptions() ? 'sticky' : 'fixed',
-                        bottom: '7px',
-                        right: '25px',
-                        paddingBottom: utils.isBrowserExtensionOptions() ? '10px' : undefined,
-                        display: 'flex',
-                        alignItems: 'center',
-                        flexDirection: 'row',
-                        zIndex: 1000,
-                        gap: 10,
-                    }}
-                >
-                    <div
-                        style={{
-                            marginRight: 'auto',
-                        }}
-                    />
-                    <Button
-                        isLoading={loading}
-                        size='mini'
-                        startEnhancer={<IoIosSave size={12} />}
-                        overrides={{
-                            BaseButton: {
-                                // Same quiet fill as the translator's active buttons in the dark theme (#1985, #1992).
-                                style:
-                                    themeType === 'dark'
-                                        ? {
-                                              'backgroundColor': 'rgba(255, 255, 255, 0.2)',
-                                              'color': theme.colors.contentPrimary,
-                                              ':hover': { backgroundColor: 'rgba(255, 255, 255, 0.26)' },
-                                              ':active': { backgroundColor: 'rgba(255, 255, 255, 0.32)' },
-                                          }
-                                        : {},
-                            },
-                        }}
-                    >
-                        {t('Save')}
-                    </Button>
-                </div>
-                <Toaster />
-            </Form>
+                        </SettingsGroup>
+                    </div>
+                    {!isDesktopApp && actions}
+                </Form>
+            </div>
+            {isDesktopApp && actions}
+            <Toaster />
             {showFooter && (
                 <div
                     className={styles.footer}
