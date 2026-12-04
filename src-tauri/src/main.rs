@@ -111,6 +111,14 @@ fn init_tokio_runtime() -> &'static TokioRuntime {
     runtime
 }
 
+// "Automatic check for updates" is on unless the user turned it off. When it is
+// off the app never checks by itself; "Check for updates" in the tray still does (#2002).
+fn automatic_update_checks_enabled() -> bool {
+    get_config()
+        .map(|config| config.automatic_check_for_updates != Some(false))
+        .unwrap_or(true)
+}
+
 #[tauri::command]
 #[specta::specta]
 fn get_update_result() -> (bool, Option<UpdateResult>) {
@@ -543,6 +551,9 @@ fn main() {
                     // webview IPC) hangs - the app looks frozen while the UI
                     // process is perfectly healthy.
                     tokio::time::sleep(std::time::Duration::from_secs(60 * 10)).await;
+                    if !automatic_update_checks_enabled() {
+                        continue;
+                    }
                     let builder = handle.updater_builder();
                     let updater = builder.build().unwrap();
 
@@ -607,6 +618,9 @@ fn main() {
             bind_mouse_hook();
             let handle = app.clone();
             tauri::async_runtime::spawn(async move {
+                if !automatic_update_checks_enabled() {
+                    return;
+                }
                 let builder = handle.updater_builder();
                 let updater = builder.build().unwrap();
 
@@ -621,15 +635,8 @@ fn main() {
                             }),
                         );
                         tray::create_tray(&handle).unwrap();
-                        let config = get_config().unwrap();
-                        if config.automatic_check_for_updates.is_none()
-                            || config
-                                .automatic_check_for_updates
-                                .is_some_and(|x| x == true)
-                        {
-                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                            show_updater_window();
-                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        show_updater_window();
                     }
                     Ok(None) => {
                         let had_update = matches!(*UPDATE_RESULT.lock(), Some(Some(_)));
