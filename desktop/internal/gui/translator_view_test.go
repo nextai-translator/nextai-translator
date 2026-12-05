@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/engine"
+	"github.com/nextai-translator/nextai-translator/desktop/internal/i18n"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/settings"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/store"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/translate"
@@ -73,6 +74,27 @@ func TestScreenshots(t *testing.T) {
 		tt.Advance(time.Second)
 		save(tt, "vocab"+suffix)
 	}
+
+	// In Arabic the windows stay left to right, as the Tauri app's are,
+	// and the translation takes the direction of the source language.
+	a, main := newApp(t)
+	_ = a.Settings.Update(func(s *settings.Settings) { s.I18n = "ar" })
+	i18n.Set("ar")
+	defer i18n.Set("en")
+	a.set.draft, a.set.loaded = a.Settings.Get(), true
+	st := ui.NewTester(a.settingsView, 640, 760)
+	st.Frame()
+	st.Advance(time.Second)
+	save(st, "settings-ar")
+	a.Run = fakeRun("Hello, world!")
+	a.Detect = func(context.Context, *http.Client, string, string) string { return "ar" }
+	tt := ui.NewTester(a.translatorView, 620, 760)
+	tt.Frame()
+	a.SetInput("مرحبا بالعالم، كيف حالك؟", true)
+	settle(t, a, main)
+	tt.Frame()
+	tt.Advance(time.Second)
+	save(tt, "translate-ar")
 }
 
 // The cases of src/common/components/PhoneticText.spec.ts.

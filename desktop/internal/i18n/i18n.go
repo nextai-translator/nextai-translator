@@ -32,6 +32,7 @@ var Locales = []Locale{
 	{"th", "ไทย"},
 	{"tr", "Türkçe"},
 	{"pt-BR", "Português (Brasil)"},
+	{"ar", "العربية"},
 }
 
 var (
