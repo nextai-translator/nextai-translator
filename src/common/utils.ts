@@ -648,6 +648,8 @@ export function getAPIKeyForProvider(provider: string, settings: ISettings): str
             return settings.openRouterAPIKey
         case 'LiteLLM':
             return settings.liteLLMAPIKey
+        case 'Brocoding':
+            return settings.brocodingAPIKey
         case 'Moonshot':
             return settings.moonshotAPIKey
         case 'MiniMax':
