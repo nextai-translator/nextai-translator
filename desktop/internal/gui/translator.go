@@ -562,9 +562,6 @@ func (a *App) editor(c *ui.Context, p palette, s settings.Settings) {
 				if act.Mode == store.ModeExplainCode {
 					ta.Font(webMono)
 				}
-				if lang.Get(a.inputLang()).RTL {
-					ta.Direction(ui.RightToLeft)
-				}
 				if a.tr.focusEditor {
 					a.tr.focusEditor = false
 					ta.Focus()
@@ -963,8 +960,11 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings) {
 	if p.dark {
 		fill = ui.RGBA(255, 255, 255, .04)
 	}
+	// The Tauri app lays the translation out in the direction of the
+	// source language (Translator.tsx's translatedLanguageDirection), and
+	// the input left to right whatever its language.
 	dir := ui.LeftToRight
-	if lang.Get(a.outputLang(s)).RTL {
+	if lang.Get(a.inputLang()).RTL {
 		dir = ui.RightToLeft
 	}
 	// Its padding is 22 at the top, where the translation's box goes 14

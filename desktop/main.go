@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/permissionflow"
+	"github.com/egoist/mygo/ui"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/analytics"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/engine"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/gui"
@@ -49,6 +50,10 @@ func main() {
 			panic(r)
 		}
 	}()
+	// Text reads in its element's direction, as in the Tauri app's
+	// webview: an Arabic label starts at the left, its words in order
+	// from there.
+	ui.SetParagraphsFollowElement(true)
 	mygo.App.WhenReady(start)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
