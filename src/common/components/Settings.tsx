@@ -755,6 +755,7 @@ function Ii18nSelector({ value, onChange, onBlur }: Ii18nSelectorProps) {
         { label: 'ไทย', id: 'th' },
         { label: 'Türkçe', id: 'tr' },
         { label: 'Português (Brasil)', id: 'pt-BR' },
+        { label: 'العربية', id: 'ar' },
     ]
 
     return (
