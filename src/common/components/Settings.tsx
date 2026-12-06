@@ -1459,6 +1459,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: 'TeamoRouter', id: 'TeamoRouter' },
               { label: 'OpenRouter', id: 'OpenRouter' },
               { label: 'LiteLLM', id: 'LiteLLM' },
+              { label: 'Brocoding', id: 'Brocoding' },
               { label: 'Claude', id: 'Claude' },
               { label: `Kimi (${t('Free')})`, id: 'Kimi' },
               { label: `${t('ChatGLM')} (${t('Free')})`, id: 'ChatGLM' },
@@ -1481,6 +1482,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: 'TeamoRouter', id: 'TeamoRouter' },
               { label: 'OpenRouter', id: 'OpenRouter' },
               { label: 'LiteLLM', id: 'LiteLLM' },
+              { label: 'Brocoding', id: 'Brocoding' },
               { label: 'Claude', id: 'Claude' },
               { label: `Kimi (${t('Free')})`, id: 'Kimi' },
               { label: `${t('ChatGLM')} (${t('Free')})`, id: 'ChatGLM' },
@@ -3662,6 +3664,46 @@ export function InnerSettings({
                                         provider='LiteLLM'
                                         currentProvider={values.provider}
                                         apiKey={values.liteLLMAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Brocoding' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Brocoding'}
+                                    name='brocodingAPIKey'
+                                    label='Brocoding API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://brocod.ing/keys'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Brocoding Page
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='brocodingAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Brocoding'}
+                                >
+                                    <APIModelSelector
+                                        provider='Brocoding'
+                                        currentProvider={values.provider}
+                                        apiKey={values.brocodingAPIKey}
                                         onBlur={onBlur}
                                     />
                                 </FormItem>
