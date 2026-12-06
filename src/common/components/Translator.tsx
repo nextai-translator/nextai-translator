@@ -1356,11 +1356,15 @@ function InnerTranslator(props: IInnerTranslatorProps) {
         editor.dir = getLangConfig(sourceLang).direction
     }, [sourceLang, actionStr])
 
-    // The translated text is in the target language, so its panel follows the target direction.
-    const translatedLanguageDirection = useMemo(
-        () => getLangConfig(translateDeps.targetLang ?? targetLang ?? sourceLang).direction,
-        [sourceLang, targetLang, translateDeps.targetLang]
-    )
+    // The result is in the target language, so its panel follows the target direction. Polishing
+    // rewrites the text in its own language, so there the panel follows the source direction.
+    const translatedLanguageDirection = useMemo(() => {
+        const resultLang =
+            translateDeps.action?.mode === 'polishing'
+                ? translateDeps.sourceLang ?? sourceLang
+                : translateDeps.targetLang ?? targetLang ?? sourceLang
+        return getLangConfig(resultLang).direction
+    }, [sourceLang, targetLang, translateDeps.action?.mode, translateDeps.sourceLang, translateDeps.targetLang])
 
     const { collectedWordTotal, setCollectedWordTotal } = useCollectedWordTotal()
 
