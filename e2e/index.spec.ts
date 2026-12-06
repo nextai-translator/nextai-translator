@@ -196,11 +196,18 @@ test('short settings choices work as keyboard-accessible segments and persist', 
         list.scrollTop = list.scrollHeight
     })
     await modelOptions.hover()
-    const pageScroll = await page.evaluate(() => window.scrollY)
+    // The settings scroll inside their own box on the options page, so read the box the list sits in.
+    const pageScrollTop = () =>
+        modelOptions.evaluate((list) => {
+            let box = list.parentElement
+            while (box && getComputedStyle(box).overflowY !== 'auto') box = box.parentElement
+            return box ? box.scrollTop : window.scrollY
+        })
+    const pageScroll = await pageScrollTop()
     await page.mouse.wheel(0, 400)
     // At the end of the list the wheel goes on to scroll the page, so the pointer
     // resting over the list never traps the page (#1987).
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(pageScroll)
+    await expect.poll(pageScrollTop).toBeGreaterThan(pageScroll)
     await modelOptions.evaluate((list) => list.style.removeProperty('max-height'))
 
     await modelInput.fill('4.1-mini')
