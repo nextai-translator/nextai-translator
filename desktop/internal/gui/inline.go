@@ -230,11 +230,11 @@ func (a *App) inlineView(c *ui.Context) {
 	var header, content ui.Element
 	ui.Column(c).Fill().Background(p.bg).Children(func() {
 		header = ui.Row(c.Key("header")).Width(float32(w)).Padding(6, 12, 4, 12).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(line).DragWindow().Children(func() {
+			BorderWidth(0, 0, 1, 0).BorderColor(line).Cursor(ui.CursorMove).DragWindow().Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1).Children(func() {
 				// The logo opens the full translator.
-				lb := ui.Row(c.Key("expand")).Padding(2).Radius(4).Center().Cursor(ui.CursorPointer).
-					Role(ui.RoleButton).Label(T("Open full translator"))
+				lb := chromeRing(ui.Row(c.Key("expand")).Padding(2).Radius(4).Center().Cursor(ui.CursorPointer).
+					Role(ui.RoleButton).Label(T("Open full translator")).Focusable())
 				if lb.Hovered() {
 					lb.Background(logoHover)
 				}
@@ -249,14 +249,17 @@ func (a *App) inlineView(c *ui.Context) {
 				ui.Text(c, "NextAI Translator").FontSize(12).FontWeight(600).LetterSpacing(.12).TextColor(p.body).SingleLine()
 			})
 			ui.Row(c).Gap(4).Children(func() {
+				// Its name is Pin, pressed or not; its title says what a
+				// click does.
 				icon, tip := riRxDrawingPin, T("Pin")
 				if a.inl.pinned {
 					icon, tip = riRxDrawingPinFilled, T("Unpin")
 				}
-				if inlineAction(c, p, "pin", icon, tip, a.inl.pinned, actionHover).Clicked() {
+				pin := inlineAction(c, p, "pin", icon, T("Pin"), tip, a.inl.pinned, actionHover)
+				if pin.Role(ui.RoleToggleButton).Checked(a.inl.pinned).Clicked() {
 					a.setInlinePinned(!a.inl.pinned)
 				}
-				if inlineAction(c, p, "close", riRxCross2, T("Close"), false, actionHover).Clicked() {
+				if inlineAction(c, p, "close", riRxCross2, T("Close"), T("Close"), false, actionHover).Clicked() {
 					a.HideInlineLookup()
 				}
 			})
@@ -317,14 +320,15 @@ func (a *App) inlineView(c *ui.Context) {
 }
 
 // inlineAction is one of the popup's 22px header buttons: at .6 unless
-// pressed (aria-pressed) or under the pointer, which also grows it to 1.08
-// on a faint fill; .92 held down. All of it eases over 150ms by CSS's ease.
-func inlineAction(c *ui.Context, p palette, key string, icon *ui.SVG, label string, pressed bool, hover ui.Color) ui.Element {
-	b := ui.Row(c.Key(key)).Size(22, 22).Radius(6).Center().Cursor(ui.CursorPointer).TextColor(p.secondary).
-		Role(ui.RoleButton).Label(label)
-	titleTip(c, b, label)
+// pressed (aria-pressed), focused from the keyboard or under the pointer,
+// which also grows it to 1.08 on a faint fill; .92 held down. All of it
+// eases over 150ms by CSS's ease.
+func inlineAction(c *ui.Context, p palette, key string, icon *ui.SVG, label, title string, pressed bool, hover ui.Color) ui.Element {
+	b := chromeRing(ui.Row(c.Key(key)).Size(22, 22).Radius(6).Center().Cursor(ui.CursorPointer).TextColor(p.secondary).
+		Role(ui.RoleButton).Label(label).Focusable())
+	titleTip(c, b, title)
 	scale, opacity, bg := float32(1), float32(.6), ui.RGBA(0, 0, 0, 0)
-	if pressed {
+	if pressed || b.FocusVisible() {
 		opacity = 1
 	}
 	if b.Hovered() {

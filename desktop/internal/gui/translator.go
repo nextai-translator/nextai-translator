@@ -74,9 +74,7 @@ func (a *App) translatorView(c *ui.Context) {
 			pageBackdrop(c, bg, 0)
 			a.settingsPage(c, p, &a.tr.setScroll)
 			ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Children(func() { a.footer(c, p, s) })
-			if a.set.tab != syncTab {
-				a.saveButton(c, p, true).Absolute().Right(25).Bottom(7)
-			}
+			a.saveButton(c, p, true).Absolute().Right(25).Bottom(7)
 		})
 		if overlayTitleBar {
 			a.pinButton(c, p)
@@ -85,32 +83,34 @@ func (a *App) translatorView(c *ui.Context) {
 		toastViewport(c, &a.tr.toasts)
 		return
 	}
-	// The page holds still under its fixed header and footer: only the
-	// content between them scrolls, in a box of its own with the
-	// browser's standard bar on Windows (desktopContentContainer), and the
-	// translation in its panel, which takes the rest of the box (#1992).
+	// The page holds still: its content scrolls in a box of its own, the
+	// window's height (desktopContentContainer), under the fixed header
+	// and footer, which blur what passes under them, with the browser's
+	// standard bar on Windows. The translation's panel takes what the box
+	// has left (#1992).
 	g := float32(0)
-	if mygoGOOS == "windows" && a.tr.bodyScroll.MaxY >= .5 {
+	if mygoGOOS == "windows" && !blurOn(s) && a.tr.bodyScroll.MaxY >= .5 {
 		g = browserBarWidth
 	}
 	ui.Column(c).Fill().TextColor(p.text).CaretColor(p.text).FontSize(float32(s.UIFontSize)).Children(func() {
 		pageBackdrop(c, bg, 0)
-		hdr := ui.Column(c.Key("header")).Children(func() { a.header(c, p, w) })
-		// A header not laid out yet, as on the way back from the settings,
-		// measures 0: keep the height it had, as the Tauri header keeps its
-		// layout while hidden (#2002).
-		if hh := hdr.LayoutBounds().H; hh > 0 && hh != a.tr.headerH {
-			// The content's box is laid out from the header's height:
-			// lay it out again from the new one.
-			a.tr.headerH = hh
-			c.After(0)
-		}
-		sc := ui.Scroll(c.Key("body")).Grow(1).TrackScroll(&a.tr.bodyScroll)
-		if mygoGOOS == "windows" {
+		sc := ui.Scroll(c.Key("body")).Absolute().Top(0).Left(0).Right(0).Bottom(0).TrackScroll(&a.tr.bodyScroll)
+		switch {
+		case blurOn(s) && h > 0:
+			// popupCardContentContainerBackgroundBlur: no bar, and the
+			// content fades out under the header and the footer.
+			black := ui.RGB(0, 0, 0)
+			sc.Scrollbars(false).MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: ui.Transparent, At: 58 / h}, {Color: black, At: 72 / h},
+				{Color: black, At: (h - 60) / h}, {Color: ui.Transparent, At: (h - 40) / h},
+			}})
+		case mygoGOOS == "windows":
 			browserBars(sc, ui.Color{})
 		}
+		// The box's top padding is the header's height, rounded.
+		top := float32(math.Round(float64(a.tr.headerH)))
 		sc.Children(func() {
-			ui.Column(c).MinHeight(max(0, h-a.tr.headerH-footerHeight)).Padding(0, g, 0, 0).Children(func() {
+			ui.Column(c).MinHeight(h).Padding(top, g, footerHeight, 0).Children(func() {
 				plainText(ui.Column(c.Key("notices"))).Padding(0, 18).Shrink(0).Children(func() {
 					a.ipNotice(c, p, s)
 					if a.tr.img.dragOver {
@@ -124,13 +124,22 @@ func (a *App) translatorView(c *ui.Context) {
 				}
 			})
 		})
-		a.footer(c, p, s)
 		if g > 0 {
-			r := sc.LayoutBounds()
-			ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Children(func() {
+			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
 				browserBarArrows(c, true, false, ui.Color{})
 			})
 		}
+		hdr := ui.Column(c.Key("header")).Absolute().Top(0).Left(0).Right(0).Children(func() { a.header(c, p, s, w) })
+		// A header not laid out yet, as on the way back from the settings,
+		// measures 0: keep the height it had, as the Tauri header keeps its
+		// layout while hidden (#2002).
+		if hh := hdr.LayoutBounds().H; hh > 0 && hh != a.tr.headerH {
+			// The content's box is laid out from the header's height:
+			// lay it out again from the new one.
+			a.tr.headerH = hh
+			c.After(0)
+		}
+		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Children(func() { a.footer(c, p, s) })
 	})
 	if overlayTitleBar {
 		a.pinButton(c, p)
@@ -141,7 +150,7 @@ func (a *App) translatorView(c *ui.Context) {
 	a.ttsNotifier(c, p)
 }
 
-func (a *App) header(c *ui.Context, p palette, w float32) {
+func (a *App) header(c *ui.Context, p palette, s settings.Settings, w float32) {
 	acts := a.Store.Actions()
 	cur := a.currentAction()
 	// As many actions as the header has room for, the rest in the menu.
@@ -164,7 +173,13 @@ func (a *App) header(c *ui.Context, p palette, w float32) {
 			hidden = append(hidden, act)
 		}
 	}
-	ui.Row(c).Padding(top, 16, 10, 16).AlignItems(ui.Center).Background(p.header).
+	// Fixed over the page, 65% of the header's color (none with the
+	// window's blur) over a 20px backdrop blur.
+	tint := p.header
+	if blurOn(s) {
+		tint = ui.Color{}
+	}
+	ui.Row(c).Padding(top, 16, 10, 16).AlignItems(ui.Center).Material(frosted{20, tint}).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).DragWindow().Children(func() {
 		if logoW > 0 {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -177,7 +192,6 @@ func (a *App) header(c *ui.Context, p palette, w float32) {
 			// Tauri's selects have no Auto: the source shows the language
 			// picked or detected, English at first, and the target the one
 			// picked or the last run's, else the one a run would pick.
-			s := a.Settings.Get()
 			src := cmp.Or(a.tr.source, a.tr.detected, "en")
 			if code, ok := a.tr.sourceSel.pick(c.Key("source"), p, src, lang.Sources()); ok {
 				a.tr.source = code

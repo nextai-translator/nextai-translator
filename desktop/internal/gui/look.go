@@ -154,7 +154,7 @@ type palette struct {
 	dark bool
 
 	bg      ui.Color // window
-	header  ui.Color // translator header
+	header  ui.Color // translator header, over the page
 	line    ui.Color // dividers
 	control ui.Color // selects, inputs at rest
 	input   ui.Color // inputs with the focus
@@ -183,7 +183,7 @@ func pal(c *ui.Context) palette {
 		return palette{
 			dark:         true,
 			bg:           ui.RGB(20, 20, 20),
-			header:       ui.RGB(27, 27, 27),
+			header:       ui.RGBA(31, 31, 31, .65),
 			line:         ui.RGBA(255, 255, 255, .06),
 			control:      ui.RGB(41, 41, 41),
 			input:        ui.RGB(51, 51, 51),
@@ -207,7 +207,7 @@ func pal(c *ui.Context) palette {
 	}
 	return palette{
 		bg:           ui.RGB(255, 255, 255),
-		header:       ui.RGB(255, 255, 255),
+		header:       ui.RGBA(255, 255, 255, .65),
 		line:         ui.RGBA(0, 0, 0, .06),
 		control:      ui.RGB(238, 238, 238),
 		input:        ui.RGB(246, 246, 246),
