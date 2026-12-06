@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/nextai-translator/nextai-translator/desktop/internal/engine"
@@ -90,10 +91,16 @@ func startRow(row ui.Element) {
 	if cc == nil {
 		return
 	}
-	if cc.has {
+	keepDivider()
+	cc.last, cc.has = row, true
+}
+
+// keepDivider gives the card's last row the divider too, as a row that
+// is not the last in the card's markup keeps it.
+func keepDivider() {
+	if cc := curCard; cc != nil && cc.has {
 		cc.last.InsetShadow(0, -1, 0, 0, borderOpaque(cc.p))
 	}
-	cc.last, cc.has = row, true
 }
 
 // rowLabel is the row's label: 14px, 600, on a 1.45 line, with " *" when
@@ -164,6 +171,19 @@ func transLink(s, tag, url string) *caption {
 // settingsRow is SettingsRow: the label and caption at the left, the
 // control in the right 49%, or under them when wide.
 func settingsRow(c *ui.Context, p palette, key, label string, o rowOpts, control func()) ui.Element {
+	row := settingsRowIn(c, p, key, label, o, control)
+	// The form's onBlur: its controls tell it as the focus leaves them.
+	if formBlur != nil && row.FocusLeft() {
+		formBlur()
+	}
+	return row
+}
+
+// formBlur, while a form is built, is what it does as the focus leaves
+// one of its rows.
+var formBlur func()
+
+func settingsRowIn(c *ui.Context, p palette, key, label string, o rowOpts, control func()) ui.Element {
 	errText := func() {
 		if o.err != "" {
 			plainText(ui.Text(c, o.err)).Margin(4, 0, 0, 0).FontSize(11.9).LineHeight(1.45).TextColor(negative(p)).Wrap()
@@ -217,11 +237,16 @@ func segmented(c *ui.Context, p palette, key string, value *string, opts []segOp
 	return segmentedD(c, p, key, value, opts, label, false)
 }
 
+// segWrapped is which segmented controls, by key, wrapped onto more
+// than one line.
+var segWrapped = map[string]bool{}
+
 // segmentedD is segmented, disabled when disabled: its segments at .65
 // opacity, without hover.
 func segmentedD(c *ui.Context, p palette, key string, value *string, opts []segOpt, label string, disabled bool) bool {
 	changed := false
 	cur := *value
+	wrapped := segWrapped[key]
 	g := ui.RadioGroup(c.Key(key), func() {
 		for _, o := range opts {
 			on := cur == o.id
@@ -229,6 +254,12 @@ func segmentedD(c *ui.Context, p palette, key string, value *string, opts []segO
 			// wide as its label. (Grow's basis would be 0.)
 			s := ui.RadioBase(c.Key(o.id), &cur, o.id).Shrink(0).MinHeight(ctlSize-4).Padding(3, 6).Radius(7).
 				Center().Cursor(ui.CursorPointer).FocusRing(false)
+			if wrapped {
+				// On lines of their own, the segments share what each
+				// line has left.
+				tw, _ := c.MeasureText(0, ui.Span{Text: o.label, Font: webFont, Size: ctlFont})
+				s.Basis(tw + pageSpacing*float32(utf8.RuneCountInString(o.label)) + 12).Grow(1)
+			}
 			col := p.secondary
 			if on || (!disabled && s.Hovered()) {
 				col = p.text
@@ -253,6 +284,11 @@ func segmentedD(c *ui.Context, p palette, key string, value *string, opts []segO
 			}
 		}
 	}).Row().Wrap().Gap(2).Padding(2).Radius(9).Background(p.pill).MaxWidthPercent(100).AlignSelf(ui.End)
+	// Laid out on more than one line last frame.
+	if h := g.LayoutBounds().H; h > 0 && (h > ctlSize*1.5) != wrapped {
+		segWrapped[key] = !wrapped
+		c.After(0)
+	}
 	if disabled {
 		g.Disabled(true).DimDisabled(false)
 	}

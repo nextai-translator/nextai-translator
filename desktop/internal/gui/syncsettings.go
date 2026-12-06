@@ -134,12 +134,14 @@ func (a *App) watchSync() {
 }
 
 // syncedSettings takes up the settings a sync saved, as the Tauri form's
-// applySyncedSettings does.
+// applySyncedSettings does. A form with edits keeps them, and the
+// language, but the page takes up the theme pulled.
 func (a *App) syncedSettings() {
+	s := a.Settings.Get()
 	if !reflect.DeepEqual(a.set.draft, a.set.base) {
+		applyTheme(s)
 		return
 	}
-	s := a.Settings.Get()
 	a.set.draft, a.set.base = s, s
 	ApplyAppearance(s)
 	if a.OnSettingsSaved != nil {

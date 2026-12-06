@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,52 @@ func TestScreenshots(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	save(tt, "translate-ar")
+
+	// With the background blurred, the translation scrolls under the
+	// header and the footer, fading out at both.
+	a, main = newApp(t)
+	_ = a.Settings.Update(func(s *settings.Settings) { s.EnableBackgroundBlur = true })
+	a.Run = fakeRun(strings.Repeat("Bonjour le monde, comment allez-vous aujourd'hui ?\n\n", 14))
+	tt = ui.NewTester(a.translatorView, 620, 760)
+	tt.Frame()
+	a.SetInput("Hello world", true)
+	settle(t, a, main)
+	tt.Frame()
+	tt.Advance(time.Second)
+	save(tt, "blur")
+
+	// In Portuguese the tabs overflow a narrow window: the bar scrolls,
+	// and Save shows on the Sync tab too. The segments wrap, stretched.
+	for _, tab := range []int{0, syncTab} {
+		a, _ = newApp(t)
+		i18n.Set("pt-BR")
+		_ = a.Settings.Update(func(s *settings.Settings) {
+			s.I18n = "pt-BR"
+			s.Provider = engine.MiniMax
+			s.MiniMaxAPIModel = settings.MiniMaxM4Model
+		})
+		a.set.draft, a.set.base, a.set.loaded = a.Settings.Get(), a.Settings.Get(), true
+		st = ui.NewTester(a.settingsView, 420, 900)
+		st.Frame()
+		if tab != 0 {
+			// Scrolled to show part of the tab, which a click shows whole.
+			end := a.set.tabScroll.MaxX
+			if end <= 0 {
+				t.Fatal("the tabs fit")
+			}
+			a.set.tabScroll.X = end - 30
+			st.Frame()
+			if err := st.Click(T("Sync")); err != nil {
+				t.Fatal(err)
+			}
+			st.Frame()
+			if a.set.tab != tab || a.set.tabScroll.X != end {
+				t.Fatalf("tab %d, bar at %v of %v", a.set.tab, a.set.tabScroll.X, end)
+			}
+		}
+		st.Advance(time.Second)
+		save(st, "settings-pt-"+strconv.Itoa(tab))
+	}
 }
 
 // The cases of src/common/components/PhoneticText.spec.ts.

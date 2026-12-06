@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,5 +12,6 @@ import (
 // direction.
 func TestMain(m *testing.M) {
 	ui.SetParagraphsFollowElement(true)
+	setThemeSource = func(mygo.ThemeSource) {}
 	os.Exit(m.Run())
 }

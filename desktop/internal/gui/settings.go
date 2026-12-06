@@ -2,7 +2,9 @@ package gui
 
 import (
 	_ "embed"
+	"encoding/json"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,8 @@ type settingsState struct {
 	base   settings.Settings // what draft started from
 	loaded bool
 	tab    int
+	// tabScroll is how far the tab list is scrolled sideways.
+	tabScroll ui.ScrollState
 
 	pickers    map[string]*modelPicker // the model pickers, by key
 	pathKey    string                  // the provider and model the OpenAI API path last followed
@@ -386,6 +390,11 @@ func (a *App) settingsPage(c *ui.Context, p palette, s *ui.ScrollState) {
 			a.headerPromotion(c, p, d.I18n)
 			// The form's 20 25.
 			ui.Column(c).Padding(20, 25).Children(func() {
+				// The Sync tab's fields are outside the form.
+				if a.set.tab != syncTab {
+					formBlur = a.formBlurred
+					defer func() { formBlur = nil }()
+				}
 				switch a.set.tab {
 				case 0:
 					a.generalSettings(c, p, d)
@@ -464,50 +473,83 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 			labels[i] = t.label
 		}
 		widths := settingsTabWidths(c, w-72, labels)
-		ui.Row(c).ZIndex(1).Height(48).Padding(0, 36).Children(func() {
-			for i, t := range tabs {
-				tab := ui.Row(c.Key(i)).Height(48).Width(widths[i]).Gap(8).Center().Cursor(ui.CursorPointer).
-					TextColor(tabFg).Role(ui.RoleTab).AccessSelected(a.set.tab == i).
-					// Base Web's tab: its background in 200ms, linear.
-					Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
-				switch {
-				case tab.Pressed():
-					tab.Background(active)
-				case tab.Hovered():
-					tab.Background(hover)
-				default:
-					tab.Background(ui.RGBA(255, 255, 255, 0))
-				}
-				tab.Children(func() {
-					ui.Icon(c, t.icon).Size(14, 14)
-					ui.Text(c, t.label).FontSize(14).FontWeight(500).SingleLine()
-				})
-				if tab.Clicked() {
-					a.set.tab = i
-				}
-			}
-		})
 		bar, line := ui.RGB(226, 226, 226), ui.RGB(0, 0, 0)
 		if p.dark {
 			bar, line = ui.RGB(51, 51, 51), ui.RGB(226, 226, 226)
 		}
-		var x float32 = 36
-		for _, tw := range widths[:a.set.tab] {
-			x += tw
-		}
-		ui.Box(c).ZIndex(1).Height(5).Background(bar).Children(func() {
-			// The highlight follows the tab picked in 200ms, eased out, in
-			// place of Base Web's 400ms easeInOutQuintic, which trailed the
-			// click; at once with reduced motion (#1997).
-			move := 200 * time.Millisecond
-			if c.Preferences().ReduceMotion {
-				move = 0
-			}
-			ui.Box(c.Key("highlight")).Absolute().Top(0).Left(x).Size(widths[a.set.tab], 5).Background(line).
-				Transition(ui.ElementTransition{Duration: move, Ease: ui.CubicBezier(.23, 1, .32, 1),
-					Position: true, Size: true})
+		x, sum := x0(widths, a.set.tab), x0(widths, len(widths))
+		// Base Web's tab list scrolls sideways, its bar hidden, when the
+		// tabs are wider than the window, the highlight in its last 5,
+		// over the border, which holds still under it.
+		ui.Box(c).ZIndex(1).Height(48 + 5).Children(func() {
+			ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(5).Background(bar)
+			ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, 36).Children(func() {
+				ui.ScrollHorizontal(c.Key("tabs")).Grow(1).Scrollbars(false).TrackScroll(&a.set.tabScroll).Children(func() {
+					ui.Column(c).Width(sum).Children(func() {
+						ui.Row(c).Height(48).Children(func() {
+							for i, t := range tabs {
+								tab := ui.Row(c.Key(i)).Height(48).Width(widths[i]).Gap(8).Center().Cursor(ui.CursorPointer).
+									TextColor(tabFg).Role(ui.RoleTab).AccessSelected(a.set.tab == i).
+									// Base Web's tab: its background in 200ms, linear.
+									Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.Linear, Colors: true})
+								switch {
+								case tab.Pressed():
+									tab.Background(active)
+								case tab.Hovered():
+									tab.Background(hover)
+								default:
+									tab.Background(ui.RGBA(255, 255, 255, 0))
+								}
+								tab.Children(func() {
+									ui.Icon(c, t.icon).Size(14, 14)
+									ui.Text(c, t.label).FontSize(14).FontWeight(500).SingleLine()
+								})
+								if tab.Clicked() {
+									a.set.tab = i
+									a.set.tabScroll.X = tabInView(a.set.tabScroll.X, w-72, x0(widths, i), widths[i])
+								}
+							}
+						})
+						ui.Box(c).Height(5).Children(func() {
+							// The highlight follows the tab picked in 200ms, eased
+							// out, in place of Base Web's 400ms easeInOutQuintic,
+							// which trailed the click; at once with reduced motion
+							// (#1997).
+							move := 200 * time.Millisecond
+							if c.Preferences().ReduceMotion {
+								move = 0
+							}
+							ui.Box(c.Key("highlight")).Absolute().Top(0).Left(x).Size(widths[a.set.tab], 5).Background(line).
+								Transition(ui.ElementTransition{Duration: move, Ease: ui.CubicBezier(.23, 1, .32, 1),
+									Position: true, Size: true})
+						})
+					})
+				})
+			})
 		})
 	})
+}
+
+// x0 is where tab i starts in the tab list.
+func x0(widths []float32, i int) float32 {
+	var x float32
+	for _, w := range widths[:i] {
+		x += w
+	}
+	return x
+}
+
+// tabInView is how far a tab list as wide as view, scrolled to scroll,
+// scrolls to show the tab at x, as wide as w, as scrollIntoView's
+// nearest does when Base Web picks it: not at all when it shows.
+func tabInView(scroll, view, x, w float32) float32 {
+	switch {
+	case x < scroll:
+		return x
+	case x+w > scroll+view:
+		return x + w - view
+	}
+	return scroll
 }
 
 // settingsTabWidths lays the tabs out in width as Base Web's
@@ -555,10 +597,9 @@ func (a *App) settingsFooter(c *ui.Context, p palette, sc *ui.ScrollState) {
 		if a.set.saveErr != "" {
 			ui.Text(c, a.set.saveErr).FontSize(12).TextColor(p.errText).SingleLine().AlignSelf(ui.Center)
 		}
-		// Save is the form's, which the Sync tab hides.
-		if a.set.tab != syncTab {
-			a.saveButton(c, p, false)
-		}
+		// Save sits outside the form, which it names, so it shows on
+		// every tab, the Sync tab's too (#1999).
+		a.saveButton(c, p, false)
 	})
 }
 
@@ -616,33 +657,146 @@ func (a *App) coffeeDialog(c *ui.Context, p palette) {
 // shows no toast for its settings (its toaster never draws there), so the
 // inline form only tells of an error.
 func (a *App) saveSettings(inline bool) {
-	keepRenewedTokens(&a.set.draft, a.set.base, a.Settings.Get())
-	if err := a.Settings.Save(a.set.draft); err != nil {
-		a.set.saveErr = err.Error()
-		if inline {
-			a.toast(err.Error(), "❌", 3*time.Second)
+	mode := a.set.base.DefaultTranslateMode
+	a.saveForm(func(s settings.Settings, err error) {
+		if err != nil {
+			a.set.saveErr = err.Error()
+			if inline {
+				a.toast(err.Error(), "❌", 3*time.Second)
+			}
+			return
 		}
+		// The translator takes up the Default Action as it changes, as
+		// the Tauri app's did.
+		if s.DefaultTranslateMode != mode {
+			if act, ok := defaultAction(a.Store, s.DefaultTranslateMode); ok {
+				a.tr.actionID = act.ID
+			}
+		}
+		ApplyAppearance(s)
+		if a.OnSettingsSaved != nil {
+			a.set.hotkeyErrs = a.OnSettingsSaved(s)
+		}
+		// The Tauri app toasts Saved, but its toaster, in the page, shows
+		// nothing in either place.
+		a.set.saveErr = ""
+		a.track("save_settings", nil)
+	})
+}
+
+// formBlurred is the form's onBlur: with API keys set, it saves what
+// changed, quietly.
+func (a *App) formBlurred() {
+	if a.set.draft.APIKeys != "" && !reflect.DeepEqual(a.set.draft, a.set.base) {
+		a.saveForm(func(settings.Settings, error) {})
+	}
+}
+
+// saveForm is saveFormSettings: it writes only the fields the form
+// changed, as a background sync may have pulled others since the form
+// was opened, and while no sync runs. The form then holds what was
+// saved, with the edits made while it saved; done gets the settings
+// saved, on the main thread.
+func (a *App) saveForm(done func(settings.Settings, error)) {
+	submitted := a.set.draft
+	keepRenewedTokens(&submitted, a.set.base, a.Settings.Get())
+	changes, err := changedFields(submitted, a.set.base)
+	if err != nil {
+		done(settings.Settings{}, err)
 		a.redraw()
 		return
 	}
-	s := a.Settings.Get()
-	// The translator takes up the Default Action as it changes, as the
-	// Tauri app's did.
-	if s.DefaultTranslateMode != a.set.base.DefaultTranslateMode {
-		if act, ok := defaultAction(a.Store, s.DefaultTranslateMode); ok {
-			a.tr.actionID = act.ID
+	save := func() (settings.Settings, error) {
+		if err := a.Settings.SetRaw(changes); err != nil {
+			return settings.Settings{}, err
+		}
+		return a.Settings.Get(), nil
+	}
+	finish := func(saved settings.Settings, err error) {
+		if err == nil {
+			a.set.draft, err = withEdits(saved, submitted, a.set.draft)
+			a.set.base = saved
+		}
+		done(saved, err)
+	}
+	// A sync holds the lock while it runs: wait for it off the main
+	// thread.
+	release, ok := a.holdSync(false)
+	if ok {
+		saved, err := save()
+		release()
+		finish(saved, err)
+		a.redraw()
+		return
+	}
+	go func() {
+		release, _ := a.holdSync(true)
+		saved, err := save()
+		release()
+		a.post(func() { finish(saved, err) })
+	}()
+}
+
+// holdSync takes the lock a WebDAV sync holds as it runs, waiting for it
+// if wait is set, and gives what lets it go.
+func (a *App) holdSync(wait bool) (func(), bool) {
+	if a.WebDAV == nil {
+		return func() {}, true
+	}
+	return a.WebDAV.Hold(wait)
+}
+
+// changedFields is the stored form of the fields of s that differ from
+// base.
+func changedFields(s, base settings.Settings) (map[string]any, error) {
+	now, err := fields(s)
+	if err != nil {
+		return nil, err
+	}
+	was, err := fields(base)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for k, v := range now {
+		if string(v) != string(was[k]) {
+			out[k] = v
 		}
 	}
-	a.set.draft, a.set.base = s, s
-	ApplyAppearance(s)
-	if a.OnSettingsSaved != nil {
-		a.set.hotkeyErrs = a.OnSettingsSaved(s)
+	return out, nil
+}
+
+// withEdits is saved with the fields of now that differ from submitted:
+// the edits made while the form saved.
+func withEdits(saved, submitted, now settings.Settings) (settings.Settings, error) {
+	edits, err := changedFields(now, submitted)
+	if err != nil || len(edits) == 0 {
+		return saved, err
 	}
-	// The Tauri app toasts Saved, but its toaster, in the page, shows
-	// nothing in either place.
-	a.set.saveErr = ""
-	a.track("save_settings", nil)
-	a.redraw()
+	m, err := fields(saved)
+	if err != nil {
+		return saved, err
+	}
+	for k, v := range edits {
+		m[k] = v.(json.RawMessage)
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return saved, err
+	}
+	out := saved
+	err = json.Unmarshal(data, &out)
+	return out, err
+}
+
+func fields(s settings.Settings) (map[string]json.RawMessage, error) {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]json.RawMessage
+	err = json.Unmarshal(data, &m)
+	return m, err
 }
 
 // ApplyAppearance follows the theme and language settings. The windows,
@@ -651,6 +805,11 @@ func (a *App) saveSettings(inline bool) {
 // and only the pages take the setting.
 func ApplyAppearance(s settings.Settings) {
 	i18n.Set(s.I18n)
+	applyTheme(s)
+}
+
+// applyTheme gives the pages the theme of s.
+func applyTheme(s settings.Settings) {
 	source := mygo.ThemeSystem
 	switch s.ThemeType {
 	case "light":
@@ -659,8 +818,12 @@ func ApplyAppearance(s settings.Settings) {
 		source = mygo.ThemeDark
 	}
 	pageTheme.Store(string(source))
-	mygo.Theme.SetSource(mygo.ThemeSystem)
+	setThemeSource(mygo.ThemeSystem)
 }
+
+// setThemeSource sets the windows' theme; tests, with no main loop to
+// run it on, leave it alone.
+var setThemeSource = mygo.Theme.SetSource
 
 func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 	a.followOpenAIPath(d)
@@ -720,6 +883,10 @@ func (a *App) generalSettings(c *ui.Context, p palette, d *settings.Settings) {
 				cap: plain(T("Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks."))}, func() {
 				rowCheckbox(c, p, "thinking", &d.ThinkingEnabled)
 			})
+		} else {
+			// The card's last child is then the hidden LiteLLM rows, so
+			// the Thinking Level row over the card's end keeps its line.
+			keepDivider()
 		}
 	})
 	// Nop, then every action: a built-in one by its mode, another by its

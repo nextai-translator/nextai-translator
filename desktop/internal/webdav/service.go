@@ -96,6 +96,18 @@ func NewService(cfg *settings.Store, data *store.Store) *Service {
 	return &Service{cfg: cfg, data: data, Client: &http.Client{}, now: time.Now}
 }
 
+// Hold takes the lock a sync holds while it runs, as the settings form's
+// save does through withWebDAVLock, waiting for a sync running if wait is
+// set, else failing; release lets it go.
+func (s *Service) Hold(wait bool) (release func(), ok bool) {
+	if wait {
+		s.lock.Lock()
+	} else if !s.lock.TryLock() {
+		return nil, false
+	}
+	return s.lock.Unlock, true
+}
+
 // Status returns the saved state.
 func (s *Service) Status() State {
 	st, _ := s.load()
