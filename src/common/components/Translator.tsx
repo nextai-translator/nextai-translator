@@ -23,7 +23,7 @@ import {
 } from '../lang'
 import { translate, TranslateMode } from '../translate'
 import { Select, Value, Option } from 'baseui-sd/select'
-import { RxEraser, RxEnter, RxReload, RxStop } from 'react-icons/rx'
+import { RxCross2, RxEnter, RxReload, RxStop } from 'react-icons/rx'
 import { LuStar, LuStarOff } from 'react-icons/lu'
 import { clsx } from 'clsx'
 import { Button } from 'baseui-sd/button'
@@ -125,8 +125,18 @@ function genLangOptions(langs: [LangCode, string][]): Value {
         ]
     }, [] as Value)
 }
+const EDITOR_HEIGHT_KEY = 'translator_editor_height'
+
 const sourceLangOptions = genLangOptions(sourceLanguages)
 const targetLangOptions = genLangOptions(targetLanguages)
+
+// The speaker icon handles its own clicks; pass on a click that lands on the
+// padding around it, so the whole button speaks and not only the icon.
+const clickSpeakerIcon = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) {
+        ;(event.currentTarget.firstElementChild as HTMLElement | null)?.click()
+    }
+}
 
 const isProviderValue = (value: unknown): value is Provider => {
     return typeof value === 'string' && Object.prototype.hasOwnProperty.call(providerToEngine, value)
@@ -156,7 +166,7 @@ const useStyles = createUseStyles({
         transition: 'background 0.3s ease',
     }),
     'footerActions': {
-        marginLeft: 'auto',
+        marginInlineStart: 'auto',
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
@@ -196,8 +206,8 @@ const useStyles = createUseStyles({
         fontVariantNumeric: 'tabular-nums',
     },
     'poweredBy': (props: IThemedStyleProps) => ({
-        fontSize: props.theme.sizing.scale300,
-        color: props.theme.colors.contentInverseTertiary,
+        fontSize: '12px',
+        color: props.theme.colors.contentTertiary,
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
@@ -260,16 +270,16 @@ const useStyles = createUseStyles({
         'flexDirection': 'row',
         'alignItems': 'center',
         'gap': '4px',
-        'marginLeft': '10px',
+        'marginInlineStart': '10px',
         '@media screen and (max-width: 460px)': {
-            marginLeft: props.isDesktopApp ? '5px' : undefined,
+            marginInlineStart: props.isDesktopApp ? '5px' : undefined,
         },
     }),
     'popupCardHeaderMoreActionsContainer': () => ({
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
-        marginLeft: 5,
+        marginInlineStart: 5,
     }),
     'popupCardHeaderMoreActionsBtn': (props: IThemedStyleProps) => ({
         'cursor': 'pointer',
@@ -387,8 +397,8 @@ const useStyles = createUseStyles({
         color: props.themeType === 'dark' ? '#fca5a5' : '#dc2626',
     }),
     'caret': {
-        marginLeft: '4px',
-        borderRight: '0.2em solid #888',
+        marginInlineStart: '4px',
+        borderInlineEnd: '0.2em solid #888',
         animation: '$caret 600ms ease-in-out infinite',
     },
     '@keyframes caret': {
@@ -442,7 +452,7 @@ const useStyles = createUseStyles({
         'display': 'flex',
         'alignItems': 'center',
         'justifyContent': 'center',
-        'padding': '6px',
+        'padding': '7px',
         'borderRadius': '8px',
         'transition': 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
         '&:hover': {
@@ -454,13 +464,38 @@ const useStyles = createUseStyles({
             transform: 'scale(0.92)',
         },
     }),
+    'clearInputButton': (props: IThemedStyleProps) => ({
+        'position': 'absolute',
+        'top': '4px',
+        'right': '4px',
+        'zIndex': 1,
+        'display': 'flex',
+        'alignItems': 'center',
+        'justifyContent': 'center',
+        'width': '28px',
+        'height': '28px',
+        'padding': 0,
+        'border': 'none',
+        'borderRadius': '6px',
+        'background': 'transparent',
+        'color': props.theme.colors.contentTertiary,
+        'cursor': 'pointer',
+        'transition': 'color 0.15s ease, background 0.15s ease',
+        '&:hover': {
+            color: props.theme.colors.contentPrimary,
+            background: props.themeType === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+        },
+        '&:active': {
+            transform: 'scale(0.97)',
+        },
+    }),
     'actionButtonDisabled': (props: IThemedStyleProps) => ({
         color: props.theme.colors.buttonDisabledText,
         cursor: 'default',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '6px',
+        padding: '7px',
         borderRadius: '8px',
         opacity: 0.4,
     }),
@@ -470,7 +505,7 @@ const useStyles = createUseStyles({
         opacity: 0.7,
     }),
     'writing': {
-        'marginLeft': '3px',
+        'marginInlineStart': '3px',
         'width': '10px',
         '&::after': {
             content: '"✍️"',
@@ -479,7 +514,7 @@ const useStyles = createUseStyles({
     },
     '@keyframes writing': {
         '50%': {
-            marginLeft: '-3px',
+            marginInlineStart: '-3px',
             marginBottom: '-3px',
         },
     },
@@ -533,19 +568,54 @@ const useStyles = createUseStyles({
         WebkitBackdropFilter: 'blur(12px)',
     },
     'flexPlaceHolder': {
-        marginRight: 'auto',
+        marginInlineEnd: 'auto',
     },
     'popupCardContentContainerBackgroundBlur': {
         'height': '100vh',
         'boxSizing': 'border-box',
         'overflow': 'auto',
-        'paddingTop': isMacOS ? '82px !important' : '58px !important',
+        'paddingTop': isMacOS ? '82px' : '58px',
         'paddingBottom': '42px',
         'scrollbarWidth': 'none',
         '&::-webkit-scrollbar': {
             display: 'none',
         },
         'mask': 'linear-gradient(180deg, #0000 58px, #000f 72px, #000f calc(100% - 60px), #0000 calc(100% - 40px));',
+    },
+    // Desktop: the window holds still and only the translation scrolls, inside its own panel, so a
+    // scrollbar coming and going never shifts the toolbar and the input sideways (#1992).
+    'desktopContentContainer': {
+        height: '100vh',
+        boxSizing: 'border-box',
+        paddingBottom: '42px',
+        overflowY: 'auto',
+    },
+    'desktopTranslatedPanel': (props: IThemedStyleProps) => ({
+        flex: '1 1 auto',
+        minHeight: '96px',
+        display: 'flex',
+        flexDirection: 'column',
+        margin: '0 18px 12px',
+        padding: '22px 6px 6px 14px',
+        borderTop: 'none',
+        borderRadius: '10px',
+        background: props.themeType === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)',
+    }),
+    'desktopTranslatedBody': {
+        flex: '1 1 auto',
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+    },
+    'desktopTranslatedScroll': {
+        flex: '1 1 auto',
+        minHeight: 0,
+        paddingInlineEnd: '8px',
+        scrollbarGutter: 'stable',
+    },
+    'desktopActionButtons': {
+        flexShrink: 0,
+        paddingInlineEnd: '2px',
     },
 })
 
@@ -600,6 +670,7 @@ export interface IInnerTranslatorProps {
     containerStyle?: React.CSSProperties
     editorRows?: number
     showLogo?: boolean
+    showSync?: boolean
     onSettingsSave?: (oldSettings: ISettings) => void
     onSettingsShow?: (isShow: boolean) => void
 }
@@ -781,6 +852,34 @@ function InnerTranslator(props: IInnerTranslatorProps) {
         editor.spellcheck = false
     }, [props.uuid, showSettings])
 
+    // Keep the height the input box was dragged to with its resize grip across restarts (#1986).
+    useEffect(() => {
+        const editor = editorRef.current
+        if (!editor || !isDesktopApp()) {
+            return undefined
+        }
+        const saved = Number(localStorage.getItem(EDITOR_HEIGHT_KEY))
+        if (saved > 0) {
+            editor.style.height = `${Math.min(saved, Math.round(window.innerHeight * 0.7))}px`
+        }
+        let heightAtPress = 0
+        const onPointerDown = () => {
+            heightAtPress = editor.offsetHeight
+        }
+        const onPointerUp = () => {
+            if (heightAtPress && editor.style.height && editor.offsetHeight !== heightAtPress) {
+                localStorage.setItem(EDITOR_HEIGHT_KEY, String(editor.offsetHeight))
+            }
+            heightAtPress = 0
+        }
+        editor.addEventListener('pointerdown', onPointerDown)
+        window.addEventListener('pointerup', onPointerUp)
+        return () => {
+            editor.removeEventListener('pointerdown', onPointerDown)
+            window.removeEventListener('pointerup', onPointerUp)
+        }
+    }, [])
+
     useEffect(() => {
         if (!isTauri()) {
             return undefined
@@ -848,6 +947,11 @@ function InnerTranslator(props: IInnerTranslatorProps) {
 
     const headerRef = useRef<HTMLDivElement>(null)
     const { width: headerWidth = 0 } = useResizeObserver<HTMLDivElement>({ ref: headerRef })
+    // The desktop header is fixed over the content, so the content starts below its full height.
+    const { height: headerOuterHeight = 0 } = useResizeObserver<HTMLDivElement>({
+        ref: headerRef,
+        box: 'border-box',
+    })
 
     const logoWithTextRef = useRef<LogoWithTextRef>(null)
 
@@ -873,7 +977,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
     useLayoutEffect(() => {
         const handleResize = () => {
             const headerElem = headerRef.current
-            if (!headerElem) {
+            // While the settings are open the header is hidden and measures 0 wide. Keep the
+            // current layout instead of collapsing it and rebuilding it on the way back (#2002).
+            if (!headerElem || headerWidth === 0 || headerElem.getClientRects().length === 0) {
                 return
             }
             const logoWithTextElem = logoWithTextRef.current
@@ -997,6 +1103,26 @@ function InnerTranslator(props: IInnerTranslatorProps) {
     }, [isTranslate])
 
     const { theme, themeType } = useTheme()
+    // The stock dark theme fills a primary button near-white, which glares at night (#1984).
+    const quietPrimaryButtonStyle =
+        themeType === 'dark'
+            ? {
+                  'backgroundColor': 'rgba(255, 255, 255, 0.2)',
+                  'color': theme.colors.contentPrimary,
+                  ':hover': { backgroundColor: 'rgba(255, 255, 255, 0.26)' },
+                  ':active': { backgroundColor: 'rgba(255, 255, 255, 0.32)' },
+              }
+            : undefined
+
+    // The footer's icon buttons share the dimmer tone of the other icon buttons (#1992).
+    const footerIconButtonStyle = {
+        'zIndex': 1003,
+        'color': theme.colors.contentSecondary,
+        ':hover': {
+            color: theme.colors.contentPrimary,
+            backgroundColor: themeType === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
+        },
+    }
 
     const styles = useStyles({
         theme,
@@ -1230,7 +1356,15 @@ function InnerTranslator(props: IInnerTranslatorProps) {
         editor.dir = getLangConfig(sourceLang).direction
     }, [sourceLang, actionStr])
 
-    const translatedLanguageDirection = useMemo(() => getLangConfig(sourceLang).direction, [sourceLang])
+    // The result is in the target language, so its panel follows the target direction. Polishing
+    // rewrites the text in its own language, so there the panel follows the source direction.
+    const translatedLanguageDirection = useMemo(() => {
+        const resultLang =
+            translateDeps.action?.mode === 'polishing'
+                ? translateDeps.sourceLang ?? sourceLang
+                : translateDeps.targetLang ?? targetLang ?? sourceLang
+        return getLangConfig(resultLang).direction
+    }, [sourceLang, targetLang, translateDeps.action?.mode, translateDeps.sourceLang, translateDeps.targetLang])
 
     const { collectedWordTotal, setCollectedWordTotal } = useCollectedWordTotal()
 
@@ -2008,6 +2142,22 @@ function InnerTranslator(props: IInnerTranslatorProps) {
 
     const editableTextSpeakingIconRef = useRef<HTMLDivElement>(null)
 
+    const clearTranslation = () => {
+        setTranslatedText('')
+        setTranslateDeps((v) => {
+            return {
+                ...v,
+                text: '',
+            }
+        })
+    }
+
+    const clearInput = () => {
+        setEditableText('')
+        clearTranslation()
+        editorRef.current?.focus()
+    }
+
     useEffect(() => {
         if (selectedWord === '' || settings?.readSelectedWordsFromInputElementsText === false) {
             return
@@ -2303,12 +2453,14 @@ function InnerTranslator(props: IInnerTranslatorProps) {
             style={{
                 minHeight: vocabularyType !== 'hide' ? '600px' : undefined,
                 background: isDesktopApp() ? 'transparent' : theme.colors.backgroundPrimary,
-                paddingBottom: showSettings || settings.enableBackgroundBlur ? '0px' : '42px',
+                // On desktop the content container keeps the footer's room itself.
+                paddingBottom: showSettings || settings.enableBackgroundBlur || isDesktopApp() ? '0px' : '42px',
                 fontSize: settings.uiFontSize,
             }}
         >
             {showSettings && (
                 <InnerSettings
+                    showSync={props.showSync}
                     onSave={(oldSettings) => {
                         props.onSettingsSave?.(oldSettings)
                     }}
@@ -2335,7 +2487,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         {showLogo ? (
                             <LogoWithText ref={logoWithTextRef} />
                         ) : (
-                            <div style={{ flexShrink: 0, marginRight: 'auto' }} />
+                            <div style={{ flexShrink: 0, marginInlineEnd: 'auto' }} />
                         )}
                         <div className={styles.popupCardHeaderActionsContainer} ref={languagesSelectorRef}>
                             <div className={styles.from}>
@@ -2438,6 +2590,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                         flexDirection: 'row',
                                                         alignItems: 'center',
                                                         gap: '4px',
+                                                        ...(action.id === activateAction?.id
+                                                            ? quietPrimaryButtonStyle
+                                                            : undefined),
                                                     },
                                                 },
                                             }}
@@ -2554,8 +2709,14 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                     <div
                         className={clsx(
                             styles.popupCardContentContainer,
-                            settings.enableBackgroundBlur && styles.popupCardContentContainerBackgroundBlur
+                            settings.enableBackgroundBlur && styles.popupCardContentContainerBackgroundBlur,
+                            isDesktopApp() && styles.desktopContentContainer
                         )}
+                        style={
+                            isDesktopApp() && headerOuterHeight
+                                ? { paddingTop: Math.round(headerOuterHeight) }
+                                : undefined
+                        }
                     >
                         {settings?.apiURL === defaultAPIURL && (
                             <div>
@@ -2614,86 +2775,125 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                 )}
                                             </div>
                                         )}
-                                        <Textarea
-                                            inputRef={editorRef}
-                                            autoFocus={autoFocus}
-                                            overrides={{
-                                                Root: {
-                                                    style: {
-                                                        fontSize: `${settings.fontSize}px !important`,
-                                                        width: '100%',
-                                                        borderRadius: '8px',
-                                                        background: settings.enableBackgroundBlur
-                                                            ? 'transparent !important'
-                                                            : undefined,
-                                                        borderWidth: settings.enableBackgroundBlur ? '1px' : undefined,
+                                        <div style={{ position: 'relative' }}>
+                                            {!!editableText && (
+                                                <button
+                                                    type='button'
+                                                    className={styles.clearInputButton}
+                                                    aria-label={t('Clear input')}
+                                                    title={t('Clear input')}
+                                                    onClick={clearInput}
+                                                >
+                                                    <RxCross2 size={16} />
+                                                </button>
+                                            )}
+                                            <Textarea
+                                                inputRef={editorRef}
+                                                autoFocus={autoFocus}
+                                                overrides={{
+                                                    Root: {
+                                                        style: ({ $isFocused }) => {
+                                                            // The stock dark theme focuses with a
+                                                            // near-white border; keep it visible
+                                                            // but quieter.
+                                                            const focusBorder =
+                                                                $isFocused && themeType === 'dark'
+                                                                    ? 'rgba(255, 255, 255, 0.4)'
+                                                                    : undefined
+                                                            return {
+                                                                fontSize: `${settings.fontSize}px !important`,
+                                                                width: '100%',
+                                                                borderRadius: '8px',
+                                                                background: settings.enableBackgroundBlur
+                                                                    ? 'transparent !important'
+                                                                    : undefined,
+                                                                borderWidth: settings.enableBackgroundBlur
+                                                                    ? '1px'
+                                                                    : undefined,
+                                                                borderTopColor: focusBorder,
+                                                                borderRightColor: focusBorder,
+                                                                borderBottomColor: focusBorder,
+                                                                borderLeftColor: focusBorder,
+                                                            }
+                                                        },
                                                     },
-                                                },
-                                                InputContainer: {
-                                                    style: settings.enableBackgroundBlur
-                                                        ? ({ $theme, $isFocused }) => ({
-                                                              background:
-                                                                  ($isFocused
-                                                                      ? $theme.colors.backgroundSecondary
-                                                                      : $theme.colors.backgroundTertiary) + '80',
-                                                          })
-                                                        : null,
-                                                },
-                                                Input: {
-                                                    style: {
-                                                        fontSize: `${settings.fontSize}px !important`,
-                                                        padding: '4px 8px',
-                                                        color:
-                                                            themeType === 'dark'
-                                                                ? theme.colors.contentSecondary
-                                                                : theme.colors.contentPrimary,
-                                                        fontFamily:
-                                                            currentTranslateMode === 'explain-code'
-                                                                ? 'monospace'
-                                                                : 'inherit',
-                                                        textalign: 'start',
+                                                    InputContainer: {
+                                                        style: settings.enableBackgroundBlur
+                                                            ? ({ $theme, $isFocused }) => ({
+                                                                  background:
+                                                                      ($isFocused
+                                                                          ? $theme.colors.backgroundSecondary
+                                                                          : $theme.colors.backgroundTertiary) + '80',
+                                                              })
+                                                            : null,
                                                     },
-                                                },
-                                            }}
-                                            value={editableText}
-                                            size='mini'
-                                            resize='vertical'
-                                            rows={
-                                                props.editorRows
-                                                    ? props.editorRows
-                                                    : Math.min(Math.max(editableText.split('\n').length, 3), 12)
-                                            }
-                                            onChange={(e) => setEditableText(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                e.stopPropagation()
-                                                if (e.key !== 'Enter' || e.shiftKey) {
-                                                    return
+                                                    Input: {
+                                                        style: {
+                                                            fontSize: `${settings.fontSize}px !important`,
+                                                            // A fixed 20px line height made the lines of a large
+                                                            // font overlap (#1984). !important for the same reason
+                                                            // as fontSize: the highlight layer's `font: inherit`.
+                                                            lineHeight: 'max(20px, 1.3em) !important',
+                                                            padding: '4px 36px 4px 8px',
+                                                            color:
+                                                                themeType === 'dark'
+                                                                    ? theme.colors.contentSecondary
+                                                                    : theme.colors.contentPrimary,
+                                                            fontFamily:
+                                                                currentTranslateMode === 'explain-code'
+                                                                    ? 'monospace'
+                                                                    : 'inherit',
+                                                            textalign: 'start',
+                                                        },
+                                                    },
+                                                }}
+                                                value={editableText}
+                                                size='mini'
+                                                resize='vertical'
+                                                rows={
+                                                    props.editorRows
+                                                        ? props.editorRows
+                                                        : Math.min(Math.max(editableText.split('\n').length, 3), 12)
                                                 }
-                                                // Chrome does not fire keypress
-                                                // while an IME is composing, so
-                                                // submitting from keypress made
-                                                // the Enter that commits a
-                                                // candidate disappear; submit
-                                                // from keydown and skip the
-                                                // composing Enter instead.
-                                                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
-                                                    return
-                                                }
-                                                handleSubmit(e)
-                                            }}
-                                            onKeyUp={(e) => {
-                                                e.stopPropagation()
-                                            }}
-                                            onKeyPress={(e) => {
-                                                e.stopPropagation()
-                                                if (e.key === 'Enter' && !e.shiftKey) {
-                                                    // Submitting already
-                                                    // happened on keydown; keep
-                                                    // the newline out.
-                                                    e.preventDefault()
-                                                }
-                                            }}
-                                        />
+                                                onChange={(e) => {
+                                                    setEditableText(e.target.value)
+                                                    // Emptying the input by hand clears the translation too,
+                                                    // the same as the clear button.
+                                                    if (!e.target.value) {
+                                                        clearTranslation()
+                                                    }
+                                                }}
+                                                onKeyDown={(e) => {
+                                                    e.stopPropagation()
+                                                    if (e.key !== 'Enter' || e.shiftKey) {
+                                                        return
+                                                    }
+                                                    // Chrome does not fire keypress
+                                                    // while an IME is composing, so
+                                                    // submitting from keypress made
+                                                    // the Enter that commits a
+                                                    // candidate disappear; submit
+                                                    // from keydown and skip the
+                                                    // composing Enter instead.
+                                                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+                                                        return
+                                                    }
+                                                    handleSubmit(e)
+                                                }}
+                                                onKeyUp={(e) => {
+                                                    e.stopPropagation()
+                                                }}
+                                                onKeyPress={(e) => {
+                                                    e.stopPropagation()
+                                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                                        // Submitting already
+                                                        // happened on keydown; keep
+                                                        // the newline out.
+                                                        e.preventDefault()
+                                                    }
+                                                }}
+                                            />
+                                        </div>
                                         <div
                                             style={{
                                                 display: 'flex',
@@ -2725,7 +2925,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                     overrides={{
                                                         StartEnhancer: {
                                                             style: {
-                                                                marginRight: '6px',
+                                                                marginInlineEnd: '6px',
                                                             },
                                                         },
                                                         BaseButton: {
@@ -2733,6 +2933,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                                 fontWeight: 'normal',
                                                                 fontSize: '12px',
                                                                 padding: '4px 8px',
+                                                                ...quietPrimaryButtonStyle,
                                                             },
                                                         },
                                                     }}
@@ -2751,7 +2952,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             {({ getRootProps, getInputProps }) => (
                                                 <div {...getRootProps()} className={styles.actionButton}>
                                                     <input {...getInputProps({ multiple: false })} />
-                                                    <BsTextareaT size={15} />
+                                                    <BsTextareaT size={18} />
                                                 </div>
                                             )}
                                         </Dropzone>
@@ -2773,18 +2974,18 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                 className={styles.actionButton}
                                                 onClick={() => setShowWordbookButtons((e) => !e)}
                                             >
-                                                <AiOutlineFileSync size={15} />
+                                                <AiOutlineFileSync size={18} />
                                             </div>
                                         </StatefulTooltip>
                                     )}
                                     {showWordbookButtons && (
                                         <>
                                             <StatefulTooltip content={t('Collection Review')} showArrow placement='top'>
-                                                <div className={styles.actionButton}>
-                                                    <MdGrade
-                                                        size={15}
-                                                        onClick={() => setVocabularyType('vocabulary')}
-                                                    />
+                                                <div
+                                                    className={styles.actionButton}
+                                                    onClick={() => setVocabularyType('vocabulary')}
+                                                >
+                                                    <MdGrade size={18} />
                                                 </div>
                                             </StatefulTooltip>
                                             <StatefulTooltip
@@ -2793,38 +2994,41 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                 placement='top'
                                             >
                                                 <div className={styles.actionButton} onClick={onCsvExport}>
-                                                    <TbCsv size={15} />
+                                                    <TbCsv size={18} />
                                                 </div>
                                             </StatefulTooltip>
                                             <StatefulTooltip content='Big Bang' showArrow placement='top'>
-                                                <div className={styles.actionButton}>
-                                                    <FcIdea size={15} onClick={() => setVocabularyType('article')} />
+                                                <div
+                                                    className={styles.actionButton}
+                                                    onClick={() => setVocabularyType('article')}
+                                                >
+                                                    <FcIdea size={18} />
                                                 </div>
                                             </StatefulTooltip>
                                         </>
                                     )}
                                 </>
-                                <div style={{ marginLeft: 'auto' }}></div>
+                                <div style={{ marginInlineStart: 'auto' }}></div>
                                 {!!editableText.length && (
                                     <>
                                         {isLoading && (
                                             <Tooltip content={t('Stop')} placement='bottom'>
                                                 <div className={styles.actionButton} onClick={handleStopGenerating}>
-                                                    <RxStop size={15} />
+                                                    <RxStop size={18} />
                                                 </div>
                                             </Tooltip>
                                         )}
                                         {!isLoading && translatedText && (
                                             <Tooltip content={t('Retry')} placement='bottom'>
                                                 <div onClick={() => forceTranslate()} className={styles.actionButton}>
-                                                    <RxReload size={15} />
+                                                    <RxReload size={18} />
                                                 </div>
                                             </Tooltip>
                                         )}
                                         <Tooltip content={t('Speak')} placement='bottom'>
-                                            <div className={styles.actionButton}>
+                                            <div className={styles.actionButton} onClick={clickSpeakerIcon}>
                                                 <SpeakerIcon
-                                                    size={15}
+                                                    size={18}
                                                     divRef={editableTextSpeakingIconRef}
                                                     provider={settings.tts?.provider}
                                                     text={selectedWord ? selectedWord : editableText}
@@ -2855,31 +3059,16 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             </div>
                                         </Tooltip>
                                         <CopyButton text={editableText} styles={styles}></CopyButton>
-                                        <Tooltip content={t('Clear input')} placement='bottom'>
-                                            <div
-                                                className={styles.actionButton}
-                                                onClick={() => {
-                                                    setEditableText('')
-                                                    setTranslatedText('')
-                                                    setTranslateDeps((v) => {
-                                                        return {
-                                                            ...v,
-                                                            text: '',
-                                                        }
-                                                    })
-                                                    editorRef.current?.focus()
-                                                }}
-                                            >
-                                                <RxEraser size={15} />
-                                            </div>
-                                        </Tooltip>
                                     </>
                                 )}
                             </div>
                         </div>
                         {translateDeps.text !== '' && activateAction?.id === translateDeps.action?.id && (
                             <div
-                                className={styles.popupCardTranslatedContainer}
+                                className={clsx(
+                                    styles.popupCardTranslatedContainer,
+                                    isDesktopApp() && styles.desktopTranslatedPanel
+                                )}
                                 ref={translatedContainerRef}
                                 dir={translatedLanguageDirection}
                             >
@@ -2909,7 +3098,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             <span>{errorMessage}</span>
                                             <Tooltip content={t('Retry')} placement='bottom'>
                                                 <div onClick={() => forceTranslate()} className={styles.actionButton}>
-                                                    <RxReload size={15} />
+                                                    <RxReload size={18} />
                                                 </div>
                                             </Tooltip>
                                         </div>
@@ -2940,6 +3129,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     </>
                                 ) : (
                                     <div
+                                        className={clsx(isDesktopApp() && styles.desktopTranslatedBody)}
                                         style={{
                                             width: '100%',
                                         }}
@@ -2947,7 +3137,10 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                         <WordHoverProvider enabled={!isLoading} onOpenDetails={handleOpenWordDetails}>
                                             <div
                                                 ref={translatedContentRef}
-                                                className={styles.popupCardTranslatedContentContainer}
+                                                className={clsx(
+                                                    styles.popupCardTranslatedContentContainer,
+                                                    isDesktopApp() && styles.desktopTranslatedScroll
+                                                )}
                                                 style={{
                                                     fontSize: settings.fontSize,
                                                 }}
@@ -3057,9 +3250,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                                                         }
                                                                                     >
                                                                                         {isCollectedWord ? (
-                                                                                            <MdGrade size={15} />
+                                                                                            <MdGrade size={18} />
                                                                                         ) : (
-                                                                                            <MdOutlineGrade size={15} />
+                                                                                            <MdOutlineGrade size={18} />
                                                                                         )}
                                                                                     </div>
                                                                                 </StatefulTooltip>
@@ -3103,22 +3296,28 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             </div>
                                         </WordHoverProvider>
                                         {translatedText && (
-                                            <div ref={actionButtonsRef} className={styles.actionButtonsContainer}>
-                                                <div style={{ marginRight: 'auto' }} />
+                                            <div
+                                                ref={actionButtonsRef}
+                                                className={clsx(
+                                                    styles.actionButtonsContainer,
+                                                    isDesktopApp() && styles.desktopActionButtons
+                                                )}
+                                            >
+                                                <div style={{ marginInlineEnd: 'auto' }} />
                                                 {!isLoading && (
                                                     <Tooltip content={t('Retry')} placement='bottom'>
                                                         <div
                                                             onClick={() => forceTranslate()}
                                                             className={styles.actionButton}
                                                         >
-                                                            <RxReload size={15} />
+                                                            <RxReload size={18} />
                                                         </div>
                                                     </Tooltip>
                                                 )}
                                                 <Tooltip content={t('Speak')} placement='bottom'>
-                                                    <div className={styles.actionButton}>
+                                                    <div className={styles.actionButton} onClick={clickSpeakerIcon}>
                                                         <SpeakerIcon
-                                                            size={15}
+                                                            size={18}
                                                             provider={settings.tts?.provider}
                                                             text={translatedText}
                                                             lang={targetLang ?? 'en'}
@@ -3151,9 +3350,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                             }}
                                                         >
                                                             {isAutoCollectOn ? (
-                                                                <LuStar size={15} />
+                                                                <LuStar size={18} />
                                                             ) : (
-                                                                <LuStarOff size={15} />
+                                                                <LuStarOff size={18} />
                                                             )}
                                                         </div>
                                                     </Tooltip>
@@ -3169,7 +3368,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                             className={styles.actionButton}
                                                             onClick={handleInsertTranslatedText}
                                                         >
-                                                            <RxEnter size={15} />
+                                                            <RxEnter size={18} />
                                                         </div>
                                                     </Tooltip>
                                                 )}
@@ -3303,9 +3502,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                             kind='tertiary'
                             overrides={{
                                 Root: {
-                                    style: {
-                                        zIndex: 1003,
-                                    },
+                                    style: footerIconButtonStyle,
                                 },
                             }}
                             onClick={async (e) => {
@@ -3344,7 +3541,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             style={{
                                                 display: 'block',
                                             }}
-                                            size={15}
+                                            size={18}
                                         />
                                         {shouldShowPromotionNotification &&
                                             (openaiAPIKeyPromotion || settingsHeaderPromotion) &&
@@ -3355,7 +3552,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                         width: '0.45rem',
                                                         height: '0.45rem',
                                                         top: '-4px',
-                                                        right: '-6px',
+                                                        insetInlineEnd: '-6px',
                                                         borderRadius: '50%',
                                                         backgroundColor: settingsHeaderPromotionShowed
                                                             ? theme.colors.warning400
@@ -3376,7 +3573,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     onClick={goBack}
                                     className={navCan.back ? styles.actionButton : styles.actionButtonDisabled}
                                 >
-                                    <IoChevronBackOutline size={15} />
+                                    <IoChevronBackOutline size={18} />
                                 </div>
                             </Tooltip>
                             <Tooltip content={t('Forward')} placement='top'>
@@ -3384,7 +3581,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     onClick={goForward}
                                     className={navCan.forward ? styles.actionButton : styles.actionButtonDisabled}
                                 >
-                                    <IoChevronForwardOutline size={15} />
+                                    <IoChevronForwardOutline size={18} />
                                 </div>
                             </Tooltip>
                         </div>
@@ -3435,9 +3632,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                     kind='tertiary'
                                     overrides={{
                                         Root: {
-                                            style: {
-                                                zIndex: 1003,
-                                            },
+                                            style: footerIconButtonStyle,
                                         },
                                     }}
                                     onClick={async (event) => {
@@ -3459,7 +3654,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                             gap: 6,
                                         }}
                                     >
-                                        <MdHistory size={15} />
+                                        <MdHistory size={18} />
                                     </div>
                                 </Button>
                             </Tooltip>

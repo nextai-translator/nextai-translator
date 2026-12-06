@@ -6,6 +6,10 @@
     margin-bottom: 0;
 }
 
+.settingsField {
+    min-width: 0;
+}
+
 .error {
     color: #dc2626;
     font-size: 12px;

@@ -101,6 +101,7 @@ pub fn create_tray<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
         }
         "hide" => {
             if let Some(window) = app.get_webview_window(TRANSLATOR_WIN_NAME) {
+                crate::windows::flush_translator_window_position();
                 window.set_focus().unwrap();
                 window.unminimize().unwrap();
                 window.hide().unwrap();

@@ -1,0 +1,98 @@
+.picker {
+    display: grid;
+    gap: 9px;
+    min-width: 0;
+}
+
+.heading {
+    display: grid;
+    grid-template-columns: fit-content(55%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 12px;
+}
+
+.heading > :first-child:not(.selectedModel) {
+    font-size: calc(1em / 0.95);
+}
+
+.selectedModel {
+    grid-column: 2;
+    color: var(--settings-text);
+    text-align: end;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.searchControls {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+}
+
+.options {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 6px;
+    max-height: 228px;
+    overflow: auto;
+    padding: 2px;
+}
+
+.option {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.option input {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.chip {
+    display: flex;
+    align-items: center;
+    min-height: var(--settings-control-size);
+    box-sizing: border-box;
+    padding: 4px 10px;
+    border: 1px solid var(--settings-border);
+    border-radius: calc(var(--settings-control-size) / 2);
+    background: var(--settings-surface);
+    color: var(--settings-text);
+    cursor: pointer;
+    font: inherit;
+    overflow-wrap: anywhere;
+}
+
+.chip:hover,
+.option input:checked + .chip {
+    background: var(--settings-control-hover);
+}
+
+.option input:checked + .chip {
+    border-color: var(--settings-text);
+    font-weight: 600;
+}
+
+.option input:focus-visible + .chip {
+    outline: 2px solid var(--settings-text);
+    outline-offset: 1px;
+}
+
+.custom {
+    min-width: 0;
+    justify-self: start;
+    max-width: 100%;
+}
+
+.description {
+    margin: 0;
+    color: var(--settings-secondary);
+    overflow-wrap: anywhere;
+}

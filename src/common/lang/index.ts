@@ -409,7 +409,7 @@ export async function detectLang(text: string): Promise<LangCode> {
 }
 
 export function getLangConfig(langCode: LangCode): LanguageConfig {
-    const config = LANG_CONFIGS[langCode]
+    const config = Object.prototype.hasOwnProperty.call(LANG_CONFIGS, langCode) ? LANG_CONFIGS[langCode] : undefined
     const DEFAULT_CONFIG: LanguageConfig = {
         name: 'Unknown',
         nameEn: 'Unknown',
@@ -419,15 +419,16 @@ export function getLangConfig(langCode: LangCode): LanguageConfig {
         isVariant: false,
         direction: 'ltr',
         rolePrompt: 'You are a professional translator.',
+        // config is undefined for an unknown code, so name the code itself
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        genCommandPrompt: (sourceLanguageConfig: LanguageConfig) => oneLine`Please translate to ${config.name}`,
+        genCommandPrompt: (sourceLanguageConfig: LanguageConfig) => oneLine`Please translate to ${langCode}`,
     }
     return { ...DEFAULT_CONFIG, ...config }
 }
 
 export function intoLangCode(langCode: string | null): LangCode {
     const DEFAULT_LANGUAGE_CODE = 'en'
-    if (langCode && langCode in LANG_CONFIGS) {
+    if (langCode && Object.prototype.hasOwnProperty.call(LANG_CONFIGS, langCode)) {
         return langCode as LangCode
     }
     return DEFAULT_LANGUAGE_CODE

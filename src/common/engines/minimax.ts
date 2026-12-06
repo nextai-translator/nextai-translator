@@ -1,3 +1,4 @@
+import { miniMaxM4ThinkingLevels } from '../constants'
 import { getSettings, miniMaxGlobalAPIURL } from '../utils'
 import { AbstractOpenAI } from './abstract-openai'
 import { IModel } from './interfaces'
@@ -7,9 +8,21 @@ export class MiniMax extends AbstractOpenAI {
     async listModels(_apiKey: string | undefined): Promise<IModel[]> {
         return [
             { id: 'MiniMax-M3', name: 'MiniMax-M3' },
+            { id: 'MiniMax-M4', name: 'MiniMax-M4' },
             { id: 'MiniMax-M2.7', name: 'MiniMax-M2.7' },
             { id: 'MiniMax-M2.7-highspeed', name: 'MiniMax-M2.7-highspeed' },
         ]
+    }
+
+    async getBaseRequestBody(modelParam?: string) {
+        const body = await super.getBaseRequestBody(modelParam)
+        if (body.model === 'MiniMax-M4') {
+            const { miniMaxM4ThinkingLevel } = await getSettings()
+            if (miniMaxM4ThinkingLevels.some((level) => level === miniMaxM4ThinkingLevel)) {
+                body['reasoning_effort'] = miniMaxM4ThinkingLevel
+            }
+        }
+        return body
     }
 
     async getAPIModel(): Promise<string> {

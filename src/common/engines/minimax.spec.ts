@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ISettings } from '../types'
 import { MiniMax } from './minimax'
 import { IMessageRequest } from './interfaces'
 import { fetchSSE, getSettings } from '../utils'
@@ -20,12 +21,13 @@ interface MockFetchSSEOptions {
     onMessage: (data: string) => Promise<void>
 }
 
-function mockSettings(miniMaxAPIURL?: string) {
+function mockSettings(miniMaxAPIURL?: string, overrides: Partial<ISettings> = {}) {
     vi.mocked(getSettings).mockResolvedValue({
         miniMaxAPIKey: 'test-api-key',
         miniMaxAPIModel: 'MiniMax-M3',
         miniMaxAPIURL,
         noModelsAPISupport: false,
+        ...overrides,
     } as unknown as Awaited<ReturnType<typeof getSettings>>)
 }
 
@@ -41,7 +43,7 @@ function createMessageRequest(): IMessageRequest {
 }
 
 /** Sends one message and returns the URL, headers and body the engine requested. */
-async function captureRequest() {
+async function captureRequest(modelOverride?: string) {
     let captured: { url: string; options: MockFetchSSEOptions } | undefined
     vi.mocked(fetchSSE).mockImplementationOnce(async (input: string, options: MockFetchSSEOptions) => {
         captured = { url: input, options }
@@ -52,7 +54,7 @@ async function captureRequest() {
             })
         )
     })
-    await new MiniMax().sendMessage(createMessageRequest())
+    await new MiniMax().sendMessage({ ...createMessageRequest(), modelOverride })
     if (!captured) {
         throw new Error('fetchSSE was not called')
     }
@@ -98,6 +100,29 @@ describe('MiniMax', () => {
         mockSettings('https://api.minimaxi.com')
         const models = await new MiniMax().listModels('test-api-key')
 
-        expect(models.map((model) => model.id)).toContain('MiniMax-M3')
+        expect(models.map((model) => model.id)).toEqual(expect.arrayContaining(['MiniMax-M3', 'MiniMax-M4']))
+    })
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+        'sends %s effort for an action using M4',
+        async (effort) => {
+            mockSettings(undefined, { miniMaxM4ThinkingLevel: effort, thinkingEnabled: false })
+            const { options } = await captureRequest('MiniMax-M4')
+            const body = JSON.parse(String(options.body))
+            expect(body.model).toBe('MiniMax-M4')
+            expect(body.reasoning_effort).toBe(effort)
+            expect(body.stream).toBe(true)
+        }
+    )
+
+    it.each([undefined, 'auto'] as const)('lets M4 apply its default for %s', async (level) => {
+        mockSettings(undefined, { miniMaxAPIModel: 'MiniMax-M4', miniMaxM4ThinkingLevel: level })
+        const { options } = await captureRequest()
+        expect(JSON.parse(String(options.body))).not.toHaveProperty('reasoning_effort')
+    })
+
+    it('keeps the M4 effort out of requests to other models', async () => {
+        mockSettings(undefined, { miniMaxAPIModel: 'MiniMax-M4', miniMaxM4ThinkingLevel: 'max' })
+        const { options } = await captureRequest('MiniMax-M3')
+        expect(JSON.parse(String(options.body))).not.toHaveProperty('reasoning_effort')
     })
 })
