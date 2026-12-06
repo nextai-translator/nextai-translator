@@ -227,6 +227,12 @@ async function showPopupThumb(text: string, x: number, y: number) {
         $popupThumb.style.overflow = 'hidden'
         $popupThumb.addEventListener('click', popupThumbClickHandler)
         $popupThumb.addEventListener('touchend', popupThumbClickHandler)
+        $popupThumb.addEventListener('mousedown', (event) => {
+            // Keep the page selection and keyboard focus intact when the icon
+            // is pressed, so shortcuts such as Ctrl+C still act on the selection.
+            event.preventDefault()
+            event.stopPropagation()
+        })
         $popupThumb.addEventListener('mousemove', (event) => {
             event.stopPropagation()
         })
