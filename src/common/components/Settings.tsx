@@ -1202,7 +1202,7 @@ const useStyles = createUseStyles({
                   cursor: 'pointer',
                   left: '0',
                   bottom: '0',
-                  paddingLeft: '14px',
+                  paddingInlineStart: '14px',
                   display: 'flex',
                   alignItems: 'center',
                   background: props.themeType === 'dark' ? 'rgba(31, 31, 31, 0.65)' : 'rgba(255, 255, 255, 0.65)',
@@ -1216,7 +1216,7 @@ const useStyles = createUseStyles({
                   position: 'absolute',
                   cursor: 'pointer',
                   bottom: '16px',
-                  left: '6px',
+                  insetInlineStart: '6px',
                   lineHeight: '1',
               },
 })
@@ -1247,7 +1247,7 @@ const useHotkeyRecorderStyles = createUseStyles({
         position: 'absolute',
         top: '50%',
         transform: 'translateY(-50%)',
-        right: '10px',
+        insetInlineEnd: '10px',
     },
     'caption': (props: IThemedStyleProps) => ({
         marginTop: '4px',
@@ -2369,7 +2369,7 @@ export function InnerSettings({
             style={{
                 position: utils.isBrowserExtensionOptions() ? 'sticky' : 'fixed',
                 bottom: '7px',
-                right: '25px',
+                insetInlineEnd: '25px',
                 paddingBottom: utils.isBrowserExtensionOptions() ? '10px' : undefined,
                 display: 'flex',
                 alignItems: 'center',
@@ -2380,7 +2380,7 @@ export function InnerSettings({
         >
             <div
                 style={{
-                    marginRight: 'auto',
+                    marginInlineEnd: 'auto',
                 }}
             />
             <Button
@@ -2603,8 +2603,8 @@ export function InnerSettings({
                                         lineHeight: '1.6',
                                         marginTop: '10px',
                                         marginBottom: '0px',
-                                        paddingLeft: '14px',
-                                        paddingRight: '8px',
+                                        paddingInlineStart: '14px',
+                                        paddingInlineEnd: '8px',
                                         paddingTop: '6px',
                                         paddingBottom: '6px',
                                         color: theme.colors.contentPrimary,

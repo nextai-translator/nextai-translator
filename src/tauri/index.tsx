@@ -5,6 +5,10 @@ import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { startDesktopWebDAV } from './webdav'
 
 import '../common/i18n.js'
+import '../common/arabic-font.css'
+import { trackDocumentLanguage } from '../common/document-language'
+
+trackDocumentLanguage()
 
 const root = createRoot(document.getElementById('root')!)
 
