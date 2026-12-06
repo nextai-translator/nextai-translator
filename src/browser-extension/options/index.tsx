@@ -4,12 +4,16 @@ import { createRoot } from 'react-dom/client'
 import { Settings } from '../../common/components/Settings'
 import { Client as Styletron } from 'styletron-engine-atomic'
 import '../../common/i18n.js'
+import { trackDocumentLanguage } from '../../common/document-language'
 import './index.css'
+import '../../common/arabic-font.css'
 import { createUseStyles } from 'react-jss'
 import { IThemedStyleProps } from '../../common/types'
 import { useTheme } from '../../common/hooks/useTheme'
 import browser from 'webextension-polyfill'
 import { optionsPageHeaderPromotionIDKey, optionsPageOpenaiAPIKeyPromotionIDKey } from '../common'
+
+trackDocumentLanguage()
 
 const engine = new Styletron()
 

@@ -33,7 +33,7 @@ const useStyles = createUseStyles({
         margin: 0,
         padding: 0,
         marginTop: 10,
-        paddingLeft: 20,
+        paddingInlineStart: 20,
     }),
 })
 
@@ -245,7 +245,7 @@ export function ActionForm(props: IActionFormProps) {
             >
                 <div
                     style={{
-                        marginRight: 'auto',
+                        marginInlineEnd: 'auto',
                     }}
                 />
                 <Button isLoading={loading} size='compact'>

@@ -57,7 +57,7 @@ const useStyles = createUseStyles({
         alignItems: 'center',
         gap: '8px',
         flexShrink: 0,
-        marginRight: 'auto',
+        marginInlineEnd: 'auto',
     },
     icon: {
         'display': 'block',
@@ -109,7 +109,7 @@ const useStyles = createUseStyles({
         display: 'none',
         flexDirection: 'row',
         alignItems: 'center',
-        marginLeft: 'auto',
+        marginInlineStart: 'auto',
         gap: 10,
     },
     name: {
@@ -188,7 +188,7 @@ export function ActionManager({ draggable = true }: IActionManagerProps) {
                 </div>
                 <div
                     style={{
-                        marginRight: 'auto',
+                        marginInlineEnd: 'auto',
                     }}
                 />
                 <div className={styles.operationList}>
