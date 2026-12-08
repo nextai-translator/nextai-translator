@@ -829,6 +829,7 @@ interface APIModelSelectorProps {
     'value'?: string
     'onChange'?: (value: string) => void
     'onBlur'?: () => void
+    'autoSelectDefault'?: boolean
     'rowLabel'?: React.ReactNode
     'rowCaption'?: React.ReactNode
     'aria-labelledby'?: string
@@ -850,6 +851,7 @@ export function APIModelSelector({
     value,
     onChange,
     onBlur,
+    autoSelectDefault = true,
     rowLabel,
     rowCaption,
     'aria-labelledby': labelledBy,
@@ -907,7 +909,7 @@ export function APIModelSelector({
                 ) {
                     setIsChatGPTNotLogin(true)
                 }
-                setErrMsg(e.message)
+                setErrMsg(e?.message || String(e))
             } finally {
                 if (current) setIsLoading(false)
             }
@@ -923,7 +925,7 @@ export function APIModelSelector({
     }, [currentProvider, provider])
 
     useEffect(() => {
-        if (provider !== currentProvider || options.length === 0 || value) {
+        if (!autoSelectDefault || provider !== currentProvider || options.length === 0 || value) {
             return
         }
         const optionIDs = options.map((option) => option.id)
@@ -934,7 +936,7 @@ export function APIModelSelector({
         if (fallback) {
             onChange?.(fallback)
         }
-    }, [currentProvider, onChange, options, provider, value])
+    }, [autoSelectDefault, currentProvider, onChange, options, provider, value])
 
     const ordered = useMemo(() => sortModelOptions(options), [options])
     const selected = ordered.find((option) => option.id === value)
@@ -1607,6 +1609,8 @@ interface IPerActionModelConfigProps {
     settings: ISettings
     savedClaudeApiUrl: string
     savedGeminiApiUrl: string
+    claudeUrlUnsaved: boolean
+    geminiUrlUnsaved: boolean
     hidden?: boolean
 }
 
@@ -1619,7 +1623,14 @@ function isManagedActionThinkingProvider(provider: Provider | undefined): provid
     return provider === 'Claude' || provider === 'Gemini'
 }
 
-function PerActionModelConfig({ settings, savedClaudeApiUrl, savedGeminiApiUrl, hidden }: IPerActionModelConfigProps) {
+function PerActionModelConfig({
+    settings,
+    savedClaudeApiUrl,
+    savedGeminiApiUrl,
+    claudeUrlUnsaved,
+    geminiUrlUnsaved,
+    hidden,
+}: IPerActionModelConfigProps) {
     const { t } = useTranslation()
     const actions = useLiveQuery(() => actionService.list(), [])
     const [selectedActionId, setSelectedActionId] = useState<number | undefined>(lastSelectedActionId)
@@ -1815,7 +1826,9 @@ function PerActionModelConfig({ settings, savedClaudeApiUrl, savedGeminiApiUrl, 
         }))
     }, [actions, t])
 
-    const apiKey = actionProvider ? utils.getAPIKeyForProvider(actionProvider, settings) : undefined
+    const urlUnsaved =
+        (actionProvider === 'Claude' && claudeUrlUnsaved) || (actionProvider === 'Gemini' && geminiUrlUnsaved)
+    const apiKey = actionProvider && !urlUnsaved ? utils.getAPIKeyForProvider(actionProvider, settings) : undefined
 
     return (
         <SettingsGroup title={t('Per-Action Model')} hidden={hidden}>
@@ -1866,12 +1879,23 @@ function PerActionModelConfig({ settings, savedClaudeApiUrl, savedGeminiApiUrl, 
                                     }}
                                 />
                             </SettingsRow>
-                            <SettingsRow label={t('Action Model')} inlineLabel>
+                            <SettingsRow
+                                label={t('Action Model')}
+                                inlineLabel
+                                caption={!actionModel && !isCustomModelName ? t('Using global settings') : undefined}
+                            >
                                 <APIModelSelector
-                                    key={actionProvider || settings.provider}
+                                    key={[
+                                        actionProvider || settings.provider,
+                                        savedClaudeApiUrl,
+                                        savedGeminiApiUrl,
+                                    ].join('|')}
                                     currentProvider={actionProvider || settings.provider}
                                     provider={actionProvider || settings.provider}
                                     apiKey={apiKey}
+                                    // An empty model is valid here (the provider's global model), and a choice saves
+                                    // at once: never write one the user did not pick.
+                                    autoSelectDefault={false}
                                     onModelsLoaded={setActionModels}
                                     value={isCustomModelName ? CUSTOM_MODEL_ID : actionModel}
                                     onChange={(model) => {
@@ -2122,6 +2146,7 @@ export function InnerSettings({
     const effectiveClaudeModel =
         values.claudeAPIModel === CUSTOM_MODEL_ID ? values.claudeCustomModelName ?? '' : values.claudeAPIModel ?? ''
     const savedClaudeApiUrl = settings.claudeAPIURL?.trim() || DEFAULT_CLAUDE_API_URL
+    const claudeUrlUnsaved = (values.claudeAPIURL?.trim() || DEFAULT_CLAUDE_API_URL) !== savedClaudeApiUrl
     const prevSavedClaudeApiUrlRef = useRef(savedClaudeApiUrl)
     useEffect(() => {
         if (prevSavedClaudeApiUrlRef.current !== savedClaudeApiUrl) {
@@ -2142,6 +2167,7 @@ export function InnerSettings({
     )
     const effectiveGeminiModel = normalizeModelId(values.geminiAPIModel ?? '')
     const savedGeminiApiUrl = settings.geminiAPIURL?.trim() || utils.defaultGeminiAPIURL
+    const geminiUrlUnsaved = (values.geminiAPIURL?.trim() || utils.defaultGeminiAPIURL) !== savedGeminiApiUrl
     const prevSavedGeminiApiUrlRef = useRef(savedGeminiApiUrl)
     useEffect(() => {
         if (prevSavedGeminiApiUrlRef.current !== savedGeminiApiUrl) {
@@ -2361,6 +2387,8 @@ export function InnerSettings({
             ...values,
             claudeAPIURL: prevValues.claudeAPIURL,
             geminiAPIURL: prevValues.geminiAPIURL,
+            claudeAPIKey: claudeUrlUnsaved ? prevValues.claudeAPIKey : values.claudeAPIKey,
+            geminiAPIKey: geminiUrlUnsaved ? prevValues.geminiAPIKey : values.geminiAPIKey,
         }
         if (values.apiKeys && !_.isEqual(blurValues, prevValues)) {
             const saved = await saveFormSettings(blurValues, blurValues)
@@ -2369,7 +2397,7 @@ export function InnerSettings({
                 setPrevValues(saved)
             }
         }
-    }, [prevValues, saveFormSettings, showWebDAV, values])
+    }, [claudeUrlUnsaved, geminiUrlUnsaved, prevValues, saveFormSettings, showWebDAV, values])
 
     const isDesktopApp = utils.isDesktopApp()
 
@@ -3241,9 +3269,10 @@ export function InnerSettings({
                                     required={values.provider === 'Claude'}
                                 >
                                     <APIModelSelector
+                                        key={savedClaudeApiUrl}
                                         provider='Claude'
                                         currentProvider={values.provider}
-                                        apiKey={values.claudeAPIKey}
+                                        apiKey={claudeUrlUnsaved ? undefined : values.claudeAPIKey}
                                         onModelsLoaded={setClaudeModels}
                                         onBlur={onBlur}
                                     />
@@ -3432,9 +3461,10 @@ export function InnerSettings({
                                     required={values.provider === 'Gemini'}
                                 >
                                     <APIModelSelector
+                                        key={savedGeminiApiUrl}
                                         provider='Gemini'
                                         currentProvider={values.provider}
-                                        apiKey={values.geminiAPIKey}
+                                        apiKey={geminiUrlUnsaved ? undefined : values.geminiAPIKey}
                                         onModelsLoaded={setGeminiModels}
                                         onBlur={onBlur}
                                     />
@@ -4121,6 +4151,8 @@ export function InnerSettings({
                             settings={values}
                             savedClaudeApiUrl={savedClaudeApiUrl}
                             savedGeminiApiUrl={savedGeminiApiUrl}
+                            claudeUrlUnsaved={claudeUrlUnsaved}
+                            geminiUrlUnsaved={geminiUrlUnsaved}
                             hidden={activeTab !== 'general'}
                         />
                         <SettingsGroup title={t('Desktop behavior')} hidden={!isDesktopApp || activeTab !== 'general'}>

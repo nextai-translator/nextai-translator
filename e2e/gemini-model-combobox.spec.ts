@@ -22,7 +22,8 @@ test('Gemini models appear after switching providers', async ({ page, extensionI
     const modelGroup = page.getByRole('radiogroup', { name: 'API Model', exact: true })
     await expect(modelGroup.getByRole('radio', { name: /Gemini/i }).first()).toBeVisible({ timeout: 15000 })
     expect(await modelGroup.getByRole('radio').count()).toBeGreaterThan(3)
-    await expect(modelGroup.getByRole('radio', { name: /\b(?:tts|embedding|imagen|veo)\b|gemini-2\.0/i })).toHaveCount(
-        0
-    )
+    // Radio names are display names ("Gemini 2.0 Flash"), not model IDs.
+    await expect(
+        modelGroup.getByRole('radio', { name: /\b(?:tts|embedding|imagen|veo)\b|gemini[ -]2\.0/i })
+    ).toHaveCount(0)
 })

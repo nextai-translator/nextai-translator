@@ -680,7 +680,7 @@ export function resolveActionThinking(
             thinkingLevel: action.thinkingLevel,
         }
     }
-    // Future Gemini/OpenAI phases: ignore legacy `{ thinking: false, thinkingLevel: <defined> }` bug signature.
+    // Ignore the legacy `{ thinking: false, thinkingLevel: <defined> }` bug signature.
     if (action.thinking === false && action.thinkingLevel !== undefined) {
         return {}
     }

@@ -7,7 +7,7 @@
 ## 模型发现与已保存 URL 安全策略
 
 - **`IEngine.listModels(apiKey)`：** 保持全服务商统一的单参数签名。`Claude`（`GET /v1/models`）与 `Gemini`（`GET /v1beta/models`）始终只从已保存设置（`getSettings()`）读取 API 地址，绝不使用输入中的未保存 URL，并通过 `dedupeInFlightModels()` 对并发拉取做在途去重。
-- **设置页交互：** 编辑 Claude 或 Gemini 的 **API URL** 时，输入过程与失焦均不发请求；点击 **保存** 生效新地址后清理旧端点的内存模型元数据，再点击 **刷新模型列表** 从已保存端点拉取最新列表。
+- **设置页交互：** 编辑 Claude 或 Gemini 的 **API URL** 时，输入过程与失焦均不发请求。URL 存在未保存修改期间，表单中的 API Key 既不会发往已保存端点，也不会在失焦时保存，确保 Key 与 URL 始终成对保存、成对使用。点击 **保存** 生效新地址后清理旧端点的内存模型元数据，并自动从已保存端点重新拉取模型列表。
 - **错误处理与过滤：** 与其余动态服务商一致，拉取失败时抛出服务端错误交由 `APIModelSelector` 渲染 `<div role="alert">`，同时保留手动输入自定义模型 ID 的能力。仅在 `Claude` 首页遇到 `404`/`405`/`501` 时回退 `CLAUDE_FALLBACK_MODELS`（且不覆写能力缓存）。`Claude` 仅剔除 `retired` 模型；`Gemini` 仅按模态与官方已弃用/自动路由的模型 ID 过滤（保留官方未弃用的 `gemini-2.5-flash-lite` 供老用户直接选择）。
 
 ## 最小原始能力缓存与动态推导
@@ -27,4 +27,4 @@
 
 - **开放字符串档位：** `ThinkingLevel` 为开放字符串，经 `/^[a-z][a-z0-9_-]{0,31}$/`（`src/common/engines/interfaces.ts` 中的 `isThinkingLevel()`）校验，新增档位无需发版即可展示并参与 [WebDAV 设置同步](./webdav-settings-sync.md)；跨模型切换时由 `clampThinkingLevel()` 自动收敛。
 - **安全请求载荷：** Claude 4.7+/5.x 模型（`isAdaptiveThinkingOnly()`）拒绝 `temperature: 0` 与预算式思考，因此即便 `/v1/models` 返回 `types.disabled.supported: true`，也始终保持 `adaptive` 模式并在关闭思考时下发最低 effort；Gemini 基于缓存的 `thinking` 标志与家族回退构造 `thinkingLevel` / `thinkingBudget`，并在流式解析中过滤 `part.thought === true` 思考片段。
-- **单操作覆盖：** `PerActionModelConfig` 与 `ActionForm` 提供显式的 **覆盖思考设置** 复选框，清空覆盖时经 `actionService.update()` 传递 `null` 哨兵以兼容 Chromium MV3 JSON IPC 与 WebDAV 同步；`Translator.tsx` 通过 `buildTranslationThinkingCacheKey()` 将生效思考状态纳入结果缓存键。
+- **单操作覆盖：** `PerActionModelConfig` 与 `ActionForm` 提供显式的 **覆盖思考设置** 复选框，清空覆盖时经 `actionService.update()` 传递 `null` 哨兵以兼容 Chromium MV3 JSON IPC 与 WebDAV 同步；单操作的模型选择器不会自动选中模型，未指定模型的操作沿用其服务商的全局模型；`Translator.tsx` 通过 `buildTranslationThinkingCacheKey()` 将生效思考状态纳入结果缓存键。

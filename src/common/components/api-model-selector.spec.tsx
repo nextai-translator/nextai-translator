@@ -189,4 +189,38 @@ describe('APIModelSelector provider switch isolation', () => {
         expect(alert?.textContent).toBe('Invalid API key')
         expect(onModelsLoaded).toHaveBeenCalledWith([])
     })
+
+    it('renders role="alert" when listModels rejects with a plain string (desktop fetch)', async () => {
+        mockListModels.mockRejectedValueOnce('error sending request')
+
+        await act(async () => {
+            root.render(<APIModelSelector provider='Claude' currentProvider='Claude' apiKey='sk-ant-key' />)
+            await Promise.resolve()
+        })
+
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe('error sending request')
+    })
+
+    it('never picks a model by itself when autoSelectDefault is off', async () => {
+        mockListModels.mockResolvedValue([{ id: 'claude-fable-5-2', name: 'Claude Fable 5.2' }])
+        const onChange = vi.fn()
+
+        await act(async () => {
+            root.render(
+                <APIModelSelector
+                    provider='Claude'
+                    currentProvider='Claude'
+                    apiKey='sk-ant-key'
+                    value=''
+                    onChange={onChange}
+                    autoSelectDefault={false}
+                />
+            )
+            await Promise.resolve()
+        })
+
+        // The list is loaded, so the default would have been picked by now.
+        expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(1)
+        expect(onChange).not.toHaveBeenCalled()
+    })
 })
