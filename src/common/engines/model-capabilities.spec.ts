@@ -639,4 +639,11 @@ describe('Gemini filtering & capability parsing', () => {
             })
         ).toBe('thinking=0')
     })
+
+    it('guards normalizeModelId and resolveModelThinkingSpec against nullish model IDs', () => {
+        expect(normalizeModelId(undefined)).toBe('')
+        expect(normalizeModelId(null)).toBe('')
+        expect(resolveModelThinkingSpec('Claude', undefined as unknown as string).mode).toBe('budget')
+        expect(resolveModelThinkingSpec('Gemini', undefined as unknown as string).supported).toBe(false)
+    })
 })

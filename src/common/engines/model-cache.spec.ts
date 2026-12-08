@@ -238,4 +238,114 @@ describe('model-cache', () => {
             await getCachedModelCapabilities('Claude', 'https://api.anthropic.com', 'sk-test', 'claude-opus-5-5')
         ).toEqual(SAMPLE_MODELS[0].capabilities)
     })
+
+    it('expires in-memory capabilities after 12h TTL for sync and async lookups and applies 5s negative cache', async () => {
+        const localStore: Record<string, unknown> = {}
+        const localGet = vi.fn(async (keys: string[]) => Object.fromEntries(keys.map((key) => [key, localStore[key]])))
+        const localSet = vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(localStore, items)
+        })
+        vi.mocked(utils.getBrowser).mockResolvedValue({
+            storage: {
+                local: { get: localGet, set: localSet },
+                sync: { get: vi.fn(), set: vi.fn() },
+            },
+        } as never)
+
+        await getOrFetchModels({
+            provider: 'Claude',
+            apiUrl: 'https://api.anthropic.com',
+            apiKey: 'sk-test',
+            fetcher: async () => SAMPLE_MODELS,
+        })
+        const readsBeforeExpiry = localGet.mock.calls.length
+
+        vi.advanceTimersByTime(MODEL_CACHE_TTL_MS + 1)
+
+        expect(
+            getCachedModelCapabilitiesSync('Claude', 'https://api.anthropic.com', 'sk-test', 'claude-opus-5-5')
+        ).toBeUndefined()
+        expect(
+            await getCachedModelCapabilities('Claude', 'https://api.anthropic.com', 'sk-test', 'claude-opus-5-5')
+        ).toBeUndefined()
+        expect(localGet.mock.calls.length).toBe(readsBeforeExpiry + 1)
+
+        // Second lookup within 5s negative-cache TTL should not re-read storage
+        expect(
+            await getCachedModelCapabilities('Claude', 'https://api.anthropic.com', 'sk-test', 'claude-opus-5-5')
+        ).toBeUndefined()
+        expect(localGet.mock.calls.length).toBe(readsBeforeExpiry + 1)
+    })
+
+    it('rehydrates fresher persisted capabilities when memory expires and skips expired storage.onChanged entries', async () => {
+        const localStore: Record<string, unknown> = {}
+        const listeners: ((
+            changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+            area: string
+        ) => void)[] = []
+        const localGet = vi.fn(async (keys: string[]) => Object.fromEntries(keys.map((key) => [key, localStore[key]])))
+        const localSet = vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(localStore, items)
+        })
+        vi.mocked(utils.getBrowser).mockResolvedValue({
+            storage: {
+                local: { get: localGet, set: localSet },
+                sync: { get: vi.fn(), set: vi.fn() },
+                onChanged: {
+                    addListener: (cb: (changes: Record<string, { newValue?: unknown }>, area: string) => void) => {
+                        listeners.push(cb)
+                    },
+                    removeListener: vi.fn(),
+                },
+            },
+        } as never)
+
+        await getOrFetchModels({
+            provider: 'Claude',
+            apiUrl: 'https://api.anthropic.com',
+            apiKey: 'sk-test',
+            fetcher: async () => SAMPLE_MODELS,
+        })
+
+        vi.advanceTimersByTime(MODEL_CACHE_TTL_MS + 1)
+
+        const key = buildModelCacheKey('Claude', 'https://api.anthropic.com', 'sk-test')
+        const refreshedModel: IModel = {
+            id: 'claude-opus-5-5',
+            name: 'Claude Opus 5.5',
+            capabilities: { chat: true, maxOutputTokens: 128000 },
+        }
+        localStore['model-catalog-cache:v1'] = {
+            [key]: { models: [refreshedModel], updatedAt: Date.now() },
+        }
+
+        const hydrated = await getCachedModelCapabilities(
+            'Claude',
+            'https://api.anthropic.com',
+            'sk-test',
+            'claude-opus-5-5'
+        )
+        expect(hydrated?.maxOutputTokens).toBe(128000)
+        expect(
+            getCachedModelCapabilitiesSync('Claude', 'https://api.anthropic.com', 'sk-test', 'claude-opus-5-5')
+                ?.maxOutputTokens
+        ).toBe(128000)
+
+        // An expired entry pushed via storage.onChanged should not populate memoryCache
+        listeners.forEach((cb) =>
+            cb(
+                {
+                    'model-catalog-cache:v1': {
+                        newValue: {
+                            [key]: { models: [SAMPLE_MODELS[0]], updatedAt: Date.now() - MODEL_CACHE_TTL_MS - 1 },
+                        },
+                    },
+                },
+                'local'
+            )
+        )
+        expect(
+            getCachedModelCapabilitiesSync('Claude', 'https://api.anthropic.com', 'sk-test', 'claude-opus-5-5')
+        ).toBeUndefined()
+    })
 })

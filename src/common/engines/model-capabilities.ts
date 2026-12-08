@@ -77,8 +77,8 @@ export interface IRawAnthropicModel {
     capabilities?: IRawAnthropicCapabilities
 }
 
-export function normalizeModelId(id: string): string {
-    return id
+export function normalizeModelId(id: string | undefined | null): string {
+    return (id ?? '')
         .trim()
         .replace(/^models\//i, '')
         .replace(/^anthropic[./]/i, '')

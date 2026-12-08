@@ -629,4 +629,30 @@ describe('Claude sendMessage', () => {
         expect(setPerfMeta).not.toHaveBeenCalled()
         expect(markPerf).not.toHaveBeenCalled()
     })
+
+    it('handles unset claudeAPIModel without throwing TypeError in getModel or sendMessage', async () => {
+        vi.mocked(getSettings).mockResolvedValue({
+            claudeAPIKey: 'sk-ant-test',
+            claudeAPIURL: 'https://api.anthropic.com',
+            claudeAPIURLPath: '/v1/messages',
+            claudeAPIModel: undefined,
+            claudeCustomModelName: undefined,
+            claudeThinking: false,
+            claudeThinkingLevel: 'medium',
+        } as never)
+        vi.mocked(fetchSSE).mockResolvedValueOnce(undefined)
+
+        const engine = new Claude()
+        expect(await engine.getModel()).toBe('')
+        await expect(
+            engine.sendMessage({
+                rolePrompt: '',
+                commandPrompt: 'hello',
+                onMessage: vi.fn(),
+                onFinished: vi.fn(),
+                onError: vi.fn(),
+                signal: new AbortController().signal,
+            })
+        ).resolves.toBeUndefined()
+    })
 })

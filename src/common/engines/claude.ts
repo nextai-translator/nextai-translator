@@ -79,9 +79,9 @@ export class Claude extends AbstractEngine {
     async getModel(): Promise<string> {
         const settings = await getSettings()
         if (settings.claudeAPIModel === CUSTOM_MODEL_ID) {
-            return settings.claudeCustomModelName
+            return settings.claudeCustomModelName ?? ''
         }
-        return settings.claudeAPIModel
+        return settings.claudeAPIModel ?? ''
     }
 
     async listModels(apiKey: string | undefined, options?: IListModelsOptions): Promise<IModel[]> {
@@ -188,7 +188,7 @@ export class Claude extends AbstractEngine {
                 },
             ],
         }
-        const cachedCapabilities = await getCachedModelCapabilities('Claude', apiURL, apiKey, model)
+        const cachedCapabilities = model ? await getCachedModelCapabilities('Claude', apiURL, apiKey, model) : undefined
         const spec = resolveModelThinkingSpec('Claude', model, cachedCapabilities)
         const maxOutputTokens = cachedCapabilities?.maxOutputTokens
 

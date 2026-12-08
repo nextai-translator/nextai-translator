@@ -19,7 +19,7 @@ Core logic spans three modules inside `src/common/engines/`:
 ### Request format and URL normalization
 
 - **Empty API key:** Returns `[]` immediately without issuing a network request.
-- **Endpoint construction:** Resolves `apiURL` from `options?.apiURL || settings.claudeAPIURL || 'https://api.anthropic.com'`. Trailing slashes are trimmed; if `apiURL` already ends with `/v1`, the engine appends `/models`, otherwise it joins `/v1/models` (preventing `/v1/v1/models` on custom proxy URLs).
+- **Endpoint construction:** Resolves `apiURL` via `normalizeClaudeApiUrl(options?.apiURL?.trim() || settings.claudeAPIURL)` (falling back to `https://api.anthropic.com` when empty or whitespace-only). Trailing slashes are trimmed; if `apiURL` already ends with `/v1`, the engine appends `/models`, otherwise it joins `/v1/models` (preventing `/v1/v1/models` on custom proxy URLs). Both `listModels()` and `sendMessage()` share the same default normalization so request URLs and capability cache keys always match.
 - **Headers:** Sends `x-api-key`, `anthropic-version: 2023-06-01`, and `anthropic-dangerous-direct-browser-access: true` through `getUniversalFetch()`. This avoids adding new `host_permissions` to `src/browser-extension/manifest.ts`.
 - **Pagination:** Requests `?limit=1000` and follows `has_more` with `after_id` for up to 5 pages (`CLAUDE_MAX_MODEL_PAGES = 5`), guarding against duplicate IDs and cyclic `last_id` values from non-compliant proxies.
 - **Userscript runtime compatibility:** Checks `typeof resp.ok === 'boolean' ? resp.ok : resp.status >= 200 && resp.status < 300` and parses JSON through `safeReadJson()` (`try { return await resp.json() } catch { return undefined }`) because `userscriptFetch` omits `.ok` and implements `resp.json()` synchronously.
@@ -115,7 +115,7 @@ Direct callers or older tests that invoke `Claude.sendMessage({ thinkingBudget }
 
 ### 7. SSE delta filtering and `[ttft]` telemetry
 
-- During SSE streaming, `Claude.sendMessage()` ignores `thinking_delta` and `signature_delta` events and fires `markPerf('first-token')` only on the first visible `text_delta`.
+- During SSE streaming, `Claude.sendMessage()` ignores `thinking_delta`, `signature_delta`, and empty `text_delta` chunks so `markPerf('first-token')` and `onMessage` fire only on real visible output.
 - Before calling `markPerf('request')`, the engine records `setPerfMeta('model', model)` and `setPerfMeta('thinking', perfThinking)` with values `unsupported`, `off`, `off:<offLevel>`, `off:budget-cap`, `adaptive:<effort>`, or `budget:<level>`. See [Translation latency](../performance.md) for inspecting traces.
 
 ## Settings, per-action overrides, and sync compatibility

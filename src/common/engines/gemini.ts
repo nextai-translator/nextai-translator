@@ -227,7 +227,7 @@ export class Gemini extends AbstractEngine {
 
     async getModel() {
         const settings = await getSettings()
-        return settings.geminiAPIModel
+        return settings.geminiAPIModel ?? ''
     }
 
     async sendMessage(req: IMessageRequest): Promise<void> {

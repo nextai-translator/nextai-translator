@@ -26,7 +26,7 @@ export function isAdaptiveThinkingOnly(model: string): boolean {
     return major > 4 || (major === 4 && minor >= 7)
 }
 
-/** The thinking levels arrive as budgets: 5000, 10000 and 20000 tokens (getThinkingBudget in translate.ts). */
+/** Maps legacy thinkingBudget values (5000, 10000, and 20000 tokens) to adaptive effort levels. */
 export function effortForThinkingBudget(thinkingBudget: number): 'low' | 'medium' | 'high' {
     if (thinkingBudget <= 5000) {
         return 'low'

@@ -19,7 +19,7 @@ Anthropic（`Claude`）引擎现已支持通过 `GET /v1/models` 动态发现模
 ### 请求格式与路径规范化
 
 - **空 API Key：** 未填写或全为空白时直接返回 `[]`，不发起网络请求。
-- **地址拼接：** 依次读取 `options?.apiURL || settings.claudeAPIURL || 'https://api.anthropic.com'`。去除末尾斜杠后，若地址已以 `/v1` 结尾则直接拼 `/models`，否则拼 `/v1/models`（避免代理地址配置为 `https://proxy.example/v1` 时拼出 `/v1/v1/models`）。
+- **地址拼接：** 通过 `normalizeClaudeApiUrl(options?.apiURL?.trim() || settings.claudeAPIURL)` 统一解析地址（空串或纯空白时回退为 `https://api.anthropic.com`）。去除末尾斜杠后，若地址已以 `/v1` 结尾则直接拼 `/models`，否则拼 `/v1/models`（避免代理地址配置为 `https://proxy.example/v1` 时拼出 `/v1/v1/models`）。`listModels()` 与 `sendMessage()` 共用同一默认地址归一化逻辑，保证请求地址与能力缓存键一致。
 - **请求头：** 经由 `getUniversalFetch()` 发送 `x-api-key`、`anthropic-version: 2023-06-01` 与 `anthropic-dangerous-direct-browser-access: true`，无需在 `src/browser-extension/manifest.ts` 中新增 `host_permissions`。
 - **分页拉取：** 以 `?limit=1000` 请求，根据 `has_more` 与 `after_id` 最多翻页 5 次（`CLAUDE_MAX_MODEL_PAGES = 5`），内置模型 `id` 去重与 `seenLastIds` 死循环防护。
 - **用户脚本（Userscript）兼容：** 通过 `typeof resp.ok === 'boolean' ? resp.ok : resp.status >= 200 && resp.status < 300` 判断成功状态，并通过 `safeReadJson()`（`try { return await resp.json() } catch { return undefined }`）解析响应体，兼容 `userscriptFetch` 缺失 `.ok` 属性以及同步返回 `JSON.parse(...)` 的行为。
@@ -115,7 +115,7 @@ Claude 4.6 位于旧版 4.5 预算协议与 4.7+/5.x 强制自适应协议之间
 
 ### 7. SSE 思考块过滤与 `[ttft]` 性能埋点
 
-- 流式解析期间，`Claude.sendMessage()` 自动忽略 `thinking_delta` 与 `signature_delta` 事件，仅在收到首个可见 `text_delta` 时触发 `markPerf('first-token')`。
+- 流式解析期间，`Claude.sendMessage()` 自动忽略 `thinking_delta`、`signature_delta` 与空的 `text_delta` 分片，确保仅在收到首个可见文本时触发 `markPerf('first-token')` 与 `onMessage`。
 - 在 `markPerf('request')` 之前记录 `setPerfMeta('model', model)` 与 `setPerfMeta('thinking', perfThinking)`，取值包括 `unsupported`、`off`、`off:<offLevel>`、`off:budget-cap`、`adaptive:<effort>` 与 `budget:<level>`，排查延迟方法详见 [翻译延迟追踪](../performance.md)。
 
 ## 设置页、单操作覆盖与同步兼容性

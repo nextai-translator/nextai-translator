@@ -348,7 +348,9 @@ export function ActionForm(props: IActionFormProps) {
                         placeholder={
                             values.provider === 'Gemini'
                                 ? 'e.g. gemini-3.5-flash-lite'
-                                : 'e.g. claude-sonnet-4-20250514'
+                                : values.provider === 'Claude'
+                                ? 'e.g. claude-sonnet-4-20250514'
+                                : t('Custom Model Name')
                         }
                     />
                 </FormItem>

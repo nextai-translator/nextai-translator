@@ -130,7 +130,7 @@ function ensureInvalidationListeners(): void {
                     const nextMap = changes[EXTENSION_CACHE_KEY].newValue
                     if (nextMap && typeof nextMap === 'object') {
                         for (const [entryKey, entry] of Object.entries(nextMap as Record<string, unknown>)) {
-                            if (isValidCacheEntry(entry)) {
+                            if (isValidCacheEntry(entry) && Date.now() - entry.updatedAt < MODEL_CACHE_TTL_MS) {
                                 memoryCache.set(entryKey, entry)
                             }
                         }
@@ -304,7 +304,7 @@ export function getCachedModelCapabilitiesSync(
 ): IModelCapabilities | undefined {
     const key = buildModelCacheKey(provider, apiUrl, apiKey)
     const mem = memoryCache.get(key)
-    if (!mem) {
+    if (!mem || Date.now() - mem.updatedAt >= MODEL_CACHE_TTL_MS) {
         return undefined
     }
     return mem.models.find((model) => model.id === modelId)?.capabilities
@@ -320,7 +320,10 @@ export async function getCachedModelCapabilities(
     const key = buildModelCacheKey(provider, apiUrl, apiKey)
     const mem = memoryCache.get(key)
     if (mem) {
-        return mem.models.find((model) => model.id === modelId)?.capabilities
+        if (Date.now() - mem.updatedAt < MODEL_CACHE_TTL_MS) {
+            return mem.models.find((model) => model.id === modelId)?.capabilities
+        }
+        memoryCache.delete(key)
     }
 
     const missedAt = negativeCache.get(key)
