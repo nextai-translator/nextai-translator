@@ -85,6 +85,7 @@ export interface ISettings {
     geminiAPIURL: string
     geminiAPIKey: string
     geminiAPIModel: string
+    geminiThinkingLevel?: ThinkingLevel
     moonshotAPIKey: string
     moonshotAPIModel: string
     deepSeekAPIKey: string

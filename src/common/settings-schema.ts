@@ -68,6 +68,7 @@ const fields = {
     geminiAPIURL: 'string',
     geminiAPIKey: 'string',
     geminiAPIModel: 'string',
+    geminiThinkingLevel: isThinkingLevel,
     autoTranslate: 'boolean',
     defaultTranslateMode: 'string',
     defaultTargetLanguage: 'string',

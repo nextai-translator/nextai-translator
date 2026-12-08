@@ -35,6 +35,22 @@ const CLAUDE_BUDGET_MAP: Partial<Record<ThinkingLevel, number>> = {
     high: 20000,
 }
 
+const GEMINI_BUDGET_MAP: Partial<Record<ThinkingLevel, number>> = {
+    low: 1024,
+    medium: 8192,
+    high: 24576,
+}
+
+export interface IRawGeminiModel {
+    name: string
+    displayName?: string
+    description?: string
+    inputTokenLimit?: number
+    outputTokenLimit?: number
+    supportedGenerationMethods?: string[]
+    thinking?: boolean
+}
+
 export interface IRawAnthropicCapabilities {
     thinking?: {
         supported?: boolean
@@ -316,6 +332,169 @@ export const CLAUDE_FALLBACK_MODELS: IModel[] = CLAUDE_FALLBACK_RAW_MODELS.map((
     capabilities: parseAnthropicModelCapabilities({ id }),
 }))
 
+const GEMINI_NON_CHAT_PATTERN =
+    /(?:nano-banana|imagen|-image(?=$|[-_.])|image-generation|-tts(?=$|[-_.])|-live(?=$|[-_.])|veo|lyria|native-audio|embedding|(?:^|[-_.])aqa(?=$|[-_.])|robotics|computer-use|deep-research|omni|(?:^|[-_.])genie(?=$|[-_.])|transcribe|antigravity|(?:^|[-_.])decision(?=$|[-_.])|-customtools(?=$|[-_.]))/i
+
+const GEMINI_DEPRECATED_ID_PATTERN =
+    /^(?:gemini-1(?:\.\d+)?(?=$|[-.])|gemini-2\.0(?=$|[-.])|gemini-2\.5(?=$|[-.])|gemini-3-pro-preview(?=$|[-.])|gemini-3\.1-flash-lite-preview(?=$|[-.])|gemini-3\.5-flash(?!-lite)(?=$|[-.])|gemini-3\.7-flash(?=$|[-.])|gemini-4-argon(?=$|[-.])|gemini-exp(?=$|[-.])|gemma-2(?=$|[-.])|gemini-(?:pro(?:-vision)?(?:-\d+)?|ultra(?:-\d+)?)$)/i
+
+const NEGATED_DEPRECATED_PHRASE =
+    /\b(?:replaces?|replacement\s+for|successor\s+to|instead\s+of|not)\s+(?:the\s+)?(?:deprecated|discontinued)\b/gi
+
+const GEMINI_NON_THINKING_MODALITY_PATTERN =
+    /(?:-tts|-live|native-audio|embedding|imagen|veo|lyria|nano-banana|computer-use|deep-research|omni|transcribe|antigravity)(?=$|[-_.])|(?:^|[-_.])(?:aqa|genie|decision)(?=$|[-_.])/i
+
+const GEMINI_LEGACY_NON_THINKING_PATTERN =
+    /^(?:gemini-1(?:\.\d+)?(?=$|[-.])|gemini-2\.0(?=$|[-.])|gemma-[123](?=$|[-.])|gemini-(?:pro(?:-vision)?(?:-\d+)?|ultra(?:-\d+)?)$)/i
+
+export function isGeminiChatModel(raw: Pick<IRawGeminiModel, 'name' | 'supportedGenerationMethods'>): boolean {
+    const normalized = normalizeModelId(raw.name)
+    if (!normalized) {
+        return false
+    }
+    if (Array.isArray(raw.supportedGenerationMethods) && !raw.supportedGenerationMethods.includes('generateContent')) {
+        return false
+    }
+    return !GEMINI_NON_CHAT_PATTERN.test(normalized)
+}
+
+export function isGeminiDeprecatedModel(raw: Pick<IRawGeminiModel, 'name' | 'description'>): boolean {
+    const normalized = normalizeModelId(raw.name)
+    if (GEMINI_DEPRECATED_ID_PATTERN.test(normalized)) {
+        return true
+    }
+    if (typeof raw.description === 'string' && raw.description.trim().length > 0) {
+        const stripped = raw.description.replace(NEGATED_DEPRECATED_PHRASE, '')
+        if (/\b(?:deprecated|discontinued)\b/i.test(stripped)) {
+            return true
+        }
+    }
+    return false
+}
+
+export function resolveGeminiThinkingSpecFallback(modelId: string): IModelThinkingSpec {
+    const normalized = normalizeModelId(modelId)
+    if (!normalized) {
+        return NON_THINKING_SPEC
+    }
+    if (GEMINI_NON_THINKING_MODALITY_PATTERN.test(normalized) || GEMINI_LEGACY_NON_THINKING_PATTERN.test(normalized)) {
+        return NON_THINKING_SPEC
+    }
+    if (/^gemma-4(?=$|[-.])/i.test(normalized)) {
+        return {
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'minimal',
+            levels: ['high'],
+            defaultLevel: 'high',
+        }
+    }
+    if (/^gemini-4-(?:neon|hydrogen)(?=$|[-.])/i.test(normalized)) {
+        return {
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high', 'xhigh'],
+            defaultLevel: 'high',
+        }
+    }
+    if (/^gemini-4(?=$|[-.])/i.test(normalized)) {
+        return {
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+        }
+    }
+    if (/^gemini-3-pro(?=$|[-.])/i.test(normalized)) {
+        return {
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'low',
+            levels: ['low', 'high'],
+            defaultLevel: 'high',
+        }
+    }
+    if (/^gemini-3\.1-pro(?=$|[-.])/i.test(normalized)) {
+        return {
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'high',
+        }
+    }
+    if (
+        /^gemini-(?:3\.6-flash|3\.5-flash(?:-lite)?|3\.1-flash-lite|3-flash|flash-lite-latest)(?=$|[-.])|(?:^|-)robotics-er-2(?=$|[-.])/i.test(
+            normalized
+        )
+    ) {
+        const isHighDefault = /^gemini-3-flash(?=$|[-.])|(?:^|-)robotics-er-2(?=$|[-.])/i.test(normalized)
+        return {
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'minimal',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: isHighDefault ? 'high' : 'medium',
+        }
+    }
+    if (/^gemini-(?:flash-latest|pro-latest)(?=$|[-.])|^gemini-(?:[3-9]|\d{2,})(?=$|[-.])/i.test(normalized)) {
+        return {
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+        }
+    }
+    if (/^gemini-2\.5(?=$|[-.])/i.test(normalized)) {
+        const isPro = /-pro(?=$|[-.:])/i.test(normalized)
+        return {
+            supported: true,
+            mode: 'budget',
+            canDisable: !isPro,
+            offLevel: isPro ? 'low' : 'off',
+            offBudget: isPro ? 128 : 0,
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+            budgetMap: GEMINI_BUDGET_MAP,
+        }
+    }
+    return NON_THINKING_SPEC
+}
+
+export function parseGeminiModelCapabilities(
+    raw: IRawGeminiModel,
+    options?: { apiReportsThinking?: boolean }
+): IModelCapabilities {
+    const chat = isGeminiChatModel(raw)
+    const deprecated = isGeminiDeprecatedModel(raw)
+    const maxInputTokens =
+        typeof raw.inputTokenLimit === 'number' && raw.inputTokenLimit > 0 ? raw.inputTokenLimit : undefined
+    const maxOutputTokens =
+        typeof raw.outputTokenLimit === 'number' && raw.outputTokenLimit > 0 ? raw.outputTokenLimit : undefined
+
+    const thinkingUnsupportedByApi =
+        raw.thinking === false || (options?.apiReportsThinking === true && raw.thinking !== true)
+    const thinking = thinkingUnsupportedByApi ? NON_THINKING_SPEC : resolveGeminiThinkingSpecFallback(raw.name)
+
+    return {
+        chat,
+        deprecated: deprecated || undefined,
+        maxInputTokens,
+        maxOutputTokens,
+        thinking,
+    }
+}
+
 export function resolveModelThinkingSpec(
     provider: string,
     modelId: string,
@@ -326,6 +505,9 @@ export function resolveModelThinkingSpec(
     }
     if (provider === 'Claude') {
         return resolveClaudeThinkingSpecFallback(modelId)
+    }
+    if (provider === 'Gemini') {
+        return resolveGeminiThinkingSpecFallback(modelId)
     }
     return NON_THINKING_SPEC
 }
@@ -351,4 +533,36 @@ export function resolveActionThinking(
         thinkingEnabled: action.thinking,
         thinkingLevel: action.thinkingLevel,
     }
+}
+
+export interface IThinkingCacheSettings {
+    thinkingEnabled?: boolean
+    claudeThinking?: boolean
+    claudeThinkingLevel?: ThinkingLevel
+    geminiThinkingLevel?: ThinkingLevel
+    miniMaxM4ThinkingLevel?: string
+}
+
+export function buildTranslationThinkingCacheKey(
+    action: { thinking?: boolean; thinkingLevel?: ThinkingLevel } | undefined,
+    provider: string,
+    model: string | undefined,
+    settings: IThinkingCacheSettings
+): string {
+    if (provider === 'Claude') {
+        const actionThinking = resolveActionThinking(action, 'Claude')
+        const enabled = Boolean(actionThinking.thinkingEnabled ?? settings.claudeThinking)
+        const level = enabled ? actionThinking.thinkingLevel ?? settings.claudeThinkingLevel ?? '' : ''
+        return `thinking=${enabled ? '1' : '0'}:${level}`
+    }
+    if (provider === 'Gemini') {
+        const actionThinking = resolveActionThinking(action, 'Gemini')
+        const enabled = Boolean(actionThinking.thinkingEnabled ?? settings.thinkingEnabled)
+        const level = enabled ? actionThinking.thinkingLevel ?? settings.geminiThinkingLevel ?? '' : ''
+        return `thinking=${enabled ? '1' : '0'}:${level}`
+    }
+    if (provider === 'MiniMax' && model === 'MiniMax-M4') {
+        return `thinking=m4:${settings.miniMaxM4ThinkingLevel ?? 'auto'}`
+    }
+    return `thinking=${settings.thinkingEnabled ? '1' : '0'}`
 }

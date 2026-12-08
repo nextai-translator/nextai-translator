@@ -12,9 +12,17 @@ import { IThemedStyleProps } from '../types'
 import { useTheme } from '../hooks/useTheme'
 import { useSettings } from '../hooks/useSettings'
 import { CUSTOM_MODEL_ID } from '../constants'
+import { Provider } from '../engines'
 import { ThinkingLevel } from '../engines/interfaces'
 import { getCachedModelCapabilitiesSync } from '../engines/model-cache'
-import { clampThinkingLevel, formatThinkingLevelLabel, resolveModelThinkingSpec } from '../engines/model-capabilities'
+import {
+    clampThinkingLevel,
+    formatThinkingLevelLabel,
+    normalizeModelId,
+    resolveActionThinking,
+    resolveModelThinkingSpec,
+} from '../engines/model-capabilities'
+import { defaultGeminiAPIURL } from '../utils'
 import { IconPicker } from './IconPicker'
 import { RenderingFormatSelector } from './RenderingFormatSelector'
 import { ProviderSelector } from './Settings'
@@ -95,6 +103,39 @@ function ActionThinkingLevelSelector({ levels, defaultLevel, value, onChange }: 
     )
 }
 
+function isManagedActionThinkingProvider(provider: Provider | undefined): provider is 'Claude' | 'Gemini' {
+    return provider === 'Claude' || provider === 'Gemini'
+}
+
+function sanitizeActionInitialValues(
+    action: Action | undefined,
+    fallbackProvider: Provider
+): ICreateActionOption | undefined {
+    if (!action) {
+        return undefined
+    }
+    const resolved = resolveActionThinking(action, action.provider || fallbackProvider)
+    if (
+        resolved.thinkingEnabled === undefined &&
+        resolved.thinkingLevel === undefined &&
+        (action.thinking !== undefined || action.thinkingLevel !== undefined)
+    ) {
+        const next: ICreateActionOption = { ...action }
+        delete next.thinking
+        delete next.thinkingLevel
+        return next
+    }
+    return action
+}
+
+function hasEffectiveThinkingOverride(action: Action | undefined, fallbackProvider: Provider): boolean {
+    if (!action) {
+        return false
+    }
+    const resolved = resolveActionThinking(action, action.provider || fallbackProvider)
+    return resolved.thinkingEnabled !== undefined || resolved.thinkingLevel !== undefined
+}
+
 export function ActionForm(props: IActionFormProps) {
     const { theme, themeType } = useTheme()
     const styles = useStyles({ theme, themeType })
@@ -103,38 +144,59 @@ export function ActionForm(props: IActionFormProps) {
     const { t } = useTranslation()
 
     const [loading, setLoading] = useState(false)
-    const [values, setValues] = useState<ICreateActionOption | undefined>(props.action)
-    const [overrideThinking, setOverrideThinking] = useState(
-        Boolean(props.action && (props.action.thinking !== undefined || props.action.thinkingLevel !== undefined))
+    const [values, setValues] = useState<ICreateActionOption | undefined>(() =>
+        sanitizeActionInitialValues(props.action, settings.provider)
+    )
+    const [overrideThinking, setOverrideThinking] = useState(() =>
+        hasEffectiveThinkingOverride(props.action, settings.provider)
     )
 
     useEffect(() => {
-        setValues(props.action)
-        setOverrideThinking(
-            Boolean(props.action && (props.action.thinking !== undefined || props.action.thinkingLevel !== undefined))
-        )
-    }, [props.action])
+        setValues(sanitizeActionInitialValues(props.action, settings.provider))
+        setOverrideThinking(hasEffectiveThinkingOverride(props.action, settings.provider))
+    }, [props.action, settings.provider])
+
+    const resolveThinkingSpecForAction = useCallback(
+        (provider: Provider, explicitActionModel: string | undefined) => {
+            if (provider === 'Claude') {
+                const effectiveModel =
+                    explicitActionModel ||
+                    (settings.claudeAPIModel === CUSTOM_MODEL_ID
+                        ? settings.claudeCustomModelName ?? ''
+                        : settings.claudeAPIModel ?? '')
+                const claudeApiUrl = settings.claudeAPIURL?.trim() || 'https://api.anthropic.com'
+                const cachedCaps = effectiveModel
+                    ? getCachedModelCapabilitiesSync('Claude', claudeApiUrl, settings.claudeAPIKey, effectiveModel)
+                    : undefined
+                return resolveModelThinkingSpec('Claude', effectiveModel, cachedCaps)
+            }
+            if (provider === 'Gemini') {
+                const effectiveModel = normalizeModelId(explicitActionModel || settings.geminiAPIModel || '')
+                const geminiApiUrl = settings.geminiAPIURL?.trim() || defaultGeminiAPIURL
+                const cachedCaps = effectiveModel
+                    ? getCachedModelCapabilitiesSync('Gemini', geminiApiUrl, settings.geminiAPIKey, effectiveModel)
+                    : undefined
+                return resolveModelThinkingSpec('Gemini', effectiveModel, cachedCaps)
+            }
+            return undefined
+        },
+        [
+            settings.claudeAPIKey,
+            settings.claudeAPIModel,
+            settings.claudeAPIURL,
+            settings.claudeCustomModelName,
+            settings.geminiAPIKey,
+            settings.geminiAPIModel,
+            settings.geminiAPIURL,
+        ]
+    )
 
     const effectiveProvider = values?.provider || settings.provider
-    const effectiveClaudeModel =
-        (values?.provider ? values.apiModel?.trim() : '') ||
-        (settings.claudeAPIModel === CUSTOM_MODEL_ID
-            ? settings.claudeCustomModelName ?? ''
-            : settings.claudeAPIModel ?? '')
-    const claudeThinkingSpec = useMemo(() => {
-        if (effectiveProvider !== 'Claude') {
-            return undefined
-        }
-        const cachedCaps = effectiveClaudeModel
-            ? getCachedModelCapabilitiesSync(
-                  'Claude',
-                  settings.claudeAPIURL,
-                  settings.claudeAPIKey,
-                  effectiveClaudeModel
-              )
-            : undefined
-        return resolveModelThinkingSpec('Claude', effectiveClaudeModel, cachedCaps)
-    }, [effectiveClaudeModel, effectiveProvider, settings.claudeAPIKey, settings.claudeAPIURL])
+    const explicitActionModel = values?.provider ? values.apiModel?.trim() || undefined : undefined
+    const thinkingSpec = useMemo(
+        () => resolveThinkingSpecForAction(effectiveProvider, explicitActionModel),
+        [effectiveProvider, explicitActionModel, resolveThinkingSpecForAction]
+    )
 
     const onSubmit = useCallback(
         async (submittedValues: ICreateActionOption) => {
@@ -142,26 +204,7 @@ export function ActionForm(props: IActionFormProps) {
             const nextProvider = submittedValues.provider || undefined
             const nextEffectiveProvider = nextProvider || settings.provider
             const nextApiModel = nextProvider ? submittedValues.apiModel?.trim() || undefined : undefined
-            const nextClaudeModel =
-                nextApiModel ||
-                (settings.claudeAPIModel === CUSTOM_MODEL_ID
-                    ? settings.claudeCustomModelName ?? ''
-                    : settings.claudeAPIModel ?? '')
-            const nextSpec =
-                nextEffectiveProvider === 'Claude'
-                    ? resolveModelThinkingSpec(
-                          'Claude',
-                          nextClaudeModel,
-                          nextClaudeModel
-                              ? getCachedModelCapabilitiesSync(
-                                    'Claude',
-                                    settings.claudeAPIURL,
-                                    settings.claudeAPIKey,
-                                    nextClaudeModel
-                                )
-                              : undefined
-                      )
-                    : undefined
+            const nextSpec = resolveThinkingSpecForAction(nextEffectiveProvider, nextApiModel)
 
             const applyOverride = Boolean(nextSpec?.supported && overrideThinking)
             const effectiveThinking = applyOverride ? Boolean(submittedValues.thinking) : undefined
@@ -193,16 +236,7 @@ export function ActionForm(props: IActionFormProps) {
             props.onSubmit(action)
             setLoading(false)
         },
-        [
-            overrideThinking,
-            props,
-            settings.claudeAPIKey,
-            settings.claudeAPIModel,
-            settings.claudeAPIURL,
-            settings.claudeCustomModelName,
-            settings.provider,
-            values?.thinkingLevel,
-        ]
+        [overrideThinking, props, resolveThinkingSpecForAction, settings.provider, values?.thinkingLevel]
     )
 
     const rolePlaceholdersCaption = (
@@ -309,10 +343,17 @@ export function ActionForm(props: IActionFormProps) {
             </FormItem>
             {values?.provider && (
                 <FormItem name='apiModel' label={`${t('Action Model')} (Optional)`}>
-                    <Input size='compact' placeholder='e.g. claude-sonnet-4-20250514' />
+                    <Input
+                        size='compact'
+                        placeholder={
+                            values.provider === 'Gemini'
+                                ? 'e.g. gemini-3.5-flash-lite'
+                                : 'e.g. claude-sonnet-4-20250514'
+                        }
+                    />
                 </FormItem>
             )}
-            {effectiveProvider === 'Claude' && claudeThinkingSpec?.supported && (
+            {isManagedActionThinkingProvider(effectiveProvider) && thinkingSpec?.supported && (
                 <>
                     <div style={{ marginBottom: 12 }}>
                         <Checkbox
@@ -330,18 +371,18 @@ export function ActionForm(props: IActionFormProps) {
                                 name='thinking'
                                 label={t('Enable Thinking')}
                                 caption={
-                                    !claudeThinkingSpec.canDisable && !values?.thinking
+                                    !thinkingSpec.canDisable && !values?.thinking
                                         ? t('This model always thinks; when disabled, the lowest effort level is used.')
                                         : undefined
                                 }
                             >
                                 <ThinkingCheckbox />
                             </FormItem>
-                            {values?.thinking && claudeThinkingSpec.levels.length > 1 && (
+                            {values?.thinking && thinkingSpec.levels.length > 1 && (
                                 <FormItem name='thinkingLevel' label={t('Thinking Level')}>
                                     <ActionThinkingLevelSelector
-                                        levels={claudeThinkingSpec.levels}
-                                        defaultLevel={claudeThinkingSpec.defaultLevel}
+                                        levels={thinkingSpec.levels}
+                                        defaultLevel={thinkingSpec.defaultLevel}
                                     />
                                 </FormItem>
                             )}

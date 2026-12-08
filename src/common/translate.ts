@@ -415,7 +415,7 @@ If you understand, say "yes", and then we will begin.`
     const effectiveProvider = (query.mode !== 'big-bang' && query.action?.provider) || settings.provider
     const effectiveModel = query.mode !== 'big-bang' ? query.action?.apiModel : undefined
 
-    // Resolve Claude thinking settings
+    // Resolve managed thinking settings (Claude, Gemini)
     let thinkingEnabled: boolean | undefined
     let thinkingLevel: ThinkingLevel | undefined
     if (effectiveProvider === 'Claude') {
@@ -425,6 +425,13 @@ If you understand, say "yes", and then we will begin.`
         )
         thinkingEnabled = actionThinking.thinkingEnabled ?? settings.claudeThinking ?? false
         thinkingLevel = actionThinking.thinkingLevel ?? settings.claudeThinkingLevel
+    } else if (effectiveProvider === 'Gemini') {
+        const actionThinking = resolveActionThinking(
+            query.mode !== 'big-bang' ? query.action : undefined,
+            effectiveProvider
+        )
+        thinkingEnabled = actionThinking.thinkingEnabled ?? settings.thinkingEnabled ?? false
+        thinkingLevel = actionThinking.thinkingLevel ?? settings.geminiThinkingLevel
     }
 
     const engine = getEngine(effectiveProvider)

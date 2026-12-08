@@ -19,7 +19,7 @@ stdout via `log_perf_line`; browser extension: the devtools console):
        | first-token->paint 14
 ```
 
-Metadata fields reported on traces include `provider`, `model` (also emitted by Claude), and `thinking` (effective thinking mode/tier sent on the wire, such as `off`, `off:low`, `adaptive:high`, `budget:medium`, or `unsupported`).
+Metadata fields reported on traces include `provider`, `model` (also emitted by Claude and Gemini), and `thinking` (effective thinking mode/tier sent on the wire, such as `off`, `off:minimal`, `off:low`, `level:high`, `adaptive:high`, `budget:medium`, or `unsupported`).
 
 The phases map to code:
 

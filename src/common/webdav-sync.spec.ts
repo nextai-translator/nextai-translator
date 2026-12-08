@@ -538,12 +538,15 @@ describe('WebDAV settings sync', () => {
             ...withActions(dynamicAction),
             claudeThinking: true,
             claudeThinkingLevel: 'xhigh',
+            thinkingEnabled: true,
+            geminiThinkingLevel: 'xhigh',
         })
         const second = device(server, withActions())
         await first.sync()
         await second.sync()
 
         expect(second.local.claudeThinkingLevel).toBe('xhigh')
+        expect(second.local.geminiThinkingLevel).toBe('xhigh')
         expect((second.local.actionSettings as ActionSettingsSnapshot).actions).toContainEqual(dynamicAction)
         expect(isSyncedAction({ ...dynamicAction, thinkingLevel: 'max' })).toBe(true)
         expect(isSyncedAction({ ...dynamicAction, thinkingLevel: 'INVALID' })).toBe(false)

@@ -2,13 +2,18 @@
 import { describe, expect, it } from 'vitest'
 import { isThinkingLevel } from './interfaces'
 import {
+    buildTranslationThinkingCacheKey,
     clampThinkingLevel,
     formatThinkingLevelLabel,
     isClaudeRetiredModel,
+    isGeminiChatModel,
+    isGeminiDeprecatedModel,
     normalizeModelId,
     parseAnthropicModelCapabilities,
+    parseGeminiModelCapabilities,
     resolveActionThinking,
     resolveClaudeThinkingSpecFallback,
+    resolveGeminiThinkingSpecFallback,
     resolveModelThinkingSpec,
     sortThinkingLevels,
 } from './model-capabilities'
@@ -261,10 +266,377 @@ describe('Claude lifecycle & capability parsing', () => {
             thinkingEnabled: false,
             thinkingLevel: 'high',
         })
+        expect(resolveActionThinking({ thinking: false, thinkingLevel: 'medium' }, 'Gemini')).toEqual({})
+        expect(resolveActionThinking({ thinking: false }, 'Gemini')).toEqual({
+            thinkingEnabled: false,
+            thinkingLevel: undefined,
+        })
+        expect(resolveActionThinking({ thinking: true, thinkingLevel: 'xhigh' }, 'Gemini')).toEqual({
+            thinkingEnabled: true,
+            thinkingLevel: 'xhigh',
+        })
         expect(resolveActionThinking({ thinking: false, thinkingLevel: 'medium' }, 'OpenAI')).toEqual({})
         expect(resolveActionThinking({ thinking: false }, 'OpenAI')).toEqual({
             thinkingEnabled: false,
             thinkingLevel: undefined,
         })
+    })
+})
+
+describe('Gemini filtering & capability parsing', () => {
+    it('filters out non-chat models and models without generateContent', () => {
+        expect(
+            isGeminiChatModel({ name: 'models/gemini-4-neon', supportedGenerationMethods: ['generateContent'] })
+        ).toBe(true)
+        expect(
+            isGeminiChatModel({ name: 'models/gemma-4-31b-it', supportedGenerationMethods: ['generateContent'] })
+        ).toBe(true)
+        expect(
+            isGeminiChatModel({ name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] })
+        ).toBe(true)
+        expect(isGeminiChatModel({ name: 'models/gemini-custom' })).toBe(true)
+
+        expect(isGeminiChatModel({ name: 'models/gemini-4-neon', supportedGenerationMethods: ['embedContent'] })).toBe(
+            false
+        )
+        for (const nonChat of [
+            'models/nano-banana-pro-preview',
+            'models/imagen-4.0-generate-001',
+            'models/gemini-2.5-flash-image',
+            'models/gemini-3.1-flash-lite-image',
+            'models/gemini-2.0-flash-preview-image-generation',
+            'models/gemini-2.5-flash-preview-tts',
+            'models/gemini-3.8-flash-tts',
+            'models/gemini-2.0-flash-live-001',
+            'models/veo-3.0-generate-preview',
+            'models/lyria-realtime-exp',
+            'models/gemini-2.5-flash-native-audio-preview',
+            'models/text-embedding-004',
+            'models/aqa',
+            'models/gemini-robotics-er-2-preview',
+            'models/gemini-2.5-computer-use-preview',
+            'models/deep-research-preview-04-2026',
+            'models/gemini-omni-flash-preview',
+            'models/genie-4',
+            'models/gemini-3.5-transcribe',
+            'models/gemini-3.5-transcribe-live',
+            'models/antigravity-preview-09-2026',
+            'models/gemini-decision-1',
+            'models/gemini-3.1-pro-preview-customtools',
+        ]) {
+            expect(isGeminiChatModel({ name: nonChat, supportedGenerationMethods: ['generateContent'] })).toBe(false)
+        }
+    })
+
+    it('excludes all deprecated and restricted legacy Gemini models while keeping active aliases', () => {
+        for (const deprecated of [
+            'models/gemini-1.0-pro',
+            'models/gemini-1.5-pro',
+            'models/gemini-1.5-flash-8b',
+            'models/gemini-2.0-flash',
+            'models/gemini-2.0-flash-lite',
+            'models/gemini-2.5-flash',
+            'models/gemini-2.5-flash-lite',
+            'models/gemini-2.5-flash-lite-preview-06-17',
+            'models/gemini-2.5-flash-preview-05-20',
+            'models/gemini-2.5-pro',
+            'models/gemini-2.5-pro-preview-06-05',
+            'models/gemini-3-pro-preview',
+            'models/gemini-3.1-flash-lite-preview',
+            'models/gemini-3.5-flash',
+            'models/gemini-3.7-flash',
+            'models/gemini-4-argon',
+            'models/gemini-exp-1206',
+            'models/gemma-2-27b-it',
+            'models/gemini-pro',
+            'models/gemini-pro-001',
+            'models/gemini-pro-vision',
+            'models/gemini-ultra',
+        ]) {
+            expect(isGeminiDeprecatedModel({ name: deprecated })).toBe(true)
+        }
+
+        for (const active of [
+            'models/gemini-3-flash-preview',
+            'models/gemini-3.1-pro-preview',
+            'models/gemini-3.1-flash-lite',
+            'models/gemini-3.5-flash-lite',
+            'models/gemini-3.6-flash',
+            'models/gemini-3.8-flash',
+            'models/gemini-4-neon',
+            'models/gemini-4-hydrogen',
+            'models/gemini-4-carbon',
+            'models/gemini-flash-latest',
+            'models/gemini-pro-latest',
+            'models/gemini-flash-lite-latest',
+            'models/gemma-3-27b-it',
+            'models/gemma-4-31b-it',
+        ]) {
+            expect(isGeminiDeprecatedModel({ name: active })).toBe(false)
+        }
+
+        expect(
+            isGeminiDeprecatedModel({
+                name: 'models/gemini-future-1',
+                description: 'Deprecated. Use gemini-4-carbon instead.',
+            })
+        ).toBe(true)
+        expect(
+            isGeminiDeprecatedModel({
+                name: 'models/gemini-future-2',
+                description: 'Deprecated. Replaces the deprecated gemini-2.0-flash.',
+            })
+        ).toBe(true)
+        expect(
+            isGeminiDeprecatedModel({
+                name: 'models/gemini-future-3',
+                description: 'This model is discontinued.',
+            })
+        ).toBe(true)
+        expect(
+            isGeminiDeprecatedModel({
+                name: 'models/gemini-4-carbon',
+                description: 'Replacement for the deprecated Gemini 2.5 Flash.',
+            })
+        ).toBe(false)
+    })
+
+    it('resolves the complete Gemini/Gemma thinking spec matrix', () => {
+        expect(resolveGeminiThinkingSpecFallback('models/gemini-4-neon')).toMatchObject({
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high', 'xhigh'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-4-hydrogen-preview')).toMatchObject({
+            levels: ['low', 'medium', 'high', 'xhigh'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-4-carbon')).toMatchObject({
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3.8-flash')).toMatchObject({
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3.1-pro-preview')).toMatchObject({
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3.1-pro-preview-customtools')).toMatchObject({
+            offLevel: 'low',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3-pro-preview')).toMatchObject({
+            offLevel: 'low',
+            levels: ['low', 'high'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3.6-flash')).toMatchObject({
+            offLevel: 'minimal',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3.5-flash')).toMatchObject({
+            offLevel: 'minimal',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3.5-flash-lite')).toMatchObject({
+            offLevel: 'minimal',
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-3-flash-preview')).toMatchObject({
+            offLevel: 'minimal',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-robotics-er-2-preview')).toMatchObject({
+            offLevel: 'minimal',
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-flash-lite-latest')).toMatchObject({
+            offLevel: 'minimal',
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-flash-latest')).toMatchObject({
+            offLevel: 'low',
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-pro-latest')).toMatchObject({
+            offLevel: 'low',
+            defaultLevel: 'medium',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemma-4-26b-a4b-it')).toMatchObject({
+            supported: true,
+            mode: 'level',
+            canDisable: false,
+            offLevel: 'minimal',
+            levels: ['high'],
+            defaultLevel: 'high',
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-2.5-flash-lite')).toMatchObject({
+            supported: true,
+            mode: 'budget',
+            canDisable: true,
+            offLevel: 'off',
+            offBudget: 0,
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+            budgetMap: { low: 1024, medium: 8192, high: 24576 },
+        })
+        expect(resolveGeminiThinkingSpecFallback('gemini-2.5-pro')).toMatchObject({
+            supported: true,
+            mode: 'budget',
+            canDisable: false,
+            offLevel: 'low',
+            offBudget: 128,
+            levels: ['low', 'medium', 'high'],
+            defaultLevel: 'medium',
+        })
+        for (const nonThinking of [
+            '',
+            'gemma-3-27b-it',
+            'gemini-2.0-flash',
+            'gemini-1.5-pro',
+            'gemini-pro',
+            'gemini-3.8-flash-tts',
+            'gemini-omni-flash-preview',
+            'deep-research-preview-04-2026',
+            'nano-banana-pro-preview',
+            'genie-4',
+            'gemini-3.5-transcribe',
+            'gemini-3.5-transcribe-live',
+            'antigravity-preview-09-2026',
+            'gemini-decision-1',
+            'unknown-custom-model',
+        ]) {
+            expect(resolveGeminiThinkingSpecFallback(nonThinking).supported).toBe(false)
+        }
+    })
+
+    it('parses native Gemini capabilities and respects apiReportsThinking vs proxy fallback', () => {
+        const officialThinking = parseGeminiModelCapabilities(
+            {
+                name: 'models/gemini-4-neon',
+                inputTokenLimit: 1048576,
+                outputTokenLimit: 65536,
+                supportedGenerationMethods: ['generateContent'],
+                thinking: true,
+            },
+            { apiReportsThinking: true }
+        )
+        expect(officialThinking).toMatchObject({
+            chat: true,
+            maxInputTokens: 1048576,
+            maxOutputTokens: 65536,
+            thinking: {
+                supported: true,
+                mode: 'level',
+                levels: ['low', 'medium', 'high', 'xhigh'],
+                defaultLevel: 'high',
+            },
+        })
+
+        // Official API omits `thinking` on non-thinking models when batch reports thinking booleans.
+        const officialNonThinking = parseGeminiModelCapabilities(
+            {
+                name: 'models/gemini-4-no-think',
+                supportedGenerationMethods: ['generateContent'],
+            },
+            { apiReportsThinking: true }
+        )
+        expect(officialNonThinking.thinking?.supported).toBe(false)
+
+        // Proxy omitting `thinking` on all models falls back to name heuristics.
+        const proxyModel = parseGeminiModelCapabilities(
+            {
+                name: 'models/gemini-4-neon',
+                supportedGenerationMethods: ['generateContent'],
+            },
+            { apiReportsThinking: false }
+        )
+        expect(proxyModel.thinking?.supported).toBe(true)
+        expect(proxyModel.thinking?.levels).toEqual(['low', 'medium', 'high', 'xhigh'])
+
+        // Cached capability always takes priority in resolveModelThinkingSpec.
+        expect(resolveModelThinkingSpec('Gemini', 'gemini-4-neon', officialNonThinking).supported).toBe(false)
+        expect(resolveModelThinkingSpec('Gemini', 'gemini-4-neon').levels).toEqual(['low', 'medium', 'high', 'xhigh'])
+    })
+
+    it('builds distinct translation cache keys across thinking toggles, tiers, and overrides', () => {
+        expect(
+            buildTranslationThinkingCacheKey(undefined, 'Gemini', 'gemini-4-neon', {
+                thinkingEnabled: false,
+                geminiThinkingLevel: 'xhigh',
+            })
+        ).toBe('thinking=0:')
+        expect(
+            buildTranslationThinkingCacheKey(undefined, 'Gemini', 'gemini-4-neon', {
+                thinkingEnabled: true,
+                geminiThinkingLevel: 'medium',
+            })
+        ).toBe('thinking=1:medium')
+        expect(
+            buildTranslationThinkingCacheKey(undefined, 'Gemini', 'gemini-4-neon', {
+                thinkingEnabled: true,
+                geminiThinkingLevel: 'xhigh',
+            })
+        ).toBe('thinking=1:xhigh')
+        // Legacy `{ thinking: false, thinkingLevel: 'medium' }` is ignored for Gemini
+        expect(
+            buildTranslationThinkingCacheKey({ thinking: false, thinkingLevel: 'medium' }, 'Gemini', 'gemini-4-neon', {
+                thinkingEnabled: true,
+                geminiThinkingLevel: 'xhigh',
+            })
+        ).toBe('thinking=1:xhigh')
+        // Explicit per-action OFF override on Gemini
+        expect(
+            buildTranslationThinkingCacheKey({ thinking: false }, 'Gemini', 'gemini-4-neon', {
+                thinkingEnabled: true,
+                geminiThinkingLevel: 'xhigh',
+            })
+        ).toBe('thinking=0:')
+
+        expect(
+            buildTranslationThinkingCacheKey(undefined, 'Claude', 'claude-opus-5-5', {
+                claudeThinking: true,
+                claudeThinkingLevel: 'max',
+            })
+        ).toBe('thinking=1:max')
+        expect(
+            buildTranslationThinkingCacheKey({ thinking: false }, 'Claude', 'claude-opus-5-5', {
+                claudeThinking: true,
+                claudeThinkingLevel: 'max',
+            })
+        ).toBe('thinking=0:')
+
+        expect(
+            buildTranslationThinkingCacheKey(undefined, 'MiniMax', 'MiniMax-M4', {
+                miniMaxM4ThinkingLevel: 'xhigh',
+            })
+        ).toBe('thinking=m4:xhigh')
+        expect(
+            buildTranslationThinkingCacheKey(undefined, 'MiniMax', 'MiniMax-M3', {
+                thinkingEnabled: true,
+                miniMaxM4ThinkingLevel: 'xhigh',
+            })
+        ).toBe('thinking=1')
+        expect(
+            buildTranslationThinkingCacheKey(undefined, 'OpenAI', 'gpt-5', {
+                thinkingEnabled: false,
+            })
+        ).toBe('thinking=0')
     })
 })

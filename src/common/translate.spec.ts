@@ -79,4 +79,53 @@ describe('translate custom action prompts', () => {
         expect(sendMessage.mock.calls[3][0].thinkingEnabled).toBe(true)
         expect(sendMessage.mock.calls[3][0].thinkingLevel).toBeUndefined()
     })
+
+    it('passes resolved Gemini thinkingEnabled and thinkingLevel while isolating legacy action bug signatures', async () => {
+        vi.mocked(getSettings).mockResolvedValue({
+            provider: 'Gemini',
+            thinkingEnabled: true,
+            geminiThinkingLevel: 'xhigh',
+        } as never)
+
+        // Inherit global Gemini thinking settings
+        await translate(createQuery('hello', {}))
+        expect(sendMessage.mock.calls[0][0]).toMatchObject({
+            thinkingEnabled: true,
+            thinkingLevel: 'xhigh',
+        })
+
+        // Legacy `{ thinking: false, thinkingLevel: 'medium' }` bug signature is ignored -> inherits global
+        await translate(createQuery('hello', { thinking: false, thinkingLevel: 'medium' }))
+        expect(sendMessage.mock.calls[1][0]).toMatchObject({
+            thinkingEnabled: true,
+            thinkingLevel: 'xhigh',
+        })
+
+        // Explicit per-action OFF override (without thinkingLevel) overrides global thinkingEnabled: true
+        await translate(createQuery('hello', { thinking: false }))
+        expect(sendMessage.mock.calls[2][0]).toMatchObject({
+            thinkingEnabled: false,
+            thinkingLevel: 'xhigh',
+        })
+
+        // Per-action Gemini override when global provider is different
+        vi.mocked(getSettings).mockResolvedValue({
+            provider: 'OpenAI',
+            thinkingEnabled: false,
+        } as never)
+        await translate(createQuery('hello', { provider: 'Gemini', thinking: true, thinkingLevel: 'high' }))
+        expect(sendMessage.mock.calls[3][0]).toMatchObject({
+            thinkingEnabled: true,
+            thinkingLevel: 'high',
+        })
+
+        // Leave thinkingLevel undefined when neither action nor settings sets it
+        vi.mocked(getSettings).mockResolvedValue({
+            provider: 'Gemini',
+            thinkingEnabled: true,
+        } as never)
+        await translate(createQuery('hello', {}))
+        expect(sendMessage.mock.calls[4][0].thinkingEnabled).toBe(true)
+        expect(sendMessage.mock.calls[4][0].thinkingLevel).toBeUndefined()
+    })
 })

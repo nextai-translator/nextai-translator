@@ -5,7 +5,7 @@
 本文档说明 NextAI Translator 引入的服务商动态模型发现、跨端能力缓存、开放动态思考档位以及单操作（Per-Action）覆盖机制。整套设计通过最小化、向后兼容的方式扩展高层引擎接口，便于后续按服务商逐步接入，同时将当前改动风险严格锁定在已启用的服务商范围内。
 
 > [!NOTE]
-> **当前启用范围：** 目前仅对 **Anthropic（`Claude`）** 启用了这套新架构。其余 16 家服务商（`Gemini`、`OpenAI`、`MiniMax`、`DeepSeek`、`Ollama`、`Groq`、`Azure`、`Cohere`、`OpenRouter`、`LiteLLM`、`Moonshot`、`Cerebras`、`TeamoRouter`、`ChatGPT`、`Kimi`、`ChatGLM`）的模型列表、思考配置界面和请求参数均保持原样不变。
+> **当前启用范围：** 目前已对 **Anthropic（`Claude`）** 与 **Google（`Gemini`）** 启用了这套新架构。其余 15 家服务商（`OpenAI`、`MiniMax`、`DeepSeek`、`Ollama`、`Groq`、`Azure`、`Cohere`、`OpenRouter`、`LiteLLM`、`Moonshot`、`Cerebras`、`TeamoRouter`、`ChatGPT`、`Kimi`、`ChatGLM`）的模型列表、思考配置界面和请求参数均保持原样不变。
 
 ## 服务商接入状态
 
@@ -14,7 +14,8 @@
 | 服务商 | 动态模型列表与缓存 | 按模型动态思考档位 | 详细文档 |
 | --- | --- | --- | --- |
 | **Anthropic（`Claude`）** | 已启用（`GET /v1/models`、12 小时缓存、代理回退） | 已启用（原生能力发现 + 家族规则回退） | [Anthropic（Claude）引擎文档](./engines/anthropic-cn.md) |
-| **其余 16 家服务商** | 保持原样 | 保持原样 | 参见 `docs/` 下原有服务商说明 |
+| **Google（`Gemini`）** | 已启用（`GET /v1beta/models`、分页拉取、12 小时缓存、非聊天与废弃/2.5 过滤） | 已启用（原生 `thinking` 标志 + 家族规则回退、`thinkingLevel` / `thinkingBudget`） | [Google（Gemini）引擎文档](./engines/gemini-cn.md) |
+| **其余 15 家服务商** | 保持原样 | 保持原样 | 参见 `docs/` 下原有服务商说明 |
 
 ## 共享引擎契约
 
@@ -49,7 +50,7 @@
 
 ## 统一思考交互与单操作覆盖
 
-对于已启用的服务商（当前仅 **Claude**），设置页、自定义操作表单和翻译窗口遵循同一套交互规则。
+对于已启用的服务商（当前为 **Claude** 与 **Gemini**），设置页、自定义操作表单和翻译窗口遵循同一套交互规则。
 
 1. **全局设置（`src/common/components/Settings.tsx`）：**
    - `APIModelSelector` 使用差值引用跟踪手动刷新（点击刷新一次不会永久锁死 `forceRefresh`），对自定义 API URL 输入做 300 ms 防抖（手动点刷新立即生效），并通过 `onModelsLoaded` 回调将模型能力同步给思考配置区。
@@ -59,11 +60,13 @@
 2. **单操作覆盖（`PerActionModelConfig` 与 `src/common/components/ActionForm.tsx`）：**
    - 引入显式的 **覆盖思考设置** 复选框，严格区分「继承全局思考设置」与「针对该操作显式关闭思考」。
    - 为解决 Chromium MV3 中 `chrome.runtime.sendMessage` JSON 序列化会剥离 `undefined` 键的问题，`IUpdateActionOption`（`src/common/internal-services/action.ts`）在 `provider`、`apiModel`、`thinking`、`thinkingLevel` 上接受 `null` 作为清空哨兵。`actionInternalService.update()` 仅遍历 `Object.entries(opt)`，将 `null` / `undefined` 字段从记录中删除后再通过 `put()` 落盘（不会影响 `{ idx }` 排序等局部更新）；`actionInternalService.create()` 将可选字段中的 `null` 归一化为 `undefined`，保障 [WebDAV 设置同步](./webdav-settings-sync.md) 校验严格合法。
-3. **翻译窗口徽标（`src/common/components/Translator.tsx`）：**
+3. **翻译窗口徽标与结果缓存（`src/common/components/Translator.tsx`）：**
    - 仅当实际生效的服务商与模型支持思考，且生效思考开关（单操作覆盖优先于全局设置）为开启状态时，才显示 `· Thinking Mode`。
+   - 通过 `settingsRef` 读取最新设置，并将生效服务商、归一后的模型 ID 与 `buildTranslationThinkingCacheKey()` 拼入内存 LRU `cachedKey`，防止切换思考开关或思考档位后错误命中旧缓存（`cache-hit`）。
 
 ## 引擎与相关文档
 
 - [Anthropic（Claude）引擎详细文档](./engines/anthropic-cn.md) — 动态 `/v1/models`、能力解析、协议矩阵、旧模型补丁与 `[ttft]` 埋点说明。
+- [Google（Gemini）引擎详细文档](./engines/gemini-cn.md) — `GET /v1beta/models` 分页、非聊天与废弃/2.5 过滤、`thinkingLevel`/`thinkingBudget` 协议矩阵、`part.thought` SSE 过滤与 `[ttft]` 埋点说明。
 - [翻译延迟追踪（`[ttft]`）](./performance.md) — 查看 `model` 与 `thinking` 追踪元数据。
 - [WebDAV 设置同步](./webdav-settings-sync.md) — 动态 `thinkingLevel` 与单操作覆盖的跨设备同步行为。

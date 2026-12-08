@@ -1,10 +1,25 @@
 /* eslint-disable camelcase */
 import { urlJoin } from 'url-join-ts'
-import { getUniversalFetch } from '../universal-fetch'
-import { fetchSSE, getBrowser, getSettings } from '../utils'
-import { AbstractEngine } from './abstract-engine'
-import { IMessageRequest, IModel } from './interfaces'
 import qs from 'qs'
+import { markPerf, setPerfMeta } from '../perf'
+import { getUniversalFetch } from '../universal-fetch'
+import { fetchSSE, getSettings } from '../utils'
+import { AbstractEngine } from './abstract-engine'
+import { IListModelsOptions, IMessageRequest, IModel, IModelThinkingSpec, ThinkingLevel } from './interfaces'
+import { getCachedModelCapabilities, getOrFetchModels } from './model-cache'
+import {
+    clampThinkingLevel,
+    IRawGeminiModel,
+    isGeminiChatModel,
+    isGeminiDeprecatedModel,
+    normalizeModelId,
+    parseGeminiModelCapabilities,
+    resolveGeminiThinkingSpecFallback,
+    resolveModelThinkingSpec,
+} from './model-capabilities'
+
+const DEFAULT_GEMINI_API_URL = 'https://generativelanguage.googleapis.com'
+const GEMINI_MAX_MODEL_PAGES = 10
 
 const SAFETY_SETTINGS = [
     {
@@ -25,48 +40,72 @@ const SAFETY_SETTINGS = [
     },
 ]
 
-const keyGeminiModelCapabilities = 'gemini-model-capabilities'
-
-// Per-model capabilities reported by /v1beta/models. `thinking` is absent or
-// false on models that reject the thinkingConfig field entirely (TTS,
-// transcribe, embedding, live, Lyria, ...).
-interface IGeminiModelCapabilities {
-    [model: string]: {
-        thinking?: boolean
-    }
+function normalizeGeminiApiUrl(apiUrl: string | undefined): string {
+    return apiUrl?.trim() || DEFAULT_GEMINI_API_URL
 }
 
-// Kept in memory as well: the Tauri/Electron/userscript polyfills have no
-// storage.local, and their storage.sync is the settings file itself, where an
-// extra read-modify-write racing a settings save could drop the user's edits.
-let memoryCapabilities: IGeminiModelCapabilities | undefined
-
-async function geminiModelStorage() {
-    const browser = await getBrowser()
-    return browser.storage.local
+function buildGeminiApiBaseUrl(apiUrl: string): string {
+    const base = apiUrl.trim().replace(/\/+$/, '')
+    return /\/v1beta$/i.test(base) ? base : urlJoin(base, '/v1beta')
 }
 
-async function saveGeminiModelCapabilities(capabilities: IGeminiModelCapabilities): Promise<void> {
-    memoryCapabilities = capabilities
+// userscriptFetch implements resp.json() synchronously (returning parsed JSON rather than a Promise),
+// so calling resp.json().catch(...) throws a TypeError in userscripts.
+async function safeReadJson(resp: { json: () => unknown }): Promise<unknown> {
     try {
-        const storage = await geminiModelStorage()
-        await storage?.set({ [keyGeminiModelCapabilities]: capabilities })
-    } catch {
-        // best-effort cache; sendMessage falls back to name heuristics
-    }
-}
-
-async function getGeminiModelCapabilities(): Promise<IGeminiModelCapabilities | undefined> {
-    if (memoryCapabilities) {
-        return memoryCapabilities
-    }
-    try {
-        const storage = await geminiModelStorage()
-        const items = await storage?.get([keyGeminiModelCapabilities])
-        return items?.[keyGeminiModelCapabilities]
+        return await resp.json()
     } catch {
         return undefined
     }
+}
+
+function extractGeminiError(status: number, statusText: string, body: unknown): string {
+    const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : undefined
+    const error = record?.error
+    const message =
+        error && typeof error === 'object' && typeof (error as Record<string, unknown>).message === 'string'
+            ? ((error as Record<string, unknown>).message as string)
+            : undefined
+    return message || `Failed to fetch Gemini models: ${status} ${statusText}`
+}
+
+function buildGeminiThinkingConfig(
+    spec: IModelThinkingSpec,
+    thinkingEnabled: boolean,
+    thinkingLevel?: ThinkingLevel
+): { config?: Record<string, unknown>; perfThinking: string } {
+    if (!spec.supported) {
+        return { config: undefined, perfThinking: 'unsupported' }
+    }
+    if (!thinkingEnabled) {
+        if (spec.mode === 'level') {
+            return {
+                config: { thinkingLevel: spec.offLevel },
+                perfThinking: `off:${spec.offLevel}`,
+            }
+        }
+        if (spec.mode === 'budget') {
+            return {
+                config: { thinkingBudget: spec.offBudget ?? 0 },
+                perfThinking: spec.canDisable ? 'off' : `off:${spec.offLevel}`,
+            }
+        }
+        return { config: undefined, perfThinking: 'unsupported' }
+    }
+    const clamped = clampThinkingLevel(thinkingLevel, spec)
+    if (spec.mode === 'level') {
+        return {
+            config: { thinkingLevel: clamped },
+            perfThinking: `level:${clamped}`,
+        }
+    }
+    if (spec.mode === 'budget') {
+        return {
+            config: { thinkingBudget: spec.budgetMap?.[clamped] ?? 8192 },
+            perfThinking: `budget:${clamped}`,
+        }
+    }
+    return { config: undefined, perfThinking: 'unsupported' }
 }
 
 // Resolves the thinkingConfig generation field for a model, per
@@ -77,98 +116,107 @@ async function getGeminiModelCapabilities(): Promise<IGeminiModelCapabilities | 
 export function resolveGeminiThinkingConfig(
     model: string,
     thinkingEnabled: boolean,
-    capabilityThinking?: boolean
+    capabilityThinking?: boolean,
+    thinkingLevel?: ThinkingLevel
 ): Record<string, unknown> | undefined {
     if (capabilityThinking === false) {
         return undefined
     }
-    const isGemma = /^gemma-/i.test(model)
-    const major = /^gemini-(\d+)/i.exec(model)?.[1]
-    // generateContent API: 3.x+, Gemini Robotics-ER 2, and Gemma 4 take
-    // thinkingLevel; only 2.x takes thinkingBudget (deprecated on Gemini 4).
-    // *-latest aliases track the newest generation, so use thinkingLevel.
-    const usesThinkingLevel =
-        isGemma || /robotics-er-2/i.test(model) || /-latest$/i.test(model) || (major ? Number(major) >= 3 : false)
-    const usesThinkingBudget = major ? Number(major) < 3 : false
-    // 'minimal' is rejected by Pro, Gemini 4, and Flash >= 3.8; accepted by
-    // 3 Flash, 3.6 Flash, 3.x Flash-Lite (incl. -image), Robotics ER 2, Gemma 4.
-    const supportsMinimal = isGemma || /flash-lite/i.test(model) || /^gemini-3(?:-flash|\.6-flash)/i.test(model)
-    const isPro = /-pro($|[-:])/i.test(model)
-    if (thinkingEnabled) {
-        // Gemma 4 thinks only when told to: docs use 'high' to enable.
-        if (isGemma) {
-            return { thinkingLevel: 'high' }
-        }
-        // level family: empty object = model default. 2.x: dynamic thinking.
-        if (usesThinkingLevel) {
-            return {}
-        }
-        return usesThinkingBudget ? { thinkingBudget: -1 } : undefined
-    }
-    if (usesThinkingLevel) {
-        return { thinkingLevel: supportsMinimal ? 'minimal' : 'low' }
-    }
-    if (usesThinkingBudget) {
-        // 2.5 Pro cannot disable thinking; 128 is its minimum budget.
-        return { thinkingBudget: isPro ? 128 : 0 }
-    }
-    // Unknown family (Omni, Deep Research, agents): don't guess params.
-    return undefined
+    const spec = resolveGeminiThinkingSpecFallback(model)
+    return buildGeminiThinkingConfig(spec, thinkingEnabled, thinkingLevel).config
 }
 
 export class Gemini extends AbstractEngine {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    async listModels(apiKey: string | undefined): Promise<IModel[]> {
-        if (!apiKey) {
+    async listModels(apiKey: string | undefined, options?: IListModelsOptions): Promise<IModel[]> {
+        const trimmedKey = apiKey?.trim()
+        if (!trimmedKey) {
             return []
         }
         const settings = await getSettings()
-        const geminiAPIURL = settings.geminiAPIURL
-        const url =
-            urlJoin(geminiAPIURL, '/v1beta/models') +
-            qs.stringify({ key: apiKey, pageSize: 1000 }, { addQueryPrefix: true })
-        const fetcher = getUniversalFetch()
-        const resp = await fetcher(url, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json',
+        const geminiAPIURL = normalizeGeminiApiUrl(options?.apiURL?.trim() || settings.geminiAPIURL)
+        return getOrFetchModels({
+            provider: 'Gemini',
+            apiUrl: geminiAPIURL,
+            apiKey: trimmedKey,
+            forceRefresh: options?.forceRefresh,
+            fetcher: async () => {
+                const baseModelsUrl = `${buildGeminiApiBaseUrl(geminiAPIURL)}/models`
+                const fetcher = getUniversalFetch()
+                const rawModels: IRawGeminiModel[] = []
+                const seenPageTokens = new Set<string>()
+                let pageToken: string | undefined
+
+                for (let page = 0; page < GEMINI_MAX_MODEL_PAGES; page += 1) {
+                    const query = qs.stringify(
+                        {
+                            key: trimmedKey,
+                            pageSize: 1000,
+                            ...(pageToken ? { pageToken } : {}),
+                        },
+                        { addQueryPrefix: true }
+                    )
+                    const resp = await fetcher(`${baseModelsUrl}${query}`, {
+                        method: 'GET',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                    })
+                    const isOk = typeof resp.ok === 'boolean' ? resp.ok : resp.status >= 200 && resp.status < 300
+                    const jsn = (await safeReadJson(resp)) as
+                        | { models?: unknown; nextPageToken?: unknown; error?: unknown }
+                        | undefined
+                    if (!isOk) {
+                        // Surface the API's own reason (bad key, region, quota...) instead of
+                        // an empty list, which leaves the model dropdown silently unopenable.
+                        throw new Error(extractGeminiError(resp.status, resp.statusText ?? '', jsn))
+                    }
+                    if (!jsn || typeof jsn !== 'object') {
+                        throw new Error(extractGeminiError(resp.status, resp.statusText ?? '', jsn))
+                    }
+                    if (!Array.isArray(jsn.models)) {
+                        break
+                    }
+                    rawModels.push(...(jsn.models as IRawGeminiModel[]))
+
+                    const nextPageToken =
+                        typeof jsn.nextPageToken === 'string' && jsn.nextPageToken.trim()
+                            ? jsn.nextPageToken.trim()
+                            : undefined
+                    if (!nextPageToken || seenPageTokens.has(nextPageToken)) {
+                        break
+                    }
+                    seenPageTokens.add(nextPageToken)
+                    pageToken = nextPageToken
+                }
+
+                const apiReportsThinking = rawModels.some((model) => typeof model?.thinking === 'boolean')
+                const models: IModel[] = []
+                const seenIds = new Set<string>()
+
+                for (const raw of rawModels) {
+                    if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) {
+                        continue
+                    }
+                    const id = normalizeModelId(raw.name)
+                    if (!id || seenIds.has(id)) {
+                        continue
+                    }
+                    if (!isGeminiChatModel(raw) || isGeminiDeprecatedModel(raw)) {
+                        continue
+                    }
+                    seenIds.add(id)
+                    const displayName = typeof raw.displayName === 'string' ? raw.displayName.trim() : ''
+                    const description = typeof raw.description === 'string' ? raw.description.trim() : ''
+                    models.push({
+                        id,
+                        name: displayName || id,
+                        ...(description ? { description } : {}),
+                        capabilities: parseGeminiModelCapabilities(raw, { apiReportsThinking }),
+                    })
+                }
+                return models
             },
         })
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const jsn: any = await resp.json().catch(() => undefined)
-        if (!resp.ok) {
-            // Surface the API's own reason (bad key, region, quota...) instead of
-            // an empty list, which leaves the model dropdown silently unopenable.
-            throw new Error(jsn?.error?.message || `Failed to fetch Gemini models: ${resp.status} ${resp.statusText}`)
-        }
-        if (!Array.isArray(jsn?.models)) {
-            return []
-        }
-        const capabilities: IGeminiModelCapabilities = {}
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        jsn.models.forEach((model: any) => {
-            const name = model.name.split('/').pop()
-            capabilities[name] = { thinking: model.thinking === true }
-        })
-        await saveGeminiModelCapabilities(capabilities)
-        return (
-            jsn.models
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                .filter((model: any) => {
-                    const methods = model.supportedGenerationMethods
-                    // Only models that can actually translate; embedding/AQA models
-                    // can't be used with streamGenerateContent.
-                    return !Array.isArray(methods) || methods.includes('generateContent')
-                })
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                .map((model: any) => {
-                    const name = model.name.split('/').pop()
-                    return {
-                        id: name,
-                        name,
-                    }
-                })
-        )
     }
 
     async getModel() {
@@ -179,10 +227,11 @@ export class Gemini extends AbstractEngine {
     async sendMessage(req: IMessageRequest): Promise<void> {
         const settings = await getSettings()
         const apiKey = settings.geminiAPIKey
-        const geminiAPIURL = settings.geminiAPIURL
-        const model = req.modelOverride || (await this.getModel())
+        const geminiAPIURL = normalizeGeminiApiUrl(settings.geminiAPIURL)
+        const rawModel = req.modelOverride || (await this.getModel()) || ''
+        const model = normalizeModelId(rawModel)
         const url =
-            urlJoin(geminiAPIURL, '/v1beta/models/', `${model}:streamGenerateContent`) +
+            `${buildGeminiApiBaseUrl(geminiAPIURL)}/models/${model}:streamGenerateContent` +
             qs.stringify({ key: apiKey, alt: 'sse' }, { addQueryPrefix: true })
         const headers = {
             'Content-Type': 'application/json',
@@ -190,13 +239,20 @@ export class Gemini extends AbstractEngine {
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.77 Safari/537.36 Edg/91.0.864.41',
         }
 
-        // Configure thinking based on user preference and model capabilities.
-        // Prefer the `thinking` flag reported by /v1beta/models (cached when
-        // the model list was fetched); fall back to name-based rules when the
-        // cache is missing, e.g. for manually typed model names.
+        // Configure thinking based on user preference and cached/inferred model capabilities.
+        // Never calls /v1beta/models on the hot path; falls back to name heuristics on cache miss.
         // See: https://ai.google.dev/gemini-api/docs/thinking
-        const capabilityThinking = (await getGeminiModelCapabilities())?.[model]?.thinking
-        const thinkingConfig = resolveGeminiThinkingConfig(model, settings.thinkingEnabled, capabilityThinking)
+        const cachedCapabilities = model
+            ? await getCachedModelCapabilities('Gemini', geminiAPIURL, apiKey, model)
+            : undefined
+        const spec = resolveModelThinkingSpec('Gemini', model, cachedCapabilities)
+        const thinkingEnabled = req.thinkingEnabled ?? Boolean(settings.thinkingEnabled)
+        const requestedLevel = req.thinkingLevel ?? settings.geminiThinkingLevel
+        const { config: thinkingConfig, perfThinking } = buildGeminiThinkingConfig(
+            spec,
+            thinkingEnabled,
+            requestedLevel
+        )
 
         const body = {
             contents: [
@@ -215,6 +271,10 @@ export class Gemini extends AbstractEngine {
 
         let hasError = false
         let finished = false
+        setPerfMeta('model', model)
+        setPerfMeta('thinking', perfThinking)
+        markPerf('request')
+        let hasFirstToken = false
         await fetchSSE(url, {
             method: 'POST',
             headers,
@@ -240,10 +300,24 @@ export class Gemini extends AbstractEngine {
                 }
                 const candidate = resp.candidates[0]
                 // The last candidate often carries both the final text and
-                // finishReason. Reading parts only on STOP dropped that text
-                // for MAX_TOKENS, and a STOP candidate with no content threw.
-                const targetTxt = candidate.content?.parts?.[0]?.text
-                if (typeof targetTxt === 'string' && targetTxt) {
+                // finishReason. Skip thought parts and join all visible text parts.
+                const parts = Array.isArray(candidate.content?.parts) ? candidate.content.parts : []
+                const targetTxt = parts
+                    .filter(
+                        (part: unknown): part is { text: string; thought?: boolean } =>
+                            Boolean(part) &&
+                            typeof part === 'object' &&
+                            (part as { thought?: unknown }).thought !== true &&
+                            typeof (part as { text?: unknown }).text === 'string' &&
+                            (part as { text: string }).text.length > 0
+                    )
+                    .map((part: { text: string }) => part.text)
+                    .join('')
+                if (targetTxt) {
+                    if (!hasFirstToken) {
+                        hasFirstToken = true
+                        markPerf('first-token')
+                    }
                     await req.onMessage({ content: targetTxt, role: '' })
                 }
                 if (candidate.finishReason && candidate.finishReason !== 'STOP') {

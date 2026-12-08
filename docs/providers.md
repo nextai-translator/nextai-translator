@@ -5,7 +5,7 @@
 This guide documents the shared dynamic model discovery, cross-target capability caching, open dynamic thinking-level system, and per-action override behavior implemented in NextAI Translator. The architecture extends high-level engine contracts in a backwards-compatible way so new providers can opt in incrementally without disturbing existing engines.
 
 > [!NOTE]
-> **Current rollout scope:** Only **Anthropic (`Claude`)** is enabled on this architecture today. All other providers (`Gemini`, `OpenAI`, `MiniMax`, `DeepSeek`, `Ollama`, `Groq`, `Azure`, `Cohere`, `OpenRouter`, `LiteLLM`, `Moonshot`, `Cerebras`, `TeamoRouter`, `ChatGPT`, `Kimi`, and `ChatGLM`) keep their existing model listing, thinking controls, and request payloads unchanged.
+> **Current rollout scope:** **Anthropic (`Claude`)** and **Google (`Gemini`)** are enabled on this architecture today. All other 15 providers (`OpenAI`, `MiniMax`, `DeepSeek`, `Ollama`, `Groq`, `Azure`, `Cohere`, `OpenRouter`, `LiteLLM`, `Moonshot`, `Cerebras`, `TeamoRouter`, `ChatGPT`, `Kimi`, and `ChatGLM`) keep their existing model listing, thinking controls, and request payloads unchanged.
 
 ## Provider rollout status
 
@@ -14,7 +14,8 @@ The following table summarizes which providers currently use the dynamic capabil
 | Provider | Dynamic model list & cache | Per-model dynamic thinking levels | Reference |
 | --- | --- | --- | --- |
 | **Anthropic (`Claude`)** | Enabled (`GET /v1/models`, 12 h cache, proxy fallback) | Enabled (native API discovery + family fallback) | [Anthropic (`Claude`) engine guide](./engines/anthropic.md) |
-| **All other 16 providers** | Unchanged (existing implementation) | Unchanged (existing UI and request parameters) | Existing provider guides in `docs/` |
+| **Google (`Gemini`)** | Enabled (`GET /v1beta/models`, pagination, 12 h cache, non-chat & deprecation filter) | Enabled (native `thinking` flag + family fallback, `thinkingLevel` / `thinkingBudget`) | [Google (`Gemini`) engine guide](./engines/gemini.md) |
+| **All other 15 providers** | Unchanged (existing implementation) | Unchanged (existing UI and request parameters) | Existing provider guides in `docs/` |
 
 ## Shared engine contracts
 
@@ -49,7 +50,7 @@ Model catalog and capability caching lives in `src/common/engines/model-cache.ts
 
 ## Unified thinking UI and per-action overrides
 
-For enabled providers (currently **Claude** only), Settings, ActionForm, and Translator follow a single consistent interaction model.
+For enabled providers (currently **Claude** and **Gemini**), Settings, ActionForm, and Translator follow a single consistent interaction model.
 
 1. **Global Settings (`src/common/components/Settings.tsx`):**
    - `APIModelSelector` tracks manual refreshes with a delta ref so `forceRefresh` does not latch after one click, debounces edits to custom API URLs by 300 ms while executing manual refreshes immediately, and surfaces loaded `IModel[]` capabilities to the thinking controls.
@@ -59,11 +60,13 @@ For enabled providers (currently **Claude** only), Settings, ActionForm, and Tra
 2. **Per-Action Overrides (`PerActionModelConfig` and `src/common/components/ActionForm.tsx`):**
    - Actions use an explicit **Override thinking settings** checkbox so you can distinguish between inheriting global thinking settings and explicitly forcing thinking off for a single action.
    - To survive Chromium MV3 `chrome.runtime.sendMessage` JSON serialization (which strips `undefined` properties), `IUpdateActionOption` (`src/common/internal-services/action.ts`) accepts `null` clear sentinels on `provider`, `apiModel`, `thinking`, and `thinkingLevel`. `actionInternalService.update()` iterates only `Object.entries(opt)`, deletes any `null` or `undefined` keys without disturbing unrelated fields on partial updates (such as reordering `idx`), and persists the record via `put()`. `actionInternalService.create()` normalizes any `null` to `undefined` so [WebDAV settings sync](./webdav-settings-sync.md) never encounters invalid `null` fields.
-3. **Translator Badge (`src/common/components/Translator.tsx`):**
+3. **Translator Badge & Result Cache (`src/common/components/Translator.tsx`):**
    - Displays `· Thinking Mode` only when the effective provider and model actually support thinking and the effective thinking toggle (per-action override or global setting) is enabled.
+   - Includes effective provider, normalized model ID, and `buildTranslationThinkingCacheKey()` (reading fresh settings via `settingsRef`) in the in-memory LRU `cachedKey` so toggling thinking or switching thinking levels never returns stale `cache-hit` results.
 
 ## Engine guides
 
 - [Anthropic (`Claude`) engine guide](./engines/anthropic.md) — Dynamic `/v1/models`, capability parsing, wire protocol matrix, legacy model compatibility patches, and `[ttft]` telemetry.
+- [Google (`Gemini`) engine guide](./engines/gemini.md) — Paginated `/v1beta/models`, non-chat & deprecation/2.5 filtering, `thinkingLevel`/`thinkingBudget` matrix, `part.thought` SSE filtering, and `[ttft]` telemetry.
 - [Translation latency (`[ttft]`)](./performance.md) — Reading `model` and `thinking` trace metadata.
 - [WebDAV settings sync](./webdav-settings-sync.md) — How dynamic `thinkingLevel` settings and action overrides synchronize across devices.

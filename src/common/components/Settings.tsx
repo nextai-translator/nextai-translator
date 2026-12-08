@@ -42,7 +42,13 @@ import { Modal, ModalBody, ModalButton, ModalFooter, ModalHeader } from 'baseui-
 import { Provider, engineIcons, getEngine } from '../engines'
 import { IModel, ThinkingLevel } from '../engines/interfaces'
 import { getCachedModelCapabilitiesSync } from '../engines/model-cache'
-import { clampThinkingLevel, formatThinkingLevelLabel, resolveModelThinkingSpec } from '../engines/model-capabilities'
+import {
+    clampThinkingLevel,
+    formatThinkingLevelLabel,
+    normalizeModelId,
+    resolveActionThinking,
+    resolveModelThinkingSpec,
+} from '../engines/model-capabilities'
 import { PiTextbox } from 'react-icons/pi'
 import { BsKeyboard } from 'react-icons/bs'
 import { TbCloudNetwork } from 'react-icons/tb'
@@ -1633,6 +1639,12 @@ interface IPerActionModelConfigProps {
 // Persist selected action across Settings open/close cycles
 let lastSelectedActionId: number | undefined
 
+const DEFAULT_CLAUDE_API_URL = 'https://api.anthropic.com'
+
+function isManagedActionThinkingProvider(provider: Provider | undefined): provider is 'Claude' | 'Gemini' {
+    return provider === 'Claude' || provider === 'Gemini'
+}
+
 function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) {
     const { t } = useTranslation()
     const actions = useLiveQuery(() => actionService.list(), [])
@@ -1644,7 +1656,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
     const [isCustomModelName, setIsCustomModelName] = useState(false)
     const [overrideThinking, setOverrideThinking] = useState(false)
     const [actionThinking, setActionThinking] = useState(false)
-    const [actionThinkingLevel, setActionThinkingLevel] = useState<ThinkingLevel>('medium')
+    const [actionThinkingLevel, setActionThinkingLevel] = useState<ThinkingLevel | undefined>(undefined)
     const [actionModels, setActionModels] = useState<IModel[]>([])
 
     // When actions load, default to first action (or restore last selection)
@@ -1665,31 +1677,48 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
         const action = actions.find((a) => a.id === selectedActionId)
         setSelectedAction(action)
         if (action) {
-            const hasThinkingOverride = action.thinking !== undefined || action.thinkingLevel !== undefined
+            const resolvedProvider = action.provider || settings.provider
+            const resolvedThinking = resolveActionThinking(action, resolvedProvider)
+            const hasThinkingOverride =
+                resolvedThinking.thinkingEnabled !== undefined || resolvedThinking.thinkingLevel !== undefined
             const hasCustom = !!(action.provider || action.apiModel || hasThinkingOverride)
             setUseCustomModel(hasCustom)
-            setActionProvider(action.provider || settings.provider)
+            setActionProvider(resolvedProvider)
             setActionModel(action.apiModel || '')
             setIsCustomModelName(false)
             setOverrideThinking(hasThinkingOverride)
-            setActionThinking(action.thinking ?? false)
-            setActionThinkingLevel(action.thinkingLevel ?? 'medium')
+            setActionThinking(resolvedThinking.thinkingEnabled ?? false)
+            setActionThinkingLevel(resolvedThinking.thinkingLevel)
         }
     }, [actions, selectedActionId, settings.provider])
 
-    const resolveActionClaudeSpec = useCallback(
-        (modelId: string | undefined) => {
-            const effectiveModel =
-                modelId && modelId !== CUSTOM_MODEL_ID
-                    ? modelId
-                    : settings.claudeAPIModel === CUSTOM_MODEL_ID
-                    ? settings.claudeCustomModelName ?? ''
-                    : settings.claudeAPIModel ?? ''
-            const caps = effectiveModel
-                ? actionModels.find((m) => m.id === effectiveModel)?.capabilities ??
-                  getCachedModelCapabilitiesSync('Claude', settings.claudeAPIURL, settings.claudeAPIKey, effectiveModel)
-                : undefined
-            return resolveModelThinkingSpec('Claude', effectiveModel, caps)
+    const resolveActionThinkingSpec = useCallback(
+        (provider: Provider | undefined, modelId: string | undefined) => {
+            if (provider === 'Claude') {
+                const effectiveModel =
+                    modelId && modelId !== CUSTOM_MODEL_ID
+                        ? modelId
+                        : settings.claudeAPIModel === CUSTOM_MODEL_ID
+                        ? settings.claudeCustomModelName ?? ''
+                        : settings.claudeAPIModel ?? ''
+                const claudeApiUrl = settings.claudeAPIURL?.trim() || DEFAULT_CLAUDE_API_URL
+                const caps = effectiveModel
+                    ? actionModels.find((m) => m.id === effectiveModel)?.capabilities ??
+                      getCachedModelCapabilitiesSync('Claude', claudeApiUrl, settings.claudeAPIKey, effectiveModel)
+                    : undefined
+                return resolveModelThinkingSpec('Claude', effectiveModel, caps)
+            }
+            if (provider === 'Gemini') {
+                const rawModel = modelId && modelId !== CUSTOM_MODEL_ID ? modelId : settings.geminiAPIModel ?? ''
+                const effectiveModel = normalizeModelId(rawModel)
+                const geminiApiUrl = settings.geminiAPIURL?.trim() || utils.defaultGeminiAPIURL
+                const caps = effectiveModel
+                    ? actionModels.find((m) => m.id === effectiveModel)?.capabilities ??
+                      getCachedModelCapabilitiesSync('Gemini', geminiApiUrl, settings.geminiAPIKey, effectiveModel)
+                    : undefined
+                return resolveModelThinkingSpec('Gemini', effectiveModel, caps)
+            }
+            return undefined
         },
         [
             actionModels,
@@ -1697,12 +1726,15 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
             settings.claudeAPIModel,
             settings.claudeAPIURL,
             settings.claudeCustomModelName,
+            settings.geminiAPIKey,
+            settings.geminiAPIModel,
+            settings.geminiAPIURL,
         ]
     )
 
-    const actionClaudeSpec = useMemo(
-        () => (actionProvider === 'Claude' ? resolveActionClaudeSpec(actionModel) : undefined),
-        [actionModel, actionProvider, resolveActionClaudeSpec]
+    const actionThinkingSpec = useMemo(
+        () => resolveActionThinkingSpec(actionProvider, actionModel),
+        [actionModel, actionProvider, resolveActionThinkingSpec]
     )
 
     const handleSave = useCallback(
@@ -1727,12 +1759,14 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                 return
             }
             const nextProvider = provider ?? actionProvider
+            const providerChanged = provider !== undefined && provider !== actionProvider
             const nextModel = (model ?? actionModel)?.trim() || null
             const nextOverride = override !== undefined ? override : overrideThinking
             const nextThinking = thinking !== undefined ? thinking : actionThinking
-            const nextLevel = thinkingLevel !== undefined ? thinkingLevel : actionThinkingLevel
+            const nextLevel =
+                thinkingLevel !== undefined ? thinkingLevel : providerChanged ? undefined : actionThinkingLevel
 
-            if (nextProvider !== 'Claude') {
+            if (!isManagedActionThinkingProvider(nextProvider)) {
                 await actionService.update(selectedAction, {
                     provider: nextProvider,
                     apiModel: nextModel,
@@ -1742,8 +1776,8 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                 return
             }
 
-            const spec = resolveActionClaudeSpec(nextModel ?? undefined)
-            if (!nextOverride || !spec.supported) {
+            const spec = resolveActionThinkingSpec(nextProvider, nextModel ?? undefined)
+            if (!nextOverride || !spec?.supported) {
                 await actionService.update(selectedAction, {
                     provider: nextProvider,
                     apiModel: nextModel,
@@ -1779,7 +1813,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
             overrideThinking,
             actionThinking,
             actionThinkingLevel,
-            resolveActionClaudeSpec,
+            resolveActionThinkingSpec,
         ]
     )
 
@@ -1833,10 +1867,12 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                         setActionProvider(provider)
                                         setActionModel('')
                                         setActionModels([])
-                                        if (provider !== 'Claude') {
+                                        setActionThinkingLevel(undefined)
+                                        const isManaged = isManagedActionThinkingProvider(provider)
+                                        if (!isManaged) {
                                             setOverrideThinking(false)
                                         }
-                                        handleSave(provider, '', true, provider === 'Claude' ? overrideThinking : false)
+                                        handleSave(provider, '', true, isManaged ? overrideThinking : false)
                                     }}
                                 />
                             </SettingsRow>
@@ -1845,7 +1881,13 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                     currentProvider={actionProvider || settings.provider}
                                     provider={actionProvider || settings.provider}
                                     apiKey={apiKey}
-                                    apiURL={actionProvider === 'Claude' ? settings.claudeAPIURL : undefined}
+                                    apiURL={
+                                        actionProvider === 'Claude'
+                                            ? settings.claudeAPIURL?.trim() || DEFAULT_CLAUDE_API_URL
+                                            : actionProvider === 'Gemini'
+                                            ? settings.geminiAPIURL?.trim() || utils.defaultGeminiAPIURL
+                                            : undefined
+                                    }
                                     onModelsLoaded={setActionModels}
                                     value={isCustomModelName ? CUSTOM_MODEL_ID : actionModel}
                                     onChange={(model) => {
@@ -1876,7 +1918,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                     />
                                 </SettingsRow>
                             )}
-                            {actionProvider === 'Claude' && actionClaudeSpec?.supported && (
+                            {isManagedActionThinkingProvider(actionProvider) && actionThinkingSpec?.supported && (
                                 <>
                                     <SettingsRow label={t('Override thinking settings')} compact>
                                         <Checkbox
@@ -1901,7 +1943,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                                 label={t('Enable Thinking')}
                                                 compact
                                                 caption={
-                                                    !actionClaudeSpec.canDisable && !actionThinking
+                                                    !actionThinkingSpec.canDisable && !actionThinking
                                                         ? t(
                                                               'This model always thinks; when disabled, the lowest effort level is used.'
                                                           )
@@ -1924,11 +1966,11 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                                     }}
                                                 />
                                             </SettingsRow>
-                                            {actionThinking && actionClaudeSpec.levels.length > 1 && (
+                                            {actionThinking && actionThinkingSpec.levels.length > 1 && (
                                                 <SettingsRow label={t('Thinking Level')}>
                                                     <ThinkingLevelSelector
-                                                        levels={actionClaudeSpec.levels}
-                                                        defaultLevel={actionClaudeSpec.defaultLevel}
+                                                        levels={actionThinkingSpec.levels}
+                                                        defaultLevel={actionThinkingSpec.defaultLevel}
                                                         value={actionThinkingLevel}
                                                         onChange={(level) => {
                                                             setActionThinkingLevel(level)
@@ -2083,20 +2125,36 @@ export function InnerSettings({
     const { settings, setSettings } = useSettings()
     const [values, setValues] = useState<ISettings>(settings)
     const isMiniMaxM4 = values.provider === 'MiniMax' && values.miniMaxAPIModel === 'MiniMax-M4'
-    const isManagedThinkingProvider = values.provider === 'Claude'
+    const isClaudeProvider = values.provider === 'Claude'
+    const isGeminiProvider = values.provider === 'Gemini'
     const [claudeModels, setClaudeModels] = useState<IModel[]>([])
+    const [geminiModels, setGeminiModels] = useState<IModel[]>([])
     const effectiveClaudeModel =
         values.claudeAPIModel === CUSTOM_MODEL_ID ? values.claudeCustomModelName ?? '' : values.claudeAPIModel ?? ''
+    const claudeApiUrl = values.claudeAPIURL?.trim() || DEFAULT_CLAUDE_API_URL
     const claudeModelCaps = useMemo(() => {
         if (!effectiveClaudeModel) return undefined
         return (
             claudeModels.find((m) => m.id === effectiveClaudeModel)?.capabilities ??
-            getCachedModelCapabilitiesSync('Claude', values.claudeAPIURL, values.claudeAPIKey, effectiveClaudeModel)
+            getCachedModelCapabilitiesSync('Claude', claudeApiUrl, values.claudeAPIKey, effectiveClaudeModel)
         )
-    }, [claudeModels, effectiveClaudeModel, values.claudeAPIKey, values.claudeAPIURL])
+    }, [claudeApiUrl, claudeModels, effectiveClaudeModel, values.claudeAPIKey])
     const claudeThinkingSpec = useMemo(
         () => resolveModelThinkingSpec('Claude', effectiveClaudeModel, claudeModelCaps),
         [claudeModelCaps, effectiveClaudeModel]
+    )
+    const effectiveGeminiModel = normalizeModelId(values.geminiAPIModel ?? '')
+    const geminiApiUrl = values.geminiAPIURL?.trim() || utils.defaultGeminiAPIURL
+    const geminiModelCaps = useMemo(() => {
+        if (!effectiveGeminiModel) return undefined
+        return (
+            geminiModels.find((m) => m.id === effectiveGeminiModel)?.capabilities ??
+            getCachedModelCapabilitiesSync('Gemini', geminiApiUrl, values.geminiAPIKey, effectiveGeminiModel)
+        )
+    }, [effectiveGeminiModel, geminiApiUrl, geminiModels, values.geminiAPIKey])
+    const geminiThinkingSpec = useMemo(
+        () => resolveModelThinkingSpec('Gemini', effectiveGeminiModel, geminiModelCaps),
+        [effectiveGeminiModel, geminiModelCaps]
     )
     const [prevValues, setPrevValues] = useState<ISettings>(values)
 
@@ -3362,6 +3420,8 @@ export function InnerSettings({
                                         provider='Gemini'
                                         currentProvider={values.provider}
                                         apiKey={values.geminiAPIKey}
+                                        apiURL={values.geminiAPIURL}
+                                        onModelsLoaded={setGeminiModels}
                                         onBlur={onBlur}
                                     />
                                 </FormItem>
@@ -3906,16 +3966,27 @@ export function InnerSettings({
                             </div>
                             <div
                                 style={{
-                                    display: !isMiniMaxM4 && !isManagedThinkingProvider ? 'block' : 'none',
+                                    display:
+                                        !isMiniMaxM4 &&
+                                        !isClaudeProvider &&
+                                        (!isGeminiProvider || geminiThinkingSpec.supported)
+                                            ? 'block'
+                                            : 'none',
                                 }}
                             >
                                 <FormItem
                                     compact
                                     name='thinkingEnabled'
                                     label={t('Enable Thinking')}
-                                    caption={t(
-                                        'Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.'
-                                    )}
+                                    caption={
+                                        isGeminiProvider && !geminiThinkingSpec.canDisable && !values.thinkingEnabled
+                                            ? t(
+                                                  'This model always thinks; when disabled, the lowest effort level is used.'
+                                              )
+                                            : t(
+                                                  'Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.'
+                                              )
+                                    }
                                 >
                                     <MyCheckbox onBlur={onBlur} />
                                 </FormItem>
@@ -3923,7 +3994,25 @@ export function InnerSettings({
                             <div
                                 style={{
                                     display:
-                                        isManagedThinkingProvider && claudeThinkingSpec.supported ? 'block' : 'none',
+                                        isGeminiProvider &&
+                                        geminiThinkingSpec.supported &&
+                                        values.thinkingEnabled &&
+                                        geminiThinkingSpec.levels.length > 1
+                                            ? 'block'
+                                            : 'none',
+                                }}
+                            >
+                                <FormItem name='geminiThinkingLevel' label={t('Thinking Level')}>
+                                    <ThinkingLevelSelector
+                                        levels={geminiThinkingSpec.levels}
+                                        defaultLevel={geminiThinkingSpec.defaultLevel}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: isClaudeProvider && claudeThinkingSpec.supported ? 'block' : 'none',
                                 }}
                             >
                                 <FormItem
@@ -3945,7 +4034,7 @@ export function InnerSettings({
                                 <div
                                     style={{
                                         display:
-                                            isManagedThinkingProvider &&
+                                            isClaudeProvider &&
                                             claudeThinkingSpec.supported &&
                                             values.claudeThinking &&
                                             claudeThinkingSpec.levels.length > 1
