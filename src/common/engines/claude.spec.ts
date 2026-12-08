@@ -530,6 +530,7 @@ describe('Claude sendMessage', () => {
                 { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'opaque' } },
                 { type: 'content_block_stop', index: 0 },
                 { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+                { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '' } },
                 { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '你好' } },
                 { type: 'content_block_stop', index: 1 },
                 { type: 'message_stop' },
@@ -539,9 +540,63 @@ describe('Claude sendMessage', () => {
         expect(setPerfMeta).toHaveBeenCalledWith('model', 'claude-haiku-5-5')
         expect(setPerfMeta).toHaveBeenCalledWith('thinking', 'adaptive:medium')
         expect(markPerf).toHaveBeenCalledWith('request')
-        expect(markPerf).toHaveBeenCalledWith('first-token')
+        expect(vi.mocked(markPerf).mock.calls.filter((call) => call[0] === 'first-token')).toHaveLength(1)
         expect(onMessage.mock.calls).toEqual([[{ content: '你好', role: '' }]])
         expect(onError).not.toHaveBeenCalled()
         expect(onFinished).toHaveBeenCalledWith('stop')
+    })
+
+    it('normalizes empty claudeAPIURL to the default Anthropic endpoint for request URL and cache lookup', async () => {
+        const mockFetch = vi.fn().mockResolvedValueOnce(
+            mockJsonResponse(200, {
+                data: [
+                    {
+                        id: 'claude-custom-no-think',
+                        lifecycle: 'active',
+                        capabilities: { thinking: { supported: false } },
+                    },
+                ],
+                has_more: false,
+            })
+        )
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+        vi.mocked(getSettings).mockResolvedValue({
+            claudeAPIKey: 'sk-ant-test',
+            claudeAPIURL: '   ',
+            claudeAPIURLPath: '/v1/messages',
+            claudeAPIModel: 'claude-custom-no-think',
+            claudeCustomModelName: '',
+            claudeThinking: true,
+            claudeThinkingLevel: 'high',
+        } as never)
+
+        await new Claude().listModels('sk-ant-test')
+
+        let capturedUrl = ''
+        let capturedBody = ''
+        vi.mocked(fetchSSE).mockImplementationOnce(async (url, options) => {
+            capturedUrl = url
+            capturedBody = String(options.body ?? '')
+        })
+        await new Claude().sendMessage({
+            rolePrompt: '',
+            commandPrompt: 'hello',
+            modelOverride: 'claude-custom-no-think',
+            thinkingEnabled: true,
+            thinkingLevel: 'high',
+            onMessage: vi.fn(),
+            onFinished: vi.fn(),
+            onError: vi.fn(),
+            signal: new AbortController().signal,
+        })
+
+        expect(capturedUrl).toBe('https://api.anthropic.com/v1/messages')
+        expect(JSON.parse(capturedBody)).toEqual({
+            model: 'claude-custom-no-think',
+            stream: true,
+            messages: [{ role: 'user', content: 'hello' }],
+            temperature: 0,
+            max_tokens: 4096,
+        })
     })
 })

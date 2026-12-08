@@ -18,7 +18,12 @@ import {
 } from './model-capabilities'
 
 const ANTHROPIC_VERSION = '2023-06-01'
+const DEFAULT_CLAUDE_API_URL = 'https://api.anthropic.com'
 const CLAUDE_MAX_MODEL_PAGES = 5
+
+function normalizeClaudeApiUrl(apiUrl: string | undefined): string {
+    return apiUrl?.trim() || DEFAULT_CLAUDE_API_URL
+}
 
 function buildClaudeModelsBaseUrl(apiUrl: string): string {
     const base = apiUrl.trim().replace(/\/+$/, '')
@@ -79,7 +84,7 @@ export class Claude extends AbstractEngine {
             return []
         }
         const settings = await getSettings()
-        const apiURL = options?.apiURL?.trim() || settings.claudeAPIURL || 'https://api.anthropic.com'
+        const apiURL = normalizeClaudeApiUrl(options?.apiURL?.trim() || settings.claudeAPIURL)
         return getOrFetchModels({
             provider: 'Claude',
             apiUrl: apiURL,
@@ -151,8 +156,9 @@ export class Claude extends AbstractEngine {
     async sendMessage(req: IMessageRequest): Promise<void> {
         const settings = await getSettings()
         const apiKey = settings.claudeAPIKey
+        const apiURL = normalizeClaudeApiUrl(settings.claudeAPIURL)
         const model = req.modelOverride || (await this.getModel())
-        const url = urlJoin(settings.claudeAPIURL, settings.claudeAPIURLPath)
+        const url = urlJoin(apiURL, settings.claudeAPIURLPath)
         const headers = {
             'Content-Type': 'application/json',
             'User-Agent':
@@ -173,7 +179,7 @@ export class Claude extends AbstractEngine {
                 },
             ],
         }
-        const cachedCapabilities = await getCachedModelCapabilities('Claude', settings.claudeAPIURL, apiKey, model)
+        const cachedCapabilities = await getCachedModelCapabilities('Claude', apiURL, apiKey, model)
         const spec = resolveModelThinkingSpec('Claude', model, cachedCapabilities)
         const maxOutputTokens = cachedCapabilities?.maxOutputTokens
 
@@ -267,7 +273,8 @@ export class Claude extends AbstractEngine {
                     }
                     const { text } = delta
                     // A thinking block ends with a signature_delta, which carries no text.
-                    if (typeof text !== 'string') {
+                    // Skip empty text_delta chunks so first-token marks only real visible output.
+                    if (typeof text !== 'string' || !text) {
                         return
                     }
                     if (!hasFirstToken) {
