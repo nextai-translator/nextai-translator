@@ -8,6 +8,12 @@ import { IMessageRequest, IModel } from './interfaces'
 import { markPerf, setPerfMeta } from '../perf'
 import { readModelList } from './model-list'
 
+function createAbortError(): Error {
+    const err = new Error('The operation was aborted.')
+    err.name = 'AbortError'
+    return err
+}
+
 export abstract class AbstractOpenAI extends AbstractEngine {
     private isResponsesAPIPath(apiURLPath: string): boolean {
         return /\/responses\b/.test(apiURLPath)
@@ -184,6 +190,9 @@ export abstract class AbstractOpenAI extends AbstractEngine {
     }
 
     async sendMessage(req: IMessageRequest): Promise<void> {
+        if (req.signal.aborted) {
+            throw createAbortError()
+        }
         const apiURL = await this.getAPIURL()
         const apiURLPath = await this.getAPIURLPath()
         const model = req.modelOverride || (await this.getAPIModel())
@@ -248,6 +257,9 @@ export abstract class AbstractOpenAI extends AbstractEngine {
         }
         let finished = false // finished can be called twice because event.data is 1. "finish_reason":"stop"; 2. [DONE]
         let responsesHasStreamedText = false
+        if (req.signal.aborted) {
+            throw createAbortError()
+        }
         // Every awaited call above is a phase of its own on the desktop build,
         // where each one used to be an IPC round trip plus a config file read.
         markPerf('request')
