@@ -128,4 +128,23 @@ describe('translate custom action prompts', () => {
         expect(sendMessage.mock.calls[4][0].thinkingEnabled).toBe(true)
         expect(sendMessage.mock.calls[4][0].thinkingLevel).toBeUndefined()
     })
+
+    it('aborts with AbortError before calling engine when signal aborts before or during getSettings', async () => {
+        const preAborted = new AbortController()
+        preAborted.abort()
+        await expect(translate({ ...createQuery('hello', {}), signal: preAborted.signal })).rejects.toMatchObject({
+            name: 'AbortError',
+        })
+        expect(sendMessage).not.toHaveBeenCalled()
+
+        const controller = new AbortController()
+        vi.mocked(getSettings).mockImplementationOnce(async () => {
+            controller.abort()
+            return { provider: 'Gemini' } as never
+        })
+        await expect(translate({ ...createQuery('hello', {}), signal: controller.signal })).rejects.toMatchObject({
+            name: 'AbortError',
+        })
+        expect(sendMessage).not.toHaveBeenCalled()
+    })
 })

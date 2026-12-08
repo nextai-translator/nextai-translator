@@ -196,7 +196,16 @@ export class QuoteProcessor {
 
 const chineseLangCodes = ['zh-Hans', 'zh-Hant', 'lzh', 'yue', 'jdbhw', 'xdbhw']
 
+function createAbortError(): Error {
+    const err = new Error('The operation was aborted.')
+    err.name = 'AbortError'
+    return err
+}
+
 export async function translate(query: TranslateQuery) {
+    if (query.signal.aborted) {
+        throw createAbortError()
+    }
     // The UI usually opens the trace before calling us; when a caller does not
     // (extension popup, writing window, userscript) we start it here so every
     // translation produces a latency breakdown.
@@ -409,6 +418,9 @@ If you understand, say "yes", and then we will begin.`
     markPerf('prompt')
 
     const settings = await getSettings()
+    if (query.signal.aborted) {
+        throw createAbortError()
+    }
     markPerf('settings')
 
     // Use per-action provider/model if configured, otherwise fall back to global settings

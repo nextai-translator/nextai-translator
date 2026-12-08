@@ -126,6 +126,12 @@ export function resolveGeminiThinkingConfig(
     return buildGeminiThinkingConfig(spec, thinkingEnabled, thinkingLevel).config
 }
 
+function createAbortError(): Error {
+    const err = new Error('The operation was aborted.')
+    err.name = 'AbortError'
+    return err
+}
+
 export class Gemini extends AbstractEngine {
     async listModels(apiKey: string | undefined, options?: IListModelsOptions): Promise<IModel[]> {
         const trimmedKey = apiKey?.trim()
@@ -225,6 +231,9 @@ export class Gemini extends AbstractEngine {
     }
 
     async sendMessage(req: IMessageRequest): Promise<void> {
+        if (req.signal.aborted) {
+            throw createAbortError()
+        }
         const settings = await getSettings()
         const apiKey = settings.geminiAPIKey
         const geminiAPIURL = normalizeGeminiApiUrl(settings.geminiAPIURL)
@@ -271,6 +280,9 @@ export class Gemini extends AbstractEngine {
 
         let hasError = false
         let finished = false
+        if (req.signal.aborted) {
+            throw createAbortError()
+        }
         setPerfMeta('model', model)
         setPerfMeta('thinking', perfThinking)
         markPerf('request')

@@ -65,6 +65,12 @@ async function safeReadJson(resp: { json: () => unknown }): Promise<unknown> {
     }
 }
 
+function createAbortError(): Error {
+    const err = new Error('The operation was aborted.')
+    err.name = 'AbortError'
+    return err
+}
+
 export class Claude extends AbstractEngine {
     supportCustomModel(): boolean {
         return true
@@ -154,6 +160,9 @@ export class Claude extends AbstractEngine {
     }
 
     async sendMessage(req: IMessageRequest): Promise<void> {
+        if (req.signal.aborted) {
+            throw createAbortError()
+        }
         const settings = await getSettings()
         const apiKey = settings.claudeAPIKey
         const apiURL = normalizeClaudeApiUrl(settings.claudeAPIURL)
@@ -245,6 +254,9 @@ export class Claude extends AbstractEngine {
 
         let hasError = false
         let finished = false
+        if (req.signal.aborted) {
+            throw createAbortError()
+        }
         setPerfMeta('model', model)
         setPerfMeta('thinking', perfThinking)
         markPerf('request')

@@ -1,9 +1,13 @@
 use debug_print::debug_println;
-use futures_util::stream::{AbortHandle, Abortable};
+use futures_util::future::{AbortHandle, Abortable};
 use futures_util::StreamExt;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 use reqwest::{
@@ -197,10 +201,48 @@ fn decode_stream_chunk(pending: &mut Vec<u8>, chunk: &[u8]) -> String {
     }
 }
 
+struct UnlistenGuard<'a> {
+    app_handle: &'a tauri::AppHandle,
+    listen_id: tauri::EventId,
+}
+
+impl Drop for UnlistenGuard<'_> {
+    fn drop(&mut self) {
+        self.app_handle.unlisten(self.listen_id);
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn fetch_stream(id: String, url: String, options_str: String) -> Result<String, String> {
     let command_started = Instant::now();
+    let app_handle = APP_HANDLE.get().unwrap();
+    let (send_abort_handle, send_abort_registration) = AbortHandle::new_pair();
+    let (stream_abort_handle, stream_abort_registration) = AbortHandle::new_pair();
+    let aborted = Arc::new(AtomicBool::new(false));
+    let aborted_in_listener = Arc::clone(&aborted);
+    let cloned_id = id.clone();
+    // Register the abort listener before building the client or calling send()
+    // so aborting during slow server-side thinking (before headers arrive)
+    // immediately cancels the in-flight HTTP request.
+    let listen_id = app_handle.listen_any("abort-fetch-stream", move |msg| {
+        let payload: AbortEventPayload = match serde_json::from_str(msg.payload()) {
+            Ok(payload) => payload,
+            Err(_) => return,
+        };
+        if payload.id == cloned_id {
+            debug_println!("aborting fetch stream: {}", payload.id);
+            aborted_in_listener.store(true, Ordering::SeqCst);
+            send_abort_handle.abort();
+            stream_abort_handle.abort();
+        }
+    });
+    // Guarantees unlisten on every exit path (abort, error, or normal completion).
+    let _unlisten_guard = UnlistenGuard {
+        app_handle,
+        listen_id,
+    };
+
     let options: FetchOptions = serde_json::from_str(&options_str)
         .map_err(|err| format!("failed to parse fetch options: {}", err))?;
 
@@ -218,6 +260,10 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
     let client = get_client()?;
     let client_ms = command_started.elapsed().as_millis() as u64;
 
+    if aborted.load(Ordering::SeqCst) {
+        return Ok("".to_string());
+    }
+
     let method = options.method.unwrap_or_else(|| "POST".to_string());
     let mut request_builder = client
         .request(
@@ -233,15 +279,21 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
     }
 
     let send_started = Instant::now();
-    let resp = request_builder
-        .send()
-        .await
-        .map_err(|err| format!("failed to call API: {}", err))?;
+    let resp = match Abortable::new(request_builder.send(), send_abort_registration).await {
+        Ok(result) => result.map_err(|err| format!("failed to call API: {}", err))?,
+        Err(_) => {
+            debug_println!("fetch stream aborted before headers: {}", id);
+            return Ok("".to_string());
+        }
+    };
     let headers_ms = send_started.elapsed().as_millis() as u64;
+
+    if aborted.load(Ordering::SeqCst) {
+        return Ok("".to_string());
+    }
 
     let status = resp.status();
 
-    let app_handle = APP_HANDLE.get().unwrap();
     let _ = app_handle.emit(
         "fetch-stream-status-code",
         StreamStatusCode {
@@ -256,23 +308,7 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
     );
 
     let stream = resp.bytes_stream();
-
-    let (abort_handle, abort_registration) = AbortHandle::new_pair();
-    let cloned_id = id.clone();
-    let listen_id = app_handle.listen_any("abort-fetch-stream", move |msg| {
-        let payload: AbortEventPayload = match serde_json::from_str(&msg.payload()) {
-            Ok(payload) => payload,
-            Err(_) => return,
-        };
-        if payload.id == cloned_id {
-            debug_println!("aborting fetch stream: {}", payload.id);
-            abort_handle.abort();
-        } else {
-            debug_println!("ignoring abort event for: {}", payload.id);
-        }
-    });
-
-    let mut stream = Abortable::new(stream, abort_registration);
+    let mut stream = Abortable::new(stream, stream_abort_registration);
 
     let mut chunk_count: u64 = 0;
     let mut first_chunk_ms: Option<u64> = None;
@@ -323,6 +359,11 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
     }
     .await;
 
+    if aborted.load(Ordering::SeqCst) {
+        debug_println!("fetch stream aborted during body: {}", id);
+        return Ok("".to_string());
+    }
+
     // A body that ended in the middle of a character still has to be delivered.
     if !pending_bytes.is_empty() {
         let tail = String::from_utf8_lossy(&pending_bytes).to_string();
@@ -340,9 +381,6 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
             );
         }
     }
-    // The abort listener used to leak on the error path (`?` skipped the
-    // unlisten), and every leaked listener is woken by every later abort.
-    app_handle.unlisten(listen_id);
 
     debug_println!("chunk done!");
     // The one line that separates "our network layer is slow" from "the model
@@ -418,5 +456,23 @@ mod tests {
         let decoded = decode_stream_chunk(&mut pending, &[0xff, 0xfe, b'a']);
         assert!(pending.is_empty());
         assert!(decoded.ends_with('a'));
+    }
+
+    #[tokio::test]
+    async fn abortable_cancels_pre_aborted_and_in_flight_futures() {
+        let (pre_handle, pre_reg) = super::AbortHandle::new_pair();
+        pre_handle.abort();
+        let pre_result = super::Abortable::new(std::future::pending::<()>(), pre_reg).await;
+        assert!(pre_result.is_err());
+
+        let (live_handle, live_reg) = super::AbortHandle::new_pair();
+        let task = tokio::spawn(super::Abortable::new(
+            std::future::pending::<()>(),
+            live_reg,
+        ));
+        tokio::task::yield_now().await;
+        live_handle.abort();
+        let live_result = task.await.expect("task should finish cleanly");
+        assert!(live_result.is_err());
     }
 }

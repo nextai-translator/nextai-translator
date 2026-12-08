@@ -364,6 +364,12 @@ interface FetchSSEOptions extends RequestInit {
     isJSONStream?: boolean
 }
 
+export function createAbortError(): Error {
+    const err = new Error('The operation was aborted.')
+    err.name = 'AbortError'
+    return err
+}
+
 export async function fetchSSE(input: string, options: FetchSSEOptions) {
     const {
         onMessage,
@@ -437,6 +443,10 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
         }
     })
 
+    if (options.signal?.aborted) {
+        throw createAbortError()
+    }
+
     markPerf('dispatch')
 
     if (isTauri()) {
@@ -444,8 +454,13 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
         let isFirstChunk = true
         const unlistens: Array<() => void> = []
         let cleanedUp = false
+        let onAbort: (() => void) | undefined
         const unlisten = () => {
             cleanedUp = true
+            if (onAbort) {
+                options.signal?.removeEventListener('abort', onAbort)
+                onAbort = undefined
+            }
             unlistens.forEach((cb) => cb())
             unlistens.length = 0
         }
@@ -463,16 +478,21 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
         }
         return await new Promise<void>((resolve, reject) => {
             let isAborted = false
-            options.signal?.addEventListener('abort', () => {
+            if (options.signal?.aborted) {
+                reject(createAbortError())
+                return
+            }
+            onAbort = () => {
                 isAborted = true
-                unlisten?.()
-                reject()
+                unlisten()
+                reject(createAbortError())
                 emit('abort-fetch-stream', { id })
-            })
+            }
+            options.signal?.addEventListener('abort', onAbort, { once: true })
             const statusListener = listen(
                 'fetch-stream-status-code',
                 (event: Event<{ id: string; status: number; timings?: FetchStreamTimings }>) => {
-                    if (isAborted) {
+                    if (isAborted || options.signal?.aborted) {
                         return
                     }
                     const payload = event.payload
@@ -502,7 +522,7 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
                         timings?: FetchStreamTimings
                     }>
                 ) => {
-                    if (isAborted) {
+                    if (isAborted || options.signal?.aborted) {
                         return
                     }
                     const payload = event.payload
@@ -552,13 +572,20 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
                 .then(([unlistenStatus, unlistenChunk]) => {
                     track(unlistenStatus)
                     track(unlistenChunk)
-                    if (isAborted || cleanedUp) {
+                    if (isAborted || cleanedUp || options.signal?.aborted) {
+                        unlisten()
+                        if (!isAborted) {
+                            isAborted = true
+                            reject(createAbortError())
+                        }
                         return
                     }
                     return commands
                         .fetchStream(id, input, JSON.stringify(fetchOptions))
                         .catch((e) => {
-                            reject(e)
+                            if (!isAborted) {
+                                reject(e)
+                            }
                         })
                         .finally(() => {
                             // Aborted requests must clean up their listeners too.
@@ -569,12 +596,18 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
                         })
                 })
                 .catch((e) => {
-                    reject(e)
+                    unlisten()
+                    if (!isAborted) {
+                        reject(e)
+                    }
                 })
         })
     }
 
     const resp = await fetcher(input, fetchOptions)
+    if (options.signal?.aborted) {
+        throw createAbortError()
+    }
     markPerf('headers')
     onStatusCode?.(resp.status)
     if (resp.status !== 200) {
@@ -593,6 +626,9 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
         // eslint-disable-next-line no-constant-condition
         while (true) {
             const { done, value } = await reader.read()
+            if (options.signal?.aborted) {
+                throw createAbortError()
+            }
             if (done) {
                 break
             }

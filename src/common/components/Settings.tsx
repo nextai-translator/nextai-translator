@@ -842,6 +842,8 @@ interface APIModelOption {
     description?: string
 }
 
+const EMPTY_MODEL_OPTIONS: APIModelOption[] = []
+
 export function APIModelSelector({
     currentProvider,
     provider,
@@ -858,7 +860,11 @@ export function APIModelSelector({
 }: APIModelSelectorProps) {
     const { t } = useTranslation()
     const [isLoading, setIsLoading] = useState(false)
-    const [options, setOptions] = useState<APIModelOption[]>([])
+    const [optionsState, setOptionsState] = useState<{ provider: Provider; items: APIModelOption[] }>({
+        provider,
+        items: EMPTY_MODEL_OPTIONS,
+    })
+    const options = optionsState.provider === provider ? optionsState.items : EMPTY_MODEL_OPTIONS
     const [errMsg, setErrMsg] = useState<string>()
     const [isChatGPTNotLogin, setIsChatGPTNotLogin] = useState(false)
     const [refreshFlag, refresh] = useReducer((x: number) => x + 1, 0)
@@ -897,7 +903,7 @@ export function APIModelSelector({
         lastRefreshFlagRef.current = refreshFlag
         setIsChatGPTNotLogin(false)
         setErrMsg('')
-        setOptions([])
+        setOptionsState({ provider, items: EMPTY_MODEL_OPTIONS })
         setIsLoading(false)
         if (provider !== currentProvider) {
             return
@@ -916,13 +922,14 @@ export function APIModelSelector({
                     noModelsAPISupport,
                 })
                 if (!current) return
-                setOptions(
-                    models.map((model: IModel) => ({
+                setOptionsState({
+                    provider,
+                    items: models.map((model: IModel) => ({
                         id: model.id,
                         name: model.name,
                         description: model.description,
-                    }))
-                )
+                    })),
+                })
                 onModelsLoadedRef.current?.(models)
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } catch (e: any) {
@@ -1878,6 +1885,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                             </SettingsRow>
                             <SettingsRow label={t('Action Model')} inlineLabel>
                                 <APIModelSelector
+                                    key={actionProvider || settings.provider}
                                     currentProvider={actionProvider || settings.provider}
                                     provider={actionProvider || settings.provider}
                                     apiKey={apiKey}

@@ -622,4 +622,31 @@ describe('Gemini.sendMessage request, caching, streaming & [ttft]', () => {
         expect(onFinished).toHaveBeenCalledWith('stop')
         expect(onError).not.toHaveBeenCalled()
     })
+
+    it('throws AbortError without calling fetchSSE or stamping perf trace when signal aborts during setup', async () => {
+        const controller = new AbortController()
+        vi.mocked(getSettings).mockImplementationOnce(async () => {
+            controller.abort()
+            return {
+                geminiAPIURL: 'https://generativelanguage.googleapis.com',
+                geminiAPIKey: 'test-key',
+                geminiAPIModel: 'gemini-4-neon',
+                thinkingEnabled: false,
+            } as never
+        })
+
+        await expect(
+            new Gemini().sendMessage({
+                rolePrompt: 'translator',
+                commandPrompt: 'hello',
+                onMessage: vi.fn(),
+                onError: vi.fn(),
+                onFinished: vi.fn(),
+                signal: controller.signal,
+            })
+        ).rejects.toMatchObject({ name: 'AbortError' })
+        expect(fetchSSE).not.toHaveBeenCalled()
+        expect(mockSetPerfMeta).not.toHaveBeenCalled()
+        expect(mockMarkPerf).not.toHaveBeenCalled()
+    })
 })

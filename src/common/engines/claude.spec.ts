@@ -599,4 +599,34 @@ describe('Claude sendMessage', () => {
             max_tokens: 4096,
         })
     })
+
+    it('throws AbortError without calling fetchSSE or stamping perf trace when signal aborts during setup', async () => {
+        const controller = new AbortController()
+        vi.mocked(getSettings).mockImplementationOnce(async () => {
+            controller.abort()
+            return {
+                claudeAPIKey: 'sk-ant-test',
+                claudeAPIURL: 'https://api.anthropic.com',
+                claudeAPIURLPath: '/v1/messages',
+                claudeAPIModel: 'claude-opus-5-5',
+                claudeCustomModelName: '',
+                claudeThinking: false,
+                claudeThinkingLevel: 'medium',
+            } as never
+        })
+
+        await expect(
+            new Claude().sendMessage({
+                rolePrompt: '',
+                commandPrompt: 'hello',
+                onMessage: vi.fn(),
+                onFinished: vi.fn(),
+                onError: vi.fn(),
+                signal: controller.signal,
+            })
+        ).rejects.toMatchObject({ name: 'AbortError' })
+        expect(fetchSSE).not.toHaveBeenCalled()
+        expect(setPerfMeta).not.toHaveBeenCalled()
+        expect(markPerf).not.toHaveBeenCalled()
+    })
 })
