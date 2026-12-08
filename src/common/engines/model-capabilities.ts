@@ -467,17 +467,24 @@ export function deriveClaudeCapabilitiesFromFacts(
     return parseAnthropicModelCapabilities(raw)
 }
 
+// Built-in model lists: a snapshot of the live lists taken on 2026-12-08. A provider shows its list until a
+// live one can be fetched: no API key yet, an unsaved API URL, or (Claude) a proxy without a models endpoint.
+// The first entry is the model a new user starts with. Refresh them when providers ship or retire models.
 const CLAUDE_FALLBACK_RAW_MODELS: { id: string; name: string }[] = [
     { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+    { id: 'claude-fable-5-2', name: 'Claude Fable 5.2' },
     { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
-    { id: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
+    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+    { id: 'claude-fable-5-1', name: 'Claude Fable 5.1' },
+    { id: 'claude-opus-5', name: 'Claude Opus 5' },
+    { id: 'claude-sonnet-5', name: 'Claude Sonnet 5' },
+    { id: 'claude-fable-5', name: 'Claude Fable 5' },
+    { id: 'claude-opus-4-8', name: 'Claude Opus 4.8' },
+    { id: 'claude-opus-4-7', name: 'Claude Opus 4.7' },
     { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
+    { id: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
+    { id: 'claude-opus-4-5-20251101', name: 'Claude Opus 4.5' },
     { id: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5' },
-    { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4' },
-    { id: 'claude-3-7-sonnet-20250219', name: 'Claude 3.7 Sonnet' },
-    { id: 'claude-3-5-sonnet-20241022', name: 'Claude 3.5 Sonnet' },
-    { id: 'claude-3-5-haiku-20241022', name: 'Claude 3.5 Haiku' },
 ]
 
 export const CLAUDE_FALLBACK_MODELS: IModel[] = CLAUDE_FALLBACK_RAW_MODELS.map(({ id, name }) => ({
@@ -485,6 +492,25 @@ export const CLAUDE_FALLBACK_MODELS: IModel[] = CLAUDE_FALLBACK_RAW_MODELS.map((
     name,
     capabilities: parseAnthropicModelCapabilities({ id }),
 }))
+
+// Named by ID, as the picker names any model that has no display name. `gemini-2.5-flash-lite` is left out:
+// the API still lists it but rejects it for new users.
+export const GEMINI_FALLBACK_MODELS: IModel[] = [
+    'gemini-flash-latest',
+    'gemini-flash-lite-latest',
+    'gemini-pro-latest',
+    'gemma-4-26b-a4b-it',
+    'gemma-4-31b-it',
+    'gemini-3-flash-preview',
+    'gemini-3.1-pro-preview',
+    'gemini-3.1-flash-lite',
+    'gemini-3.5-flash-lite',
+    'gemini-3.6-flash',
+    'gemini-3.8-flash',
+    'gemini-4-carbon',
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
+].map((id) => ({ id, name: id }))
 
 const GEMINI_NON_CHAT_PATTERN =
     /(?:nano-banana|imagen|-image(?=$|[-_.])|image-generation|-tts(?=$|[-_.])|-live(?=$|[-_.])|veo|lyria|native-audio|embedding|(?:^|[-_.])aqa(?=$|[-_.])|robotics|computer-use|deep-research|omni|(?:^|[-_.])genie(?=$|[-_.])|transcribe|antigravity|(?:^|[-_.])decision(?=$|[-_.])|-customtools(?=$|[-_.]))/i

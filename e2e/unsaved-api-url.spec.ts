@@ -34,21 +34,23 @@ function stored(page: Page, keys: string[]) {
     return page.evaluate((names) => new Promise((resolve) => chrome.storage.sync.get(names, resolve)), keys)
 }
 
-async function openSettings(page: Page, extensionId: string, geminiAPIURL: string) {
+async function openSettings(page: Page, extensionId: string, settings: Record<string, string>) {
     await page.goto(getOptionsPageUrl(extensionId))
-    await page.evaluate(
-        (settings) => new Promise<void>((resolve) => chrome.storage.sync.set(settings, resolve)),
-        // A stored OpenAI key is what turns on saving when a field loses focus.
-        { provider: 'Gemini', apiKeys: 'test-only', geminiAPIKey: 'old-key', geminiAPIURL }
-    )
+    await page.evaluate((items) => new Promise<void>((resolve) => chrome.storage.sync.set(items, resolve)), {
+        provider: 'Gemini',
+        ...settings,
+    })
     await page.reload()
 }
+
+// A stored OpenAI key is what turns on saving when a field loses focus.
+const existingUser = (geminiAPIURL: string) => ({ apiKeys: 'test-only', geminiAPIKey: 'old-key', geminiAPIURL })
 
 test('a new API key is never sent to, or saved with, the old API URL', async ({ page, extensionId }) => {
     const oldEndpoint = await startEndpoint('Old endpoint model')
     const newEndpoint = await startEndpoint('New endpoint model')
     try {
-        await openSettings(page, extensionId, oldEndpoint.url)
+        await openSettings(page, extensionId, existingUser(oldEndpoint.url))
         const models = page.getByRole('radiogroup', { name: 'API Model', exact: true })
         await expect(models.getByRole('radio', { name: 'Old endpoint model' })).toBeVisible()
 
@@ -87,7 +89,7 @@ test('a new API key is never sent to, or saved with, the old API URL', async ({ 
 test('turning on a per-action model does not pick a model by itself', async ({ page, extensionId }) => {
     const endpoint = await startEndpoint('Listed first')
     try {
-        await openSettings(page, extensionId, endpoint.url)
+        await openSettings(page, extensionId, existingUser(endpoint.url))
         await page.getByRole('group', { name: 'Use custom model for this action' }).locator('label').click()
 
         const actionModels = page.getByRole('radiogroup', { name: 'Action Model', exact: true })
@@ -100,6 +102,31 @@ test('turning on a per-action model does not pick a model by itself', async ({ p
 
         await listed.check()
         await expect(page.getByText('Using global settings')).toHaveCount(0)
+    } finally {
+        endpoint.close()
+    }
+})
+
+test('a new user with a custom API URL starts from the built-in list and can save', async ({ page, extensionId }) => {
+    const endpoint = await startEndpoint('Custom endpoint model')
+    try {
+        await openSettings(page, extensionId, {})
+        const models = page.getByRole('radiogroup', { name: 'API Model', exact: true })
+        // No key yet: the built-in list is there and its first model is the default.
+        await expect(models.getByRole('radio', { name: 'gemini-flash-latest', exact: true })).toBeChecked()
+
+        await page.getByRole('textbox', { name: 'API URL' }).fill(endpoint.url)
+        await page.locator('input[type="password"]:visible').first().fill('new-key')
+        expect(endpoint.keys).toEqual([])
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+
+        await expect(models.getByRole('radio', { name: 'Custom endpoint model' })).toBeVisible()
+        expect(await stored(page, ['geminiAPIKey', 'geminiAPIModel', 'geminiAPIURL'])).toEqual({
+            geminiAPIKey: 'new-key',
+            geminiAPIModel: 'gemini-flash-latest',
+            geminiAPIURL: endpoint.url,
+        })
+        expect(new Set(endpoint.keys)).toEqual(new Set(['new-key']))
     } finally {
         endpoint.close()
     }

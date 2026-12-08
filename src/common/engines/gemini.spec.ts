@@ -31,6 +31,7 @@ vi.mock('../utils', () => ({
 import { fetchSSE, getSettings } from '../utils'
 import { Gemini, resolveGeminiThinkingConfig } from './gemini'
 import { buildModelCacheKey, resetModelCacheForTests } from './model-cache'
+import { GEMINI_FALLBACK_MODELS, isGeminiChatModel, isGeminiDeprecatedModel } from './model-capabilities'
 
 const jsonResponse = (status: number, body: unknown) => ({
     ok: status >= 200 && status < 300,
@@ -56,10 +57,18 @@ describe('Gemini.listModels', () => {
         } as never)
     })
 
-    it('returns nothing without an API key', async () => {
-        expect(await new Gemini().listModels(undefined)).toEqual([])
-        expect(await new Gemini().listModels('   ')).toEqual([])
+    it('returns the built-in list without fetching when there is no API key', async () => {
+        expect(await new Gemini().listModels(undefined)).toEqual(GEMINI_FALLBACK_MODELS)
+        expect(await new Gemini().listModels('   ')).toEqual(GEMINI_FALLBACK_MODELS)
         expect(fetcher).not.toHaveBeenCalled()
+    })
+
+    it('builds the built-in list only from models the live filter would also show', () => {
+        const ids = GEMINI_FALLBACK_MODELS.map((model) => model.id)
+        expect(new Set(ids).size).toBe(ids.length)
+        expect(ids.filter((id) => !isGeminiChatModel({ name: id }) || isGeminiDeprecatedModel({ name: id }))).toEqual(
+            []
+        )
     })
 
     it('filters non-chat and deprecated models, keeps displayName/description, and caches capabilities', async () => {

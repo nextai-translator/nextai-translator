@@ -15,6 +15,7 @@ import {
 import {
     clampThinkingLevel,
     extractGeminiCachedFacts,
+    GEMINI_FALLBACK_MODELS,
     IRawCachedGeminiCapabilities,
     IRawGeminiModel,
     isGeminiChatModel,
@@ -143,7 +144,7 @@ export class Gemini extends AbstractEngine {
     async listModels(apiKey: string | undefined): Promise<IModel[]> {
         const trimmedKey = apiKey?.trim()
         if (!trimmedKey) {
-            return []
+            return GEMINI_FALLBACK_MODELS
         }
         const settings = await getSettings()
         const geminiAPIURL = normalizeGeminiApiUrl(settings.geminiAPIURL)

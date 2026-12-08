@@ -94,7 +94,7 @@ export class Claude extends AbstractEngine {
     async listModels(apiKey: string | undefined): Promise<IModel[]> {
         const trimmedKey = apiKey?.trim()
         if (!trimmedKey) {
-            return []
+            return CLAUDE_FALLBACK_MODELS
         }
         const settings = await getSettings()
         const apiURL = normalizeClaudeApiUrl(settings.claudeAPIURL)

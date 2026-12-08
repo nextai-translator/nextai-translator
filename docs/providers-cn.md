@@ -8,6 +8,7 @@
 
 - **`IEngine.listModels(apiKey)`：** 保持全服务商统一的单参数签名。`Claude`（`GET /v1/models`）与 `Gemini`（`GET /v1beta/models`）始终只从已保存设置（`getSettings()`）读取 API 地址，绝不使用输入中的未保存 URL，并通过 `dedupeInFlightModels()` 对并发拉取做在途去重。
 - **设置页交互：** 编辑 Claude 或 Gemini 的 **API URL** 时，输入过程与失焦均不发请求。URL 存在未保存修改期间，表单中的 API Key 既不会发往已保存端点，也不会在失焦时保存，确保 Key 与 URL 始终成对保存、成对使用。点击 **保存** 生效新地址后清理旧端点的内存模型元数据，并自动从已保存端点重新拉取模型列表。
+- **内置列表：** 未填写 API Key 或 API URL 存在未保存修改时，`Claude` 与 `Gemini` 不发请求，直接返回内置的模型列表快照（`src/common/engines/model-capabilities.ts` 中的 `CLAUDE_FALLBACK_MODELS` 与 `GEMINI_FALLBACK_MODELS`），新用户在首次拉取前即可选择模型并保存。列表首项即默认模型；服务商上线或下线模型时需同步更新快照。
 - **错误处理与过滤：** 与其余动态服务商一致，拉取失败时抛出服务端错误交由 `APIModelSelector` 渲染 `<div role="alert">`，同时保留手动输入自定义模型 ID 的能力。仅在 `Claude` 首页遇到 `404`/`405`/`501` 时回退 `CLAUDE_FALLBACK_MODELS`（且不覆写能力缓存）。`Claude` 仅剔除 `retired` 模型；`Gemini` 仅按模态与官方已弃用/自动路由的模型 ID 过滤（保留官方未弃用的 `gemini-2.5-flash-lite` 供老用户直接选择）。
 
 ## 最小原始能力缓存与动态推导

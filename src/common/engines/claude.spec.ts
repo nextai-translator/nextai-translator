@@ -39,15 +39,19 @@ interface SendOptions {
 
 const MODEL_LIST: [string, boolean][] = [
     ['claude-opus-5-5', true],
-    ['claude-sonnet-5-5', true],
+    ['claude-fable-5-2', true],
     ['claude-haiku-5-5', true],
-    ['claude-opus-4-6', false],
+    ['claude-sonnet-5-5', true],
+    ['claude-fable-5-1', true],
+    ['claude-opus-5', true],
+    ['claude-sonnet-5', true],
+    ['claude-fable-5', true],
+    ['claude-opus-4-8', true],
+    ['claude-opus-4-7', true],
     ['claude-sonnet-4-6', false],
+    ['claude-opus-4-6', false],
+    ['claude-opus-4-5-20251101', false],
     ['claude-haiku-4-5-20251001', false],
-    ['claude-sonnet-4-20250514', false],
-    ['claude-3-7-sonnet-20250219', false],
-    ['claude-3-5-sonnet-20241022', false],
-    ['claude-3-5-haiku-20241022', false],
 ]
 
 const MESSAGES = [{ role: 'user', content: 'You are a translator\n\nTranslate hello to Chinese' }]
@@ -107,19 +111,17 @@ describe('isAdaptiveThinkingOnly', () => {
     })
 
     it.each([
-        ['claude-opus-4-7', true],
-        ['claude-opus-4-8', true],
-        ['claude-opus-5', true],
-        ['claude-sonnet-5', true],
-        ['claude-fable-5-1', true],
         ['claude-mythos-5-1', true],
         ['anthropic.claude-haiku-5-5', true],
         ['anthropic/claude-opus-4.7', true],
         ['claude-haiku-4-5', false],
         ['claude-sonnet-4-5-20250929', false],
-        ['claude-opus-4-5-20251101', false],
         ['claude-opus-4-1-20250805', false],
         ['claude-opus-4-20250514', false],
+        ['claude-sonnet-4-20250514', false],
+        ['claude-3-7-sonnet-20250219', false],
+        ['claude-3-5-sonnet-20241022', false],
+        ['claude-3-5-haiku-20241022', false],
         ['claude-3-haiku-20240307', false],
         ['claude-haiku-4-5@20251001', false],
         ['anthropic.claude-haiku-4-5', false],
@@ -147,12 +149,13 @@ describe('Claude listModels', () => {
         } as any)
     })
 
-    it('returns [] without fetching when API key is missing', async () => {
+    it('returns the built-in list without fetching when API key is missing', async () => {
         const mockFetch = vi.fn()
         vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
-        expect(await new Claude().listModels(undefined)).toEqual([])
-        expect(await new Claude().listModels('   ')).toEqual([])
+        expect(await new Claude().listModels(undefined)).toEqual(CLAUDE_FALLBACK_MODELS)
+        expect(await new Claude().listModels('   ')).toEqual(CLAUDE_FALLBACK_MODELS)
         expect(mockFetch).not.toHaveBeenCalled()
+        expect(getSettings).not.toHaveBeenCalled()
     })
 
     it('paginates /v1/models, filters retired models, keeps deprecated, parses dynamic effort tiers, and re-fetches on subsequent calls', async () => {
