@@ -41,6 +41,9 @@ import {
     isMacOS,
 } from '../utils'
 import { beginPerfTrace, finishPerfTrace, markPerfOnce } from '../perf'
+import { CUSTOM_MODEL_ID } from '../constants'
+import { getCachedModelCapabilitiesSync } from '../engines/model-cache'
+import { resolveActionThinking, resolveModelThinkingSpec } from '../engines/model-capabilities'
 import { InnerSettings } from './Settings'
 import { containerID, popupCardInnerContainerId, zIndex } from '../../browser-extension/content_script/consts'
 import Dropzone from 'react-dropzone'
@@ -694,6 +697,27 @@ interface INavigationEntry {
     actionMode?: string
     provider?: Provider
     engineModel?: string
+}
+
+function shouldShowClaudeThinkingBadge(action: Action | undefined, settings: ISettings): boolean {
+    const effectiveProvider = action?.provider || settings.provider
+    if (effectiveProvider !== 'Claude') {
+        return false
+    }
+    const effectiveModel =
+        action?.apiModel ||
+        (settings.claudeAPIModel === CUSTOM_MODEL_ID
+            ? settings.claudeCustomModelName ?? ''
+            : settings.claudeAPIModel ?? '')
+    const cachedCaps = effectiveModel
+        ? getCachedModelCapabilitiesSync('Claude', settings.claudeAPIURL, settings.claudeAPIKey, effectiveModel)
+        : undefined
+    const spec = resolveModelThinkingSpec('Claude', effectiveModel, cachedCaps)
+    if (!spec.supported) {
+        return false
+    }
+    const actionThinking = resolveActionThinking(action, 'Claude')
+    return Boolean(actionThinking.thinkingEnabled ?? settings.claudeThinking)
 }
 
 export function Translator(props: ITranslatorProps) {
@@ -3600,9 +3624,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                             </div>
                             {(activateAction?.apiModel || translateDeps.engineModel) &&
                                 ` ${activateAction?.apiModel || translateDeps.engineModel}`}
-                            {(activateAction?.provider || settings.provider) === 'Claude' &&
-                                (activateAction?.thinking ?? settings.claudeThinking) &&
-                                ' · Thinking Mode'}
+                            {shouldShowClaudeThinkingBadge(activateAction, settings) && ' · Thinking Mode'}
                         </div>
                     )}
                     {!showSettings && (

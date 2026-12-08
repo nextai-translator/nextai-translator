@@ -2,6 +2,7 @@ import Dexie, { Table } from 'dexie'
 import { TranslateMode } from '../translate'
 import { LangCode } from '../lang'
 import { Provider } from '../engines'
+import type { IModel, ThinkingLevel } from '../engines/interfaces'
 import type { WebDAVSyncState } from '../webdav-schedule'
 
 export interface VocabularyItem {
@@ -28,7 +29,7 @@ export interface Action {
     provider?: Provider
     apiModel?: string
     thinking?: boolean
-    thinkingLevel?: 'low' | 'medium' | 'high'
+    thinkingLevel?: ThinkingLevel
     updatedAt: string
     createdAt: string
 }
@@ -51,11 +52,18 @@ export interface HistoryItem {
     updatedAt: number
 }
 
+export interface ModelCacheRecord {
+    key: string
+    models: IModel[]
+    updatedAt: number
+}
+
 export class LocalDB extends Dexie {
     vocabulary!: Table<VocabularyItem>
     action!: Table<Action>
     history!: Table<HistoryItem>
     webdav!: Table<WebDAVSyncState, string>
+    modelCache!: Table<ModelCacheRecord, string>
 
     constructor() {
         super('openai-translator')
@@ -70,6 +78,14 @@ export class LocalDB extends Dexie {
                 '++id, createdAt, updatedAt, text, translatedText, sourceLang, targetLang, actionId, actionMode, favorite',
         })
         this.version(6).stores({ webdav: '' })
+        this.version(7).stores({
+            vocabulary: 'word, reviewCount, description, updatedAt, createdAt',
+            action: '++id, idx, mode, name, icon, rolePrompt, commandPrompt, outputRenderingFormat, updatedAt, createdAt',
+            history:
+                '++id, createdAt, updatedAt, text, translatedText, sourceLang, targetLang, actionId, actionMode, favorite',
+            webdav: '',
+            modelCache: 'key',
+        })
     }
 }
 

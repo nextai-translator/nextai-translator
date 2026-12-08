@@ -306,5 +306,8 @@
     "Model list": "模型列表",
     "Search or enter a model ID": "搜索或输入模型 ID",
     "Refresh models": "刷新模型列表",
-    "Use {{model}}": "使用 {{model}}"
+    "Use {{model}}": "使用 {{model}}",
+    "Minimal": "极低",
+    "Override thinking settings": "覆盖思考设置",
+    "This model always thinks; when disabled, the lowest effort level is used.": "该模型始终启用思考；关闭时将使用最低思考强度。"
 }

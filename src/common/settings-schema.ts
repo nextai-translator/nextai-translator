@@ -1,4 +1,5 @@
 import { miniMaxM4ThinkingLevels, providers } from './constants'
+import { isThinkingLevel } from './engines/interfaces'
 import type { ISettings } from './types'
 
 type Field = 'string' | 'boolean' | 'number' | ((value: unknown) => boolean) | { [key: string]: Field }
@@ -131,7 +132,7 @@ const fields = {
     iconSize: 'number',
     noModelsAPISupport: 'boolean',
     claudeThinking: 'boolean',
-    claudeThinkingLevel: oneOf(['low', 'medium', 'high']),
+    claudeThinkingLevel: isThinkingLevel,
     useCompactLookup: 'boolean',
 } satisfies Record<keyof ISettings, Field>
 

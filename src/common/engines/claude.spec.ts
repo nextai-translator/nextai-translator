@@ -2,6 +2,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Claude } from './claude'
 import { isAdaptiveThinkingOnly } from './claude-request'
+import { resetModelCacheForTests } from './model-cache'
+import { CLAUDE_FALLBACK_MODELS } from './model-capabilities'
+import { markPerf, setPerfMeta } from '../perf'
+import { getUniversalFetch } from '../universal-fetch'
 import { fetchSSE, getSettings } from '../utils'
 
 vi.mock('../utils', () => {
@@ -11,12 +15,29 @@ vi.mock('../utils', () => {
     }
 })
 
+vi.mock('../universal-fetch', () => ({
+    getUniversalFetch: vi.fn(),
+}))
+
+vi.mock('../perf', () => ({
+    markPerf: vi.fn(),
+    setPerfMeta: vi.fn(),
+}))
+
 interface MockFetchSSEOptions {
     body?: BodyInit | null
     onMessage: (data: string) => Promise<void>
 }
 
-// Every id of the model list, and whether it takes the adaptive form only.
+interface SendOptions {
+    thinkingBudget?: number
+    thinkingEnabled?: boolean
+    thinkingLevel?: string
+    claudeThinking?: boolean
+    claudeThinkingLevel?: string
+    events?: object[]
+}
+
 const MODEL_LIST: [string, boolean][] = [
     ['claude-opus-5-5', true],
     ['claude-sonnet-5-5', true],
@@ -32,19 +53,32 @@ const MODEL_LIST: [string, boolean][] = [
 
 const MESSAGES = [{ role: 'user', content: 'You are a translator\n\nTranslate hello to Chinese' }]
 
-// Sends one message, answers it with the given stream events, and returns the request body.
-async function send(model: string, thinkingBudget?: number, events: object[] = []) {
+function mockJsonResponse(status: number, body: unknown, options: { omitOk?: boolean; statusText?: string } = {}) {
+    const resp: Record<string, unknown> = {
+        status,
+        statusText: options.statusText ?? '',
+        json: async () => body,
+    }
+    if (!options.omitOk) {
+        resp.ok = status >= 200 && status < 300
+    }
+    return resp
+}
+
+async function send(model: string, opts: SendOptions = {}) {
     vi.mocked(getSettings).mockResolvedValue({
         claudeAPIKey: 'test-api-key',
         claudeAPIModel: model,
         claudeAPIURL: 'https://api.anthropic.com',
         claudeAPIURLPath: '/v1/messages',
+        claudeThinking: opts.claudeThinking ?? false,
+        claudeThinkingLevel: opts.claudeThinkingLevel ?? 'medium',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any)
     let body = ''
     vi.mocked(fetchSSE).mockImplementationOnce(async (_input: string, options: MockFetchSSEOptions) => {
         body = options.body as string
-        for (const event of events) {
+        for (const event of opts.events ?? []) {
             await options.onMessage(JSON.stringify(event))
         }
     })
@@ -54,19 +88,20 @@ async function send(model: string, thinkingBudget?: number, events: object[] = [
     await new Claude().sendMessage({
         rolePrompt: 'You are a translator',
         commandPrompt: 'Translate hello to Chinese',
-        thinkingBudget,
+        thinkingBudget: opts.thinkingBudget,
+        thinkingEnabled: opts.thinkingEnabled,
+        thinkingLevel: opts.thinkingLevel,
         onMessage,
         onError,
         onFinished,
         signal: new AbortController().signal,
     })
-    return { body, onMessage, onError, onFinished }
+    return { body, parsed: JSON.parse(body), onMessage, onError, onFinished }
 }
 
 describe('isAdaptiveThinkingOnly', () => {
-    it('has an answer for every id of the model list', async () => {
-        const models = await new Claude().listModels(undefined)
-        expect(models.map((model) => model.id)).toEqual(MODEL_LIST.map(([id]) => id))
+    it('has an answer for every id of the curated fallback model list', () => {
+        expect(CLAUDE_FALLBACK_MODELS.map((model) => model.id)).toEqual(MODEL_LIST.map(([id]) => id))
     })
 
     it.each(MODEL_LIST)('%s: %s', (id, expected) => {
@@ -97,72 +132,414 @@ describe('isAdaptiveThinkingOnly', () => {
         expect(isAdaptiveThinkingOnly(id)).toBe(expected)
     })
 
-    // Ids it cannot read: no version, or a version written without a separator.
     it.each(['my-claude-deployment', 'claude-mythos-preview', 'claude-opus-55', ''])('%j: false', (id) => {
         expect(isAdaptiveThinkingOnly(id)).toBe(false)
     })
 })
 
-describe('Claude', () => {
+describe('Claude listModels', () => {
     beforeEach(() => {
         vi.clearAllMocks()
+        resetModelCacheForTests()
+        vi.mocked(getSettings).mockResolvedValue({
+            claudeAPIKey: 'test-api-key',
+            claudeAPIURL: 'https://api.anthropic.com',
+            claudeAPIURLPath: '/v1/messages',
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any)
     })
 
-    const older = MODEL_LIST.filter(([, adaptiveOnly]) => !adaptiveOnly).map(([id]) => id)
-    const newer = MODEL_LIST.filter(([, adaptiveOnly]) => adaptiveOnly).map(([id]) => id)
-
-    // The strings below are the bodies this engine sent before it told models apart.
-    it.each([...older, 'my-claude-deployment'])('sends %s the request it has always sent', async (model) => {
-        const head =
-            `{"model":"${model}","stream":true,"messages":[{"role":"user",` +
-            '"content":"You are a translator\\n\\nTranslate hello to Chinese"}],'
-
-        expect((await send(model)).body).toBe(head + '"temperature":0,"max_tokens":4096}')
-        expect((await send(model, 10000)).body).toBe(
-            head + '"thinking":{"type":"enabled","budget_tokens":10000},"max_tokens":16384}'
-        )
-        expect((await send(model, 20000)).body).toBe(
-            head + '"thinking":{"type":"enabled","budget_tokens":20000},"max_tokens":24096}'
-        )
+    it('returns [] without fetching when API key is missing', async () => {
+        const mockFetch = vi.fn()
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+        expect(await new Claude().listModels(undefined)).toEqual([])
+        expect(await new Claude().listModels('   ')).toEqual([])
+        expect(mockFetch).not.toHaveBeenCalled()
     })
 
-    it.each(newer)('sends %s neither a temperature nor a thinking budget', async (model) => {
-        expect(JSON.parse((await send(model)).body)).toEqual({
-            model,
-            stream: true,
-            messages: MESSAGES,
-            output_config: { effort: 'low' },
-            max_tokens: 16000,
+    it('paginates /v1/models, filters retired models, keeps deprecated, parses dynamic effort tiers, and caches', async () => {
+        const mockFetch = vi
+            .fn()
+            .mockResolvedValueOnce(
+                mockJsonResponse(
+                    200,
+                    {
+                        data: [
+                            {
+                                id: 'claude-opus-6-0',
+                                display_name: 'Claude Opus 6',
+                                lifecycle: 'active',
+                                max_tokens: 48000,
+                                capabilities: {
+                                    thinking: {
+                                        supported: true,
+                                        types: { adaptive: { supported: true }, disabled: { supported: false } },
+                                    },
+                                    effort: {
+                                        supported: true,
+                                        low: { supported: true },
+                                        high: { supported: true },
+                                        ultra: { supported: true },
+                                    },
+                                },
+                            },
+                            {
+                                id: 'claude-3-5-sonnet-20240620',
+                                display_name: 'Retired Model',
+                                lifecycle: 'retired',
+                            },
+                        ],
+                        has_more: true,
+                        last_id: 'claude-3-5-sonnet-20240620',
+                    },
+                    { omitOk: true } // simulates userscriptFetch omitting .ok
+                )
+            )
+            .mockResolvedValueOnce(
+                mockJsonResponse(200, {
+                    data: [
+                        {
+                            id: 'claude-3-7-sonnet-20250219',
+                            display_name: 'Claude 3.7 Sonnet',
+                            lifecycle: 'deprecated',
+                        },
+                    ],
+                    has_more: false,
+                })
+            )
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+
+        const models = await new Claude().listModels('sk-ant-key')
+        expect(models.map((m) => m.id)).toEqual(['claude-opus-6-0', 'claude-3-7-sonnet-20250219'])
+        expect(models[0].name).toBe('Claude Opus 6')
+        expect(models[0].capabilities?.maxOutputTokens).toBe(48000)
+        expect(models[0].capabilities?.thinking?.levels).toEqual(['low', 'high', 'ultra'])
+        expect(models[1].capabilities?.deprecated).toBe(true)
+
+        expect(mockFetch).toHaveBeenCalledTimes(2)
+        expect(mockFetch.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/models?limit=1000')
+        expect(mockFetch.mock.calls[0][1].headers).toEqual({
+            'x-api-key': 'sk-ant-key',
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
         })
+        expect(mockFetch.mock.calls[1][0]).toBe(
+            'https://api.anthropic.com/v1/models?limit=1000&after_id=claude-3-5-sonnet-20240620'
+        )
 
-        for (const [thinkingBudget, effort] of [
-            [5000, 'low'],
-            [10000, 'medium'],
-            [20000, 'high'],
-        ] as const) {
-            expect(JSON.parse((await send(model, thinkingBudget)).body)).toEqual({
+        // Second call hits memory cache without fetching
+        const cached = await new Claude().listModels('sk-ant-key')
+        expect(cached).toEqual(models)
+        expect(mockFetch).toHaveBeenCalledTimes(2)
+
+        // forceRefresh re-fetches
+        mockFetch.mockResolvedValueOnce(mockJsonResponse(200, { data: [{ id: 'claude-opus-5-5' }], has_more: false }))
+        const refreshed = await new Claude().listModels('sk-ant-key', { forceRefresh: true })
+        expect(refreshed.map((m) => m.id)).toEqual(['claude-opus-5-5'])
+        expect(mockFetch).toHaveBeenCalledTimes(3)
+    })
+
+    it('normalizes proxy apiURL ending in /v1 without duplicating /v1/v1/models', async () => {
+        const mockFetch = vi.fn().mockResolvedValueOnce(mockJsonResponse(200, { data: [{ id: 'claude-opus-5-5' }] }))
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+
+        await new Claude().listModels('sk-proxy', { apiURL: 'https://proxy.example.com/v1/' })
+        expect(mockFetch.mock.calls[0][0]).toBe('https://proxy.example.com/v1/models?limit=1000')
+    })
+
+    it.each([404, 405, 501])('falls back to curated active models when proxy returns HTTP %i', async (status) => {
+        const mockFetch = vi.fn().mockResolvedValueOnce(mockJsonResponse(status, { error: { message: 'Not found' } }))
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+
+        const models = await new Claude().listModels('sk-proxy')
+        expect(models).toEqual(CLAUDE_FALLBACK_MODELS)
+    })
+
+    it('handles synchronous userscriptFetch resp.json() on both success and malformed error bodies', async () => {
+        const mockFetch = vi
+            .fn()
+            .mockResolvedValueOnce({
+                status: 200,
+                statusText: 'OK',
+                json: () => ({ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' }] }),
+            })
+            .mockResolvedValueOnce({
+                status: 500,
+                statusText: 'Internal Server Error',
+                json: () => {
+                    throw new SyntaxError('Unexpected token')
+                },
+            })
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+
+        const models = await new Claude().listModels('sk-userscript')
+        expect(models.map((m) => m.id)).toEqual(['claude-opus-5-5'])
+
+        await expect(new Claude().listModels('sk-userscript', { forceRefresh: true })).rejects.toThrow(
+            'Could not load the model list (HTTP 500 Internal Server Error)'
+        )
+    })
+
+    it.each([401, 403, 429, 500])('throws server error without caching on HTTP %i', async (status) => {
+        const mockFetch = vi
+            .fn()
+            .mockResolvedValueOnce(mockJsonResponse(status, { error: { message: `Error ${status}` } }))
+            .mockResolvedValueOnce(mockJsonResponse(200, { data: [{ id: 'claude-opus-5-5' }] }))
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+
+        await expect(new Claude().listModels('sk-ant-key')).rejects.toThrow(`Error ${status}`)
+        expect((await new Claude().listModels('sk-ant-key')).map((m) => m.id)).toEqual(['claude-opus-5-5'])
+        expect(mockFetch).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('Claude sendMessage', () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        resetModelCacheForTests()
+    })
+
+    it.each(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-4-7'])(
+        'sends mandatory adaptive payloads including xhigh/max for %s',
+        async (model) => {
+            // Toggle OFF -> lowest effort 'low' + max_tokens 16000
+            expect((await send(model, { thinkingEnabled: false })).parsed).toEqual({
+                model,
+                stream: true,
+                messages: MESSAGES,
+                output_config: { effort: 'low' },
+                max_tokens: 16000,
+            })
+
+            // Toggle ON across all 5 native tiers
+            for (const [level, maxTokens] of [
+                ['low', 32000],
+                ['medium', 32000],
+                ['high', 32000],
+                ['xhigh', 64000],
+                ['max', 64000],
+            ] as const) {
+                expect((await send(model, { thinkingEnabled: true, thinkingLevel: level })).parsed).toEqual({
+                    model,
+                    stream: true,
+                    messages: MESSAGES,
+                    thinking: { type: 'adaptive' },
+                    output_config: { effort: level },
+                    max_tokens: maxTokens,
+                })
+            }
+
+            // Legacy thinkingBudget caller compatibility
+            for (const [thinkingBudget, effort] of [
+                [5000, 'low'],
+                [10000, 'medium'],
+                [20000, 'high'],
+            ] as const) {
+                expect((await send(model, { thinkingBudget })).parsed).toEqual({
+                    model,
+                    stream: true,
+                    messages: MESSAGES,
+                    thinking: { type: 'adaptive' },
+                    output_config: { effort },
+                    max_tokens: 32000,
+                })
+            }
+        }
+    )
+
+    it.each(['claude-opus-4-6', 'claude-sonnet-4-6'])(
+        'supports disable + 4 adaptive tiers and clamps xhigh to high for %s',
+        async (model) => {
+            expect((await send(model, { thinkingEnabled: false })).parsed).toEqual({
+                model,
+                stream: true,
+                messages: MESSAGES,
+                temperature: 0,
+                max_tokens: 4096,
+            })
+
+            expect((await send(model, { thinkingEnabled: true, thinkingLevel: 'max' })).parsed).toEqual({
                 model,
                 stream: true,
                 messages: MESSAGES,
                 thinking: { type: 'adaptive' },
-                output_config: { effort },
+                output_config: { effort: 'max' },
+                max_tokens: 64000,
+            })
+
+            expect((await send(model, { thinkingEnabled: true, thinkingLevel: 'xhigh' })).parsed).toEqual({
+                model,
+                stream: true,
+                messages: MESSAGES,
+                thinking: { type: 'adaptive' },
+                output_config: { effort: 'high' },
                 max_tokens: 32000,
             })
         }
+    )
+
+    it.each([
+        'claude-haiku-4-5-20251001',
+        'claude-sonnet-4-20250514',
+        'claude-3-7-sonnet-20250219',
+        'my-claude-deployment',
+    ])('uses legacy budget protocol and clamps higher levels to high for %s', async (model) => {
+        expect((await send(model, { thinkingEnabled: false })).parsed).toEqual({
+            model,
+            stream: true,
+            messages: MESSAGES,
+            temperature: 0,
+            max_tokens: 4096,
+        })
+
+        expect((await send(model, { thinkingEnabled: true, thinkingLevel: 'max' })).parsed).toEqual({
+            model,
+            stream: true,
+            messages: MESSAGES,
+            thinking: { type: 'enabled', budget_tokens: 20000 },
+            max_tokens: 24096,
+        })
+
+        expect((await send(model, { thinkingBudget: 10000 })).parsed).toEqual({
+            model,
+            stream: true,
+            messages: MESSAGES,
+            thinking: { type: 'enabled', budget_tokens: 10000 },
+            max_tokens: 16384,
+        })
     })
 
-    it('forwards the text of the answer and nothing of a thinking block', async () => {
-        const { onMessage, onError, onFinished } = await send('claude-haiku-5-5', 10000, [
-            { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
-            { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'A greeting.' } },
-            { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'opaque' } },
-            { type: 'content_block_stop', index: 0 },
-            { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
-            { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '你好' } },
-            { type: 'content_block_stop', index: 1 },
-            { type: 'message_stop' },
-        ])
+    it.each(['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'])(
+        'omits thinking parameters for non-thinking model %s even when enabled',
+        async (model) => {
+            expect((await send(model, { thinkingEnabled: true, thinkingLevel: 'high' })).parsed).toEqual({
+                model,
+                stream: true,
+                messages: MESSAGES,
+                temperature: 0,
+                max_tokens: 4096,
+            })
+            expect((await send(model, { thinkingBudget: 10000 })).parsed).toEqual({
+                model,
+                stream: true,
+                messages: MESSAGES,
+                temperature: 0,
+                max_tokens: 4096,
+            })
+        }
+    )
 
+    it('uses cached dynamic capabilities and caps max_tokens without extra /v1/models calls', async () => {
+        const mockFetch = vi.fn().mockResolvedValueOnce(
+            mockJsonResponse(200, {
+                data: [
+                    {
+                        id: 'claude-opus-6-0',
+                        max_tokens: 48000,
+                        capabilities: {
+                            thinking: {
+                                supported: true,
+                                types: { adaptive: { supported: true }, disabled: { supported: false } },
+                            },
+                            effort: {
+                                supported: true,
+                                low: { supported: true },
+                                high: { supported: true },
+                                ultra: { supported: true },
+                            },
+                        },
+                    },
+                    {
+                        id: 'claude-small-budget',
+                        max_tokens: 4096,
+                        capabilities: {
+                            thinking: {
+                                supported: true,
+                                types: { enabled: { supported: true }, disabled: { supported: true } },
+                            },
+                        },
+                    },
+                    {
+                        id: 'claude-tiny-budget',
+                        max_tokens: 2048,
+                        capabilities: {
+                            thinking: {
+                                supported: true,
+                                types: { enabled: { supported: true }, disabled: { supported: true } },
+                            },
+                        },
+                    },
+                ],
+            })
+        )
+        vi.mocked(getUniversalFetch).mockReturnValue(mockFetch as never)
+        vi.mocked(getSettings).mockResolvedValue({
+            claudeAPIKey: 'test-api-key',
+            claudeAPIModel: 'claude-opus-6-0',
+            claudeAPIURL: 'https://api.anthropic.com',
+            claudeAPIURLPath: '/v1/messages',
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any)
+
+        await new Claude().listModels('test-api-key')
+        expect(mockFetch).toHaveBeenCalledTimes(1)
+
+        // Dynamic 'ultra' tier passes through and caps max_tokens to cached 48000
+        expect((await send('claude-opus-6-0', { thinkingEnabled: true, thinkingLevel: 'ultra' })).parsed).toEqual({
+            model: 'claude-opus-6-0',
+            stream: true,
+            messages: MESSAGES,
+            thinking: { type: 'adaptive' },
+            output_config: { effort: 'ultra' },
+            max_tokens: 48000,
+        })
+
+        // Budget mode clamps budget_tokens below maxOutputTokens (4096 -> 3072 < 4096)
+        expect((await send('claude-small-budget', { thinkingEnabled: true, thinkingLevel: 'high' })).parsed).toEqual({
+            model: 'claude-small-budget',
+            stream: true,
+            messages: MESSAGES,
+            thinking: { type: 'enabled', budget_tokens: 3072 },
+            max_tokens: 4096,
+        })
+
+        // Tiny maxOutputTokens (<= 2048) safely omits thinking instead of sending invalid budget_tokens >= max_tokens
+        expect((await send('claude-tiny-budget', { thinkingEnabled: true, thinkingLevel: 'high' })).parsed).toEqual({
+            model: 'claude-tiny-budget',
+            stream: true,
+            messages: MESSAGES,
+            temperature: 0,
+            max_tokens: 2048,
+        })
+
+        // Zero additional /v1/models calls during sendMessage hot path
+        expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('records model and thinking metadata in perf trace and forwards text deltas only', async () => {
+        const { onMessage, onError, onFinished } = await send('claude-haiku-5-5', {
+            thinkingEnabled: true,
+            thinkingLevel: 'medium',
+            events: [
+                {
+                    type: 'content_block_start',
+                    index: 0,
+                    content_block: { type: 'thinking', thinking: '', signature: '' },
+                },
+                { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'A greeting.' } },
+                { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'opaque' } },
+                { type: 'content_block_stop', index: 0 },
+                { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+                { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '你好' } },
+                { type: 'content_block_stop', index: 1 },
+                { type: 'message_stop' },
+            ],
+        })
+
+        expect(setPerfMeta).toHaveBeenCalledWith('model', 'claude-haiku-5-5')
+        expect(setPerfMeta).toHaveBeenCalledWith('thinking', 'adaptive:medium')
+        expect(markPerf).toHaveBeenCalledWith('request')
+        expect(markPerf).toHaveBeenCalledWith('first-token')
         expect(onMessage.mock.calls).toEqual([[{ content: '你好', role: '' }]])
         expect(onError).not.toHaveBeenCalled()
         expect(onFinished).toHaveBeenCalledWith('stop')

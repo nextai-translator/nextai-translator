@@ -11,13 +11,15 @@ stdout via `log_perf_line`; browser extension: the devtools console):
 
 ```
 [ttft] translate total=1284ms reason=stop mode=translate provider=DeepSeek
-       target=zh-Hans chars=83 model=deepseek-flash
+       target=zh-Hans chars=83 model=deepseek-flash thinking=off
        rust.client=0 rust.send=150 rust.first-chunk=162
        | start->prompt 2 | prompt->settings 0 | settings->engine 0
        | engine->request 1 | request->dispatch 0 | dispatch->headers 191
        | headers->first-byte 12 | first-byte->first-token 1064
        | first-token->paint 14
 ```
+
+Metadata fields reported on traces include `provider`, `model` (also emitted by Claude), and `thinking` (effective thinking mode/tier sent on the wire, such as `off`, `off:low`, `adaptive:high`, `budget:medium`, or `unsupported`).
 
 The phases map to code:
 
@@ -69,6 +71,9 @@ never throw, so they can stay enabled while debugging a slow provider.
     120ms coalescing window used for the rest of the stream.
 -   Settings are cached for the lifetime of a config version instead of one IPC
     round trip and config file read per `getSettings()` call (~10 per request).
+-   Model capability metadata is cached in memory (with a 12-hour persistent
+    cache and 5-second negative-cache TTL) so `sendMessage()` resolves thinking
+    parameters at 0ms without calling `/models` on the translation hot path.
 -   Stream decoding keeps partial UTF-8 sequences across chunk boundaries
     (Rust `decode_stream_chunk`, `TextDecoder` with `{ stream: true }` in JS),
     otherwise CJK text shows replacement characters.

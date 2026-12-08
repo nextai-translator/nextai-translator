@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { isEqual } from 'underscore'
 import { builtinActionModes } from '../constants'
 import { Provider } from '../engines'
+import type { ThinkingLevel } from '../engines/interfaces'
 import { TranslateMode } from '../translate'
 import { Action, ActionOutputRenderingFormat, getLocalDB } from './db'
 import {
@@ -22,7 +23,7 @@ export interface ICreateActionOption {
     provider?: Provider
     apiModel?: string
     thinking?: boolean
-    thinkingLevel?: 'low' | 'medium' | 'high'
+    thinkingLevel?: ThinkingLevel
 }
 
 export interface IUpdateActionOption {
@@ -33,10 +34,10 @@ export interface IUpdateActionOption {
     rolePrompt?: string
     commandPrompt?: string
     outputRenderingFormat?: ActionOutputRenderingFormat
-    provider?: Provider
-    apiModel?: string
-    thinking?: boolean
-    thinkingLevel?: 'low' | 'medium' | 'high'
+    provider?: Provider | null
+    apiModel?: string | null
+    thinking?: boolean | null
+    thinkingLevel?: ThinkingLevel | null
 }
 
 export interface IActionInternalService {
@@ -71,10 +72,10 @@ class ActionInternalService implements IActionInternalService {
                 rolePrompt: opt.rolePrompt,
                 commandPrompt: opt.commandPrompt,
                 outputRenderingFormat: opt.outputRenderingFormat,
-                provider: opt.provider,
-                apiModel: opt.apiModel,
-                thinking: opt.thinking,
-                thinkingLevel: opt.thinkingLevel,
+                provider: opt.provider ?? undefined,
+                apiModel: opt.apiModel ?? undefined,
+                thinking: opt.thinking ?? undefined,
+                thinkingLevel: opt.thinkingLevel ?? undefined,
                 createdAt: now,
                 updatedAt: now,
             }
@@ -98,13 +99,19 @@ class ActionInternalService implements IActionInternalService {
                 await this.db.action.bulkPut(actions)
             }
             const now = new Date().valueOf().toString()
-            const newAction = {
+            const newAction: Action = {
                 ...action,
-                ...opt,
                 updatedAt: now,
             }
-            // Use put() instead of update() so that undefined values properly
-            // clear fields (Dexie's update() silently ignores undefined properties)
+            for (const [key, value] of Object.entries(opt)) {
+                if (value === null || value === undefined) {
+                    delete (newAction as unknown as Record<string, unknown>)[key]
+                } else {
+                    ;(newAction as unknown as Record<string, unknown>)[key] = value
+                }
+            }
+            // Use put() instead of update() so that null/undefined clear sentinels
+            // properly remove fields (surviving MV3 JSON IPC where undefined is stripped).
             await this.db.action.put(newAction)
             return newAction
         })

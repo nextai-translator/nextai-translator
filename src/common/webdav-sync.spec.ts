@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { defaultActionSettings, type ActionSettingsSnapshot } from './webdav-action-settings'
+import { defaultActionSettings, isSyncedAction, type ActionSettingsSnapshot } from './webdav-action-settings'
 import {
     encryptSettings,
     SettingsChanges,
@@ -522,5 +522,31 @@ describe('WebDAV settings sync', () => {
         ]) {
             expect(() => webdavURL(url)).toThrow('url')
         }
+    })
+
+    it('syncs extended and dynamically discovered thinkingLevel values while rejecting invalid formats', async () => {
+        const server = createServer()
+        const dynamicAction = {
+            syncId: 'custom:claude-dynamic',
+            name: 'Claude Dynamic',
+            provider: 'Claude' as const,
+            apiModel: 'claude-opus-5-5',
+            thinking: true,
+            thinkingLevel: 'ultra',
+        }
+        const first = device(server, {
+            ...withActions(dynamicAction),
+            claudeThinking: true,
+            claudeThinkingLevel: 'xhigh',
+        })
+        const second = device(server, withActions())
+        await first.sync()
+        await second.sync()
+
+        expect(second.local.claudeThinkingLevel).toBe('xhigh')
+        expect((second.local.actionSettings as ActionSettingsSnapshot).actions).toContainEqual(dynamicAction)
+        expect(isSyncedAction({ ...dynamicAction, thinkingLevel: 'max' })).toBe(true)
+        expect(isSyncedAction({ ...dynamicAction, thinkingLevel: 'INVALID' })).toBe(false)
+        expect(isSyncedAction({ ...dynamicAction, thinkingLevel: 'has space' })).toBe(false)
     })
 })

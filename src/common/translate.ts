@@ -4,6 +4,8 @@ import { getLangConfig, getLangName, LangCode } from '../common/lang'
 import { Action } from './internal-services/db'
 import { codeBlock, oneLine, oneLineTrim } from 'common-tags'
 import { getEngine } from './engines'
+import type { ThinkingLevel } from './engines/interfaces'
+import { resolveActionThinking } from './engines/model-capabilities'
 import { getSettings } from './utils'
 import { ensurePerfTrace, markPerf, setPerfMeta } from './perf'
 
@@ -64,18 +66,6 @@ export const isAWord = (langCode: string, text: string) => {
     const segmenter = new Segmenter(langCode, { granularity: 'word' })
     const iterator = segmenter.segment(text)[Symbol.iterator]()
     return iterator.next().value?.segment === text
-}
-
-function getThinkingBudget(level: string): number {
-    switch (level) {
-        case 'low':
-            return 5000
-        case 'high':
-            return 20000
-        case 'medium':
-        default:
-            return 10000
-    }
 }
 
 export class QuoteProcessor {
@@ -426,15 +416,15 @@ If you understand, say "yes", and then we will begin.`
     const effectiveModel = query.mode !== 'big-bang' ? query.action?.apiModel : undefined
 
     // Resolve Claude thinking settings
-    let thinkingBudget: number | undefined
+    let thinkingEnabled: boolean | undefined
+    let thinkingLevel: ThinkingLevel | undefined
     if (effectiveProvider === 'Claude') {
-        const actionThinking = query.mode !== 'big-bang' ? query.action?.thinking : undefined
-        const actionThinkingLevel = query.mode !== 'big-bang' ? query.action?.thinkingLevel : undefined
-        const isThinking = actionThinking ?? settings.claudeThinking
-        const thinkingLevel = actionThinkingLevel ?? settings.claudeThinkingLevel ?? 'medium'
-        if (isThinking) {
-            thinkingBudget = getThinkingBudget(thinkingLevel)
-        }
+        const actionThinking = resolveActionThinking(
+            query.mode !== 'big-bang' ? query.action : undefined,
+            effectiveProvider
+        )
+        thinkingEnabled = actionThinking.thinkingEnabled ?? settings.claudeThinking ?? false
+        thinkingLevel = actionThinking.thinkingLevel ?? settings.claudeThinkingLevel
     }
 
     const engine = getEngine(effectiveProvider)
@@ -445,7 +435,8 @@ If you understand, say "yes", and then we will begin.`
         rolePrompt,
         commandPrompt,
         modelOverride: effectiveModel,
-        thinkingBudget,
+        thinkingEnabled,
+        thinkingLevel,
         onMessage: async (message) => {
             await query.onMessage({ ...message, isWordMode })
         },

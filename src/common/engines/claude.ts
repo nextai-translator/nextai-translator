@@ -1,11 +1,64 @@
 /* eslint-disable camelcase */
 import { urlJoin } from 'url-join-ts'
 import { CUSTOM_MODEL_ID } from '../constants'
+import { markPerf, setPerfMeta } from '../perf'
+import { getUniversalFetch } from '../universal-fetch'
 import { fetchSSE, getSettings } from '../utils'
 import { AbstractEngine } from './abstract-engine'
-import { effortForThinkingBudget, isAdaptiveThinkingOnly } from './claude-request'
-import { IModel, IMessageRequest } from './interfaces'
-import { markPerf } from '../perf'
+import { effortForThinkingBudget } from './claude-request'
+import { IListModelsOptions, IMessageRequest, IModel, ThinkingLevel } from './interfaces'
+import { getCachedModelCapabilities, getOrFetchModels } from './model-cache'
+import {
+    CLAUDE_FALLBACK_MODELS,
+    clampThinkingLevel,
+    IRawAnthropicModel,
+    isClaudeRetiredModel,
+    parseAnthropicModelCapabilities,
+    resolveModelThinkingSpec,
+} from './model-capabilities'
+
+const ANTHROPIC_VERSION = '2023-06-01'
+const CLAUDE_MAX_MODEL_PAGES = 5
+
+function buildClaudeModelsBaseUrl(apiUrl: string): string {
+    const base = apiUrl.trim().replace(/\/+$/, '')
+    return /\/v1$/i.test(base) ? `${base}/models` : urlJoin(base, '/v1/models')
+}
+
+function extractAnthropicError(status: number, statusText: string, body: unknown): string {
+    const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : undefined
+    const error = record?.error
+    const message =
+        typeof error === 'string'
+            ? error
+            : error && typeof error === 'object' && typeof (error as Record<string, unknown>).message === 'string'
+            ? ((error as Record<string, unknown>).message as string)
+            : typeof record?.message === 'string'
+            ? record.message
+            : undefined
+    return message || `Could not load the model list (HTTP ${status}${statusText ? ` ${statusText}` : ''})`
+}
+
+function capMaxTokens(desired: number, maxOutputTokens?: number): number {
+    if (typeof maxOutputTokens === 'number' && maxOutputTokens > 0) {
+        return Math.min(desired, maxOutputTokens)
+    }
+    return desired
+}
+
+function isStandardAdaptiveTier(effort: ThinkingLevel): boolean {
+    return effort === 'minimal' || effort === 'low' || effort === 'medium' || effort === 'high'
+}
+
+// userscriptFetch implements resp.json() synchronously (returning parsed JSON rather than a Promise),
+// so calling resp.json().catch(...) throws a TypeError in userscripts.
+async function safeReadJson(resp: { json: () => unknown }): Promise<unknown> {
+    try {
+        return await resp.json()
+    } catch {
+        return undefined
+    }
+}
 
 export class Claude extends AbstractEngine {
     supportCustomModel(): boolean {
@@ -20,20 +73,79 @@ export class Claude extends AbstractEngine {
         return settings.claudeAPIModel
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    async listModels(apiKey_: string | undefined): Promise<IModel[]> {
-        return Promise.resolve([
-            { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-            { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
-            { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
-            { id: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
-            { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
-            { id: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5' },
-            { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4' },
-            { id: 'claude-3-7-sonnet-20250219', name: 'Claude 3.7 Sonnet' },
-            { id: 'claude-3-5-sonnet-20241022', name: 'Claude 3.5 Sonnet' },
-            { id: 'claude-3-5-haiku-20241022', name: 'Claude 3.5 Haiku' },
-        ])
+    async listModels(apiKey: string | undefined, options?: IListModelsOptions): Promise<IModel[]> {
+        const trimmedKey = apiKey?.trim()
+        if (!trimmedKey) {
+            return []
+        }
+        const settings = await getSettings()
+        const apiURL = options?.apiURL?.trim() || settings.claudeAPIURL || 'https://api.anthropic.com'
+        return getOrFetchModels({
+            provider: 'Claude',
+            apiUrl: apiURL,
+            apiKey: trimmedKey,
+            forceRefresh: options?.forceRefresh,
+            fetcher: async () => {
+                const baseModelsUrl = buildClaudeModelsBaseUrl(apiURL)
+                const fetcher = getUniversalFetch()
+                const headers = {
+                    'x-api-key': trimmedKey,
+                    'anthropic-version': ANTHROPIC_VERSION,
+                    'anthropic-dangerous-direct-browser-access': 'true',
+                }
+                const models: IModel[] = []
+                const seenIds = new Set<string>()
+                const seenLastIds = new Set<string>()
+                let afterId: string | undefined
+
+                for (let page = 0; page < CLAUDE_MAX_MODEL_PAGES; page += 1) {
+                    const query = afterId ? `?limit=1000&after_id=${encodeURIComponent(afterId)}` : '?limit=1000'
+                    const resp = await fetcher(`${baseModelsUrl}${query}`, {
+                        method: 'GET',
+                        headers,
+                    })
+                    const isOk = typeof resp.ok === 'boolean' ? resp.ok : resp.status >= 200 && resp.status < 300
+                    if (!isOk) {
+                        if ((resp.status === 404 || resp.status === 405 || resp.status === 501) && page === 0) {
+                            return CLAUDE_FALLBACK_MODELS
+                        }
+                        const errBody = await safeReadJson(resp)
+                        throw new Error(extractAnthropicError(resp.status, resp.statusText ?? '', errBody))
+                    }
+                    const body = (await safeReadJson(resp)) as
+                        | { data?: unknown; has_more?: unknown; last_id?: unknown }
+                        | undefined
+                    if (!body || !Array.isArray(body.data)) {
+                        throw new Error(extractAnthropicError(resp.status, resp.statusText ?? '', body))
+                    }
+                    for (const raw of body.data as IRawAnthropicModel[]) {
+                        if (!raw || typeof raw.id !== 'string' || !raw.id.trim() || seenIds.has(raw.id)) {
+                            continue
+                        }
+                        if (isClaudeRetiredModel(raw)) {
+                            continue
+                        }
+                        seenIds.add(raw.id)
+                        models.push({
+                            id: raw.id,
+                            name: raw.display_name || raw.id,
+                            capabilities: parseAnthropicModelCapabilities(raw),
+                        })
+                    }
+                    if (
+                        !body.has_more ||
+                        typeof body.last_id !== 'string' ||
+                        !body.last_id ||
+                        seenLastIds.has(body.last_id)
+                    ) {
+                        break
+                    }
+                    seenLastIds.add(body.last_id)
+                    afterId = body.last_id
+                }
+                return models
+            },
+        })
     }
 
     async sendMessage(req: IMessageRequest): Promise<void> {
@@ -61,32 +173,74 @@ export class Claude extends AbstractEngine {
                 },
             ],
         }
-        if (isAdaptiveThinkingOnly(model)) {
-            // These models answer a temperature, a thinking budget or both with a 400, so neither is sent.
-            if (req.thinkingBudget) {
-                body.thinking = { type: 'adaptive' }
-                body.output_config = { effort: effortForThinkingBudget(req.thinkingBudget) }
-                body.max_tokens = 32000
-            } else {
-                // Most of these models think by default and some refuse `thinking: { type: 'disabled' }`,
-                // so thinking off is sent as a low effort, which keeps the thinking short. It still
-                // counts toward max_tokens.
-                body.output_config = { effort: 'low' }
-                body.max_tokens = 16000
-            }
-        } else if (req.thinkingBudget) {
-            body.thinking = {
-                type: 'enabled',
-                budget_tokens: req.thinkingBudget,
-            }
-            body.max_tokens = Math.max(16384, req.thinkingBudget + 4096)
+        const cachedCapabilities = await getCachedModelCapabilities('Claude', settings.claudeAPIURL, apiKey, model)
+        const spec = resolveModelThinkingSpec('Claude', model, cachedCapabilities)
+        const maxOutputTokens = cachedCapabilities?.maxOutputTokens
+
+        let thinkingEnabled: boolean
+        let requestedLevel: ThinkingLevel
+        let legacyBudget: number | undefined
+
+        if (req.thinkingEnabled !== undefined) {
+            thinkingEnabled = req.thinkingEnabled
+            requestedLevel = req.thinkingLevel ?? settings.claudeThinkingLevel ?? spec.defaultLevel
+        } else if (req.thinkingBudget !== undefined) {
+            thinkingEnabled = req.thinkingBudget > 0
+            legacyBudget = req.thinkingBudget
+            requestedLevel = req.thinkingLevel ?? effortForThinkingBudget(req.thinkingBudget)
         } else {
+            thinkingEnabled = Boolean(settings.claudeThinking)
+            requestedLevel = req.thinkingLevel ?? settings.claudeThinkingLevel ?? spec.defaultLevel
+        }
+
+        let perfThinking: string
+        if (!spec.supported) {
             body.temperature = 0
-            body.max_tokens = 4096
+            body.max_tokens = capMaxTokens(4096, maxOutputTokens)
+            perfThinking = 'unsupported'
+        } else if (!thinkingEnabled) {
+            if (spec.canDisable) {
+                body.temperature = 0
+                body.max_tokens = capMaxTokens(4096, maxOutputTokens)
+                perfThinking = 'off'
+            } else {
+                // Models that cannot disable thinking run at their lowest effort when the toggle is off.
+                body.output_config = { effort: spec.offLevel }
+                body.max_tokens = capMaxTokens(16000, maxOutputTokens)
+                perfThinking = `off:${spec.offLevel}`
+            }
+        } else if (spec.mode === 'adaptive') {
+            const effort = clampThinkingLevel(requestedLevel, spec)
+            const tierMaxTokens = isStandardAdaptiveTier(effort) ? 32000 : 64000
+            body.thinking = { type: 'adaptive' }
+            body.output_config = { effort }
+            body.max_tokens = capMaxTokens(tierMaxTokens, maxOutputTokens)
+            perfThinking = `adaptive:${effort}`
+        } else {
+            const clamped = clampThinkingLevel(requestedLevel, spec)
+            const rawBudget = legacyBudget ?? spec.budgetMap?.[clamped] ?? 10000
+            if (typeof maxOutputTokens === 'number' && maxOutputTokens > 0 && maxOutputTokens <= 2048) {
+                body.temperature = 0
+                body.max_tokens = capMaxTokens(4096, maxOutputTokens)
+                perfThinking = 'off:budget-cap'
+            } else {
+                const budget =
+                    typeof maxOutputTokens === 'number' && maxOutputTokens > 2048
+                        ? Math.max(1024, Math.min(rawBudget, maxOutputTokens - 1024))
+                        : rawBudget
+                body.thinking = {
+                    type: 'enabled',
+                    budget_tokens: budget,
+                }
+                body.max_tokens = capMaxTokens(Math.max(16384, budget + 4096), maxOutputTokens)
+                perfThinking = `budget:${clamped}`
+            }
         }
 
         let hasError = false
         let finished = false
+        setPerfMeta('model', model)
+        setPerfMeta('thinking', perfThinking)
         markPerf('request')
         let hasFirstToken = false
         await fetchSSE(url, {

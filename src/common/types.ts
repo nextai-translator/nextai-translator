@@ -1,4 +1,5 @@
 import type { miniMaxM4ThinkingLevels } from './constants'
+import type { ThinkingLevel } from './engines/interfaces'
 import { Theme } from 'baseui-sd/theme'
 import { TranslateMode } from './translate'
 import { TTSProvider } from './tts/types'
@@ -11,11 +12,19 @@ interface ISync {
     set(items: Record<string, any>): Promise<void>
 }
 
+interface IStorageOnChanged {
+    addListener(callback: (changes: Record<string, { oldValue?: any; newValue?: any }>, areaName: string) => void): void
+    removeListener(
+        callback: (changes: Record<string, { oldValue?: any; newValue?: any }>, areaName: string) => void
+    ): void
+}
+
 interface IStorage {
     // local exists in the real extension storage but is not implemented by
     // the Tauri/Electron/userscript polyfills
     local?: ISync
     sync: ISync
+    onChanged?: IStorageOnChanged
 }
 
 interface IRuntimeOnMessage {
@@ -160,6 +169,6 @@ export interface ISettings {
     iconSize: number
     noModelsAPISupport: boolean
     claudeThinking: boolean
-    claudeThinkingLevel: 'low' | 'medium' | 'high'
+    claudeThinkingLevel: ThinkingLevel
     useCompactLookup?: boolean
 }

@@ -1,4 +1,5 @@
 import { builtinActionModes, providers } from './constants'
+import { isThinkingLevel } from './engines/interfaces'
 import type { Action } from './internal-services/db'
 import { isRecord } from './settings-schema'
 
@@ -70,7 +71,7 @@ export function isSyncedAction(value: unknown): value is SyncedAction {
         (value.outputRenderingFormat === undefined ||
             ['text', 'markdown', 'latex'].some((format) => format === value.outputRenderingFormat)) &&
         (value.thinking === undefined || typeof value.thinking === 'boolean') &&
-        (value.thinkingLevel === undefined || ['low', 'medium', 'high'].some((level) => level === value.thinkingLevel))
+        (value.thinkingLevel === undefined || isThinkingLevel(value.thinkingLevel))
     )
 }
 

@@ -40,7 +40,9 @@ import { Action } from '../internal-services/db'
 import { GlobalSuspense } from './GlobalSuspense'
 import { Modal, ModalBody, ModalButton, ModalFooter, ModalHeader } from 'baseui-sd/modal'
 import { Provider, engineIcons, getEngine } from '../engines'
-import { IModel } from '../engines/interfaces'
+import { IModel, ThinkingLevel } from '../engines/interfaces'
+import { getCachedModelCapabilitiesSync } from '../engines/model-cache'
+import { clampThinkingLevel, formatThinkingLevelLabel, resolveModelThinkingSpec } from '../engines/model-capabilities'
 import { PiTextbox } from 'react-icons/pi'
 import { BsKeyboard } from 'react-icons/bs'
 import { TbCloudNetwork } from 'react-icons/tb'
@@ -241,13 +243,42 @@ function MiniMaxAPIURLSelector({ value, onChange, onBlur }: IMiniMaxAPIURLSelect
 
 interface IThinkingLevelSelectorProps {
     miniMaxM4?: boolean
+    levels?: ThinkingLevel[]
+    defaultLevel?: ThinkingLevel
     value?: string
     onChange?: (value: string) => void
     onBlur?: () => void
 }
 
-function ThinkingLevelSelector({ value, onChange, onBlur, miniMaxM4 = false }: IThinkingLevelSelectorProps) {
+function ThinkingLevelSelector({
+    value,
+    onChange,
+    onBlur,
+    miniMaxM4 = false,
+    levels,
+    defaultLevel,
+}: IThinkingLevelSelectorProps) {
     const { t } = useTranslation()
+
+    if (levels && levels.length > 0) {
+        const fallbackDefault = defaultLevel ?? levels[0]
+        const displayValue = clampThinkingLevel(value, { levels, defaultLevel: fallbackDefault })
+        return (
+            <SegmentedControl<string>
+                aria-label={t('Thinking Level')}
+                value={displayValue}
+                onChange={(level) => {
+                    onChange?.(level)
+                    onBlur?.()
+                }}
+                onBlur={onBlur}
+                options={levels.map((level) => ({
+                    id: level,
+                    label: formatThinkingLevelLabel(level, t),
+                }))}
+            />
+        )
+    }
 
     return (
         <SegmentedControl<string>
@@ -788,6 +819,9 @@ interface APIModelSelectorProps {
     'currentProvider': Provider
     'provider': Provider
     'apiKey'?: string
+    'apiURL'?: string
+    'noModelsAPISupport'?: boolean
+    'onModelsLoaded'?: (models: IModel[]) => void
     'value'?: string
     'onChange'?: (value: string) => void
     'onBlur'?: () => void
@@ -806,6 +840,9 @@ export function APIModelSelector({
     currentProvider,
     provider,
     apiKey,
+    apiURL,
+    noModelsAPISupport,
+    onModelsLoaded,
     value,
     onChange,
     onBlur,
@@ -822,9 +859,36 @@ export function APIModelSelector({
     const [modelList, setModelList] = useState<'basic' | 'advanced'>('basic')
     const groupName = useId()
     const searchInput = useRef<HTMLInputElement>(null)
+    const lastRefreshFlagRef = useRef(0)
+    const onModelsLoadedRef = useRef(onModelsLoaded)
+    useEffect(() => {
+        onModelsLoadedRef.current = onModelsLoaded
+    }, [onModelsLoaded])
+
+    const hasApiURLProp = apiURL !== undefined
+    const trimmedApiURL = apiURL?.trim()
+    const validApiURL = trimmedApiURL && /^https?:\/\/.+/i.test(trimmedApiURL) ? trimmedApiURL : undefined
+    const validApiURLRef = useRef(validApiURL)
+    useEffect(() => {
+        validApiURLRef.current = validApiURL
+    }, [validApiURL])
+    const [debouncedApiURL, setDebouncedApiURL] = useState<string | undefined>(validApiURL)
+    useEffect(() => {
+        if (validApiURL === debouncedApiURL) {
+            return
+        }
+        if (!debouncedApiURL || !validApiURL) {
+            setDebouncedApiURL(validApiURL)
+            return
+        }
+        const timer = window.setTimeout(() => setDebouncedApiURL(validApiURL), 300)
+        return () => window.clearTimeout(timer)
+    }, [debouncedApiURL, validApiURL])
 
     useEffect(() => {
         let current = true
+        const isManualRefresh = refreshFlag !== lastRefreshFlagRef.current
+        lastRefreshFlagRef.current = refreshFlag
         setIsChatGPTNotLogin(false)
         setErrMsg('')
         setOptions([])
@@ -832,11 +896,19 @@ export function APIModelSelector({
         if (provider !== currentProvider) {
             return
         }
+        const activeApiURL = isManualRefresh ? validApiURLRef.current : debouncedApiURL
+        if (hasApiURLProp && !activeApiURL) {
+            return
+        }
         const engine = getEngine(provider)
         setIsLoading(true)
         ;(async () => {
             try {
-                const models = await engine.listModels(apiKey)
+                const models = await engine.listModels(apiKey, {
+                    forceRefresh: isManualRefresh,
+                    apiURL: activeApiURL,
+                    noModelsAPISupport,
+                })
                 if (!current) return
                 setOptions(
                     models.map((model: IModel) => ({
@@ -845,9 +917,11 @@ export function APIModelSelector({
                         description: model.description,
                     }))
                 )
+                onModelsLoadedRef.current?.(models)
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } catch (e: any) {
                 if (!current) return
+                onModelsLoadedRef.current?.([])
                 if (
                     provider === 'ChatGPT' &&
                     e.message &&
@@ -863,7 +937,7 @@ export function APIModelSelector({
         return () => {
             current = false
         }
-    }, [apiKey, currentProvider, provider, refreshFlag])
+    }, [apiKey, currentProvider, debouncedApiURL, hasApiURLProp, noModelsAPISupport, provider, refreshFlag])
 
     const [query, setQuery] = useState('')
     useEffect(() => {
@@ -1568,8 +1642,10 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
     const [actionProvider, setActionProvider] = useState<Provider | undefined>(undefined)
     const [actionModel, setActionModel] = useState<string | undefined>(undefined)
     const [isCustomModelName, setIsCustomModelName] = useState(false)
+    const [overrideThinking, setOverrideThinking] = useState(false)
     const [actionThinking, setActionThinking] = useState(false)
-    const [actionThinkingLevel, setActionThinkingLevel] = useState<string>('medium')
+    const [actionThinkingLevel, setActionThinkingLevel] = useState<ThinkingLevel>('medium')
+    const [actionModels, setActionModels] = useState<IModel[]>([])
 
     // When actions load, default to first action (or restore last selection)
     useEffect(() => {
@@ -1589,38 +1665,122 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
         const action = actions.find((a) => a.id === selectedActionId)
         setSelectedAction(action)
         if (action) {
-            const hasCustom = !!(action.provider || action.apiModel)
+            const hasThinkingOverride = action.thinking !== undefined || action.thinkingLevel !== undefined
+            const hasCustom = !!(action.provider || action.apiModel || hasThinkingOverride)
             setUseCustomModel(hasCustom)
             setActionProvider(action.provider || settings.provider)
             setActionModel(action.apiModel || '')
             setIsCustomModelName(false)
+            setOverrideThinking(hasThinkingOverride)
             setActionThinking(action.thinking ?? false)
             setActionThinkingLevel(action.thinkingLevel ?? 'medium')
         }
     }, [actions, selectedActionId, settings.provider])
 
+    const resolveActionClaudeSpec = useCallback(
+        (modelId: string | undefined) => {
+            const effectiveModel =
+                modelId && modelId !== CUSTOM_MODEL_ID
+                    ? modelId
+                    : settings.claudeAPIModel === CUSTOM_MODEL_ID
+                    ? settings.claudeCustomModelName ?? ''
+                    : settings.claudeAPIModel ?? ''
+            const caps = effectiveModel
+                ? actionModels.find((m) => m.id === effectiveModel)?.capabilities ??
+                  getCachedModelCapabilitiesSync('Claude', settings.claudeAPIURL, settings.claudeAPIKey, effectiveModel)
+                : undefined
+            return resolveModelThinkingSpec('Claude', effectiveModel, caps)
+        },
+        [
+            actionModels,
+            settings.claudeAPIKey,
+            settings.claudeAPIModel,
+            settings.claudeAPIURL,
+            settings.claudeCustomModelName,
+        ]
+    )
+
+    const actionClaudeSpec = useMemo(
+        () => (actionProvider === 'Claude' ? resolveActionClaudeSpec(actionModel) : undefined),
+        [actionModel, actionProvider, resolveActionClaudeSpec]
+    )
+
     const handleSave = useCallback(
-        async (provider?: Provider, model?: string, enabled?: boolean, thinking?: boolean, thinkingLevel?: string) => {
+        async (
+            provider?: Provider,
+            model?: string,
+            enabled?: boolean,
+            override?: boolean,
+            thinking?: boolean,
+            thinkingLevel?: ThinkingLevel
+        ) => {
             if (!selectedAction) return
             const shouldEnable = enabled !== undefined ? enabled : useCustomModel
-            if (shouldEnable) {
+            if (!shouldEnable) {
+                // Explicitly clear per-action overrides using null sentinels (survives MV3 JSON IPC)
                 await actionService.update(selectedAction, {
-                    provider: provider ?? actionProvider,
-                    apiModel: model ?? actionModel,
-                    thinking: thinking ?? actionThinking,
-                    thinkingLevel: (thinkingLevel ?? actionThinkingLevel) as 'low' | 'medium' | 'high',
+                    provider: null,
+                    apiModel: null,
+                    thinking: null,
+                    thinkingLevel: null,
                 })
-            } else {
-                // Explicitly clear per-action overrides
-                await actionService.update(selectedAction, {
-                    provider: undefined,
-                    apiModel: undefined,
-                    thinking: undefined,
-                    thinkingLevel: undefined,
-                })
+                return
             }
+            const nextProvider = provider ?? actionProvider
+            const nextModel = (model ?? actionModel)?.trim() || null
+            const nextOverride = override !== undefined ? override : overrideThinking
+            const nextThinking = thinking !== undefined ? thinking : actionThinking
+            const nextLevel = thinkingLevel !== undefined ? thinkingLevel : actionThinkingLevel
+
+            if (nextProvider !== 'Claude') {
+                await actionService.update(selectedAction, {
+                    provider: nextProvider,
+                    apiModel: nextModel,
+                    thinking: null,
+                    thinkingLevel: null,
+                })
+                return
+            }
+
+            const spec = resolveActionClaudeSpec(nextModel ?? undefined)
+            if (!nextOverride || !spec.supported) {
+                await actionService.update(selectedAction, {
+                    provider: nextProvider,
+                    apiModel: nextModel,
+                    thinking: null,
+                    thinkingLevel: null,
+                })
+                return
+            }
+
+            if (!nextThinking) {
+                await actionService.update(selectedAction, {
+                    provider: nextProvider,
+                    apiModel: nextModel,
+                    thinking: false,
+                    thinkingLevel: null,
+                })
+                return
+            }
+
+            const clamped = clampThinkingLevel(nextLevel, spec)
+            await actionService.update(selectedAction, {
+                provider: nextProvider,
+                apiModel: nextModel,
+                thinking: true,
+                thinkingLevel: spec.levels.length > 1 ? clamped : null,
+            })
         },
-        [selectedAction, useCustomModel, actionProvider, actionModel, actionThinking, actionThinkingLevel]
+        [
+            selectedAction,
+            useCustomModel,
+            actionProvider,
+            actionModel,
+            overrideThinking,
+            actionThinking,
+            actionThinkingLevel,
+            resolveActionClaudeSpec,
+        ]
     )
 
     const actionOptions = useMemo(() => {
@@ -1672,7 +1832,11 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                     onChange={(provider) => {
                                         setActionProvider(provider)
                                         setActionModel('')
-                                        handleSave(provider, '', true)
+                                        setActionModels([])
+                                        if (provider !== 'Claude') {
+                                            setOverrideThinking(false)
+                                        }
+                                        handleSave(provider, '', true, provider === 'Claude' ? overrideThinking : false)
                                     }}
                                 />
                             </SettingsRow>
@@ -1681,6 +1845,8 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                     currentProvider={actionProvider || settings.provider}
                                     provider={actionProvider || settings.provider}
                                     apiKey={apiKey}
+                                    apiURL={actionProvider === 'Claude' ? settings.claudeAPIURL : undefined}
+                                    onModelsLoaded={setActionModels}
                                     value={isCustomModelName ? CUSTOM_MODEL_ID : actionModel}
                                     onChange={(model) => {
                                         if (model === CUSTOM_MODEL_ID) {
@@ -1710,34 +1876,75 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                     />
                                 </SettingsRow>
                             )}
-                            {actionProvider === 'Claude' && (
+                            {actionProvider === 'Claude' && actionClaudeSpec?.supported && (
                                 <>
-                                    <SettingsRow label={t('Enable Extended Thinking')} compact>
+                                    <SettingsRow label={t('Override thinking settings')} compact>
                                         <Checkbox
-                                            checked={actionThinking}
+                                            checked={overrideThinking}
                                             onChange={(e) => {
                                                 const checked = (e.target as HTMLInputElement).checked
-                                                setActionThinking(checked)
+                                                setOverrideThinking(checked)
                                                 handleSave(
                                                     actionProvider,
                                                     actionModel,
                                                     true,
                                                     checked,
+                                                    actionThinking,
                                                     actionThinkingLevel
                                                 )
                                             }}
                                         />
                                     </SettingsRow>
-                                    {actionThinking && (
-                                        <SettingsRow label={t('Thinking Level')}>
-                                            <ThinkingLevelSelector
-                                                value={actionThinkingLevel}
-                                                onChange={(level) => {
-                                                    setActionThinkingLevel(level)
-                                                    handleSave(actionProvider, actionModel, true, actionThinking, level)
-                                                }}
-                                            />
-                                        </SettingsRow>
+                                    {overrideThinking && (
+                                        <>
+                                            <SettingsRow
+                                                label={t('Enable Thinking')}
+                                                compact
+                                                caption={
+                                                    !actionClaudeSpec.canDisable && !actionThinking
+                                                        ? t(
+                                                              'This model always thinks; when disabled, the lowest effort level is used.'
+                                                          )
+                                                        : undefined
+                                                }
+                                            >
+                                                <Checkbox
+                                                    checked={actionThinking}
+                                                    onChange={(e) => {
+                                                        const checked = (e.target as HTMLInputElement).checked
+                                                        setActionThinking(checked)
+                                                        handleSave(
+                                                            actionProvider,
+                                                            actionModel,
+                                                            true,
+                                                            true,
+                                                            checked,
+                                                            actionThinkingLevel
+                                                        )
+                                                    }}
+                                                />
+                                            </SettingsRow>
+                                            {actionThinking && actionClaudeSpec.levels.length > 1 && (
+                                                <SettingsRow label={t('Thinking Level')}>
+                                                    <ThinkingLevelSelector
+                                                        levels={actionClaudeSpec.levels}
+                                                        defaultLevel={actionClaudeSpec.defaultLevel}
+                                                        value={actionThinkingLevel}
+                                                        onChange={(level) => {
+                                                            setActionThinkingLevel(level)
+                                                            handleSave(
+                                                                actionProvider,
+                                                                actionModel,
+                                                                true,
+                                                                true,
+                                                                actionThinking,
+                                                                level
+                                                            )
+                                                        }}
+                                                    />
+                                                </SettingsRow>
+                                            )}
+                                        </>
                                     )}
                                 </>
                             )}
@@ -1876,6 +2083,21 @@ export function InnerSettings({
     const { settings, setSettings } = useSettings()
     const [values, setValues] = useState<ISettings>(settings)
     const isMiniMaxM4 = values.provider === 'MiniMax' && values.miniMaxAPIModel === 'MiniMax-M4'
+    const isManagedThinkingProvider = values.provider === 'Claude'
+    const [claudeModels, setClaudeModels] = useState<IModel[]>([])
+    const effectiveClaudeModel =
+        values.claudeAPIModel === CUSTOM_MODEL_ID ? values.claudeCustomModelName ?? '' : values.claudeAPIModel ?? ''
+    const claudeModelCaps = useMemo(() => {
+        if (!effectiveClaudeModel) return undefined
+        return (
+            claudeModels.find((m) => m.id === effectiveClaudeModel)?.capabilities ??
+            getCachedModelCapabilitiesSync('Claude', values.claudeAPIURL, values.claudeAPIKey, effectiveClaudeModel)
+        )
+    }, [claudeModels, effectiveClaudeModel, values.claudeAPIKey, values.claudeAPIURL])
+    const claudeThinkingSpec = useMemo(
+        () => resolveModelThinkingSpec('Claude', effectiveClaudeModel, claudeModelCaps),
+        [claudeModelCaps, effectiveClaudeModel]
+    )
     const [prevValues, setPrevValues] = useState<ISettings>(values)
 
     const valuesRef = useRef(values)
@@ -2948,6 +3170,8 @@ export function InnerSettings({
                                         provider='Claude'
                                         currentProvider={values.provider}
                                         apiKey={values.claudeAPIKey}
+                                        apiURL={values.claudeAPIURL}
+                                        onModelsLoaded={setClaudeModels}
                                         onBlur={onBlur}
                                     />
                                 </FormItem>
@@ -2964,18 +3188,6 @@ export function InnerSettings({
                                         }
                                     >
                                         <Input autoComplete='off' size='compact' />
-                                    </FormItem>
-                                </div>
-                                <FormItem compact name='claudeThinking' label={t('Enable Extended Thinking')}>
-                                    <MyCheckbox onBlur={onBlur} />
-                                </FormItem>
-                                <div
-                                    style={{
-                                        display: values.claudeThinking ? 'block' : 'none',
-                                    }}
-                                >
-                                    <FormItem name='claudeThinkingLevel' label={t('Thinking Level')}>
-                                        <ThinkingLevelSelector onBlur={onBlur} />
                                     </FormItem>
                                 </div>
                                 <FormItem
@@ -3692,7 +3904,11 @@ export function InnerSettings({
                                     />
                                 </FormItem>
                             </div>
-                            {!isMiniMaxM4 && (
+                            <div
+                                style={{
+                                    display: !isMiniMaxM4 && !isManagedThinkingProvider ? 'block' : 'none',
+                                }}
+                            >
                                 <FormItem
                                     compact
                                     name='thinkingEnabled'
@@ -3703,7 +3919,49 @@ export function InnerSettings({
                                 >
                                     <MyCheckbox onBlur={onBlur} />
                                 </FormItem>
-                            )}
+                            </div>
+                            <div
+                                style={{
+                                    display:
+                                        isManagedThinkingProvider && claudeThinkingSpec.supported ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    compact
+                                    name='claudeThinking'
+                                    label={t('Enable Thinking')}
+                                    caption={
+                                        !claudeThinkingSpec.canDisable && !values.claudeThinking
+                                            ? t(
+                                                  'This model always thinks; when disabled, the lowest effort level is used.'
+                                              )
+                                            : t(
+                                                  'Disable thinking for faster translations. Reasoning models think by default, which significantly slows down simple tasks.'
+                                              )
+                                    }
+                                >
+                                    <MyCheckbox onBlur={onBlur} />
+                                </FormItem>
+                                <div
+                                    style={{
+                                        display:
+                                            isManagedThinkingProvider &&
+                                            claudeThinkingSpec.supported &&
+                                            values.claudeThinking &&
+                                            claudeThinkingSpec.levels.length > 1
+                                                ? 'block'
+                                                : 'none',
+                                    }}
+                                >
+                                    <FormItem name='claudeThinkingLevel' label={t('Thinking Level')}>
+                                        <ThinkingLevelSelector
+                                            levels={claudeThinkingSpec.levels}
+                                            defaultLevel={claudeThinkingSpec.defaultLevel}
+                                            onBlur={onBlur}
+                                        />
+                                    </FormItem>
+                                </div>
+                            </div>
                         </SettingsGroup>
                         <SettingsGroup title={t('Translation preferences')} hidden={activeTab !== 'general'}>
                             <FormItem name='defaultTranslateMode' label={t('Default Action')}>

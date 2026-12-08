@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate, TranslateQuery } from './translate'
 import { getEngine } from './engines'
+import { getSettings } from './utils'
 import type { Action } from './internal-services/db'
 
 vi.mock('./engines', () => ({
@@ -33,10 +34,49 @@ describe('translate custom action prompts', () => {
     })
 
     it('inserts the text into ${text} as is, even with $ replacement patterns', async () => {
+        vi.mocked(getSettings).mockResolvedValue({ provider: 'OpenAI' } as never)
         const text = "price $$5 and $& and $` and $' and $1"
         await translate(createQuery(text, { rolePrompt: 'Role: ${text}', commandPrompt: 'Command: ${text}' }))
         const req = sendMessage.mock.calls[0][0]
         expect(req.rolePrompt).toBe(`Role: ${text}`)
         expect(req.commandPrompt).toBe(`Command: ${text}`)
+    })
+
+    it('passes resolved Claude thinkingEnabled and thinkingLevel from settings and per-action overrides', async () => {
+        vi.mocked(getSettings).mockResolvedValue({
+            provider: 'Claude',
+            claudeThinking: true,
+            claudeThinkingLevel: 'xhigh',
+        } as never)
+
+        // Inherit global Claude thinking settings
+        await translate(createQuery('hello', {}))
+        expect(sendMessage.mock.calls[0][0]).toMatchObject({
+            thinkingEnabled: true,
+            thinkingLevel: 'xhigh',
+        })
+
+        // Explicit per-action OFF override takes precedence over global claudeThinking: true
+        await translate(createQuery('hello', { thinking: false }))
+        expect(sendMessage.mock.calls[1][0]).toMatchObject({
+            thinkingEnabled: false,
+            thinkingLevel: 'xhigh',
+        })
+
+        // Explicit per-action dynamic tier override
+        await translate(createQuery('hello', { thinking: true, thinkingLevel: 'ultra' }))
+        expect(sendMessage.mock.calls[2][0]).toMatchObject({
+            thinkingEnabled: true,
+            thinkingLevel: 'ultra',
+        })
+
+        // Leave thinkingLevel undefined when neither action nor settings specifies it so engine uses model defaultLevel
+        vi.mocked(getSettings).mockResolvedValue({
+            provider: 'Claude',
+            claudeThinking: true,
+        } as never)
+        await translate(createQuery('hello', {}))
+        expect(sendMessage.mock.calls[3][0].thinkingEnabled).toBe(true)
+        expect(sendMessage.mock.calls[3][0].thinkingLevel).toBeUndefined()
     })
 })
