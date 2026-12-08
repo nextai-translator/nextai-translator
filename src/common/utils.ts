@@ -192,13 +192,13 @@ export async function getSettings(): Promise<ISettings> {
     if (!settings.liteLLMAPIURL) {
         settings.liteLLMAPIURL = 'http://localhost:4000'
     }
-    if (!settings.claudeAPIURL) {
+    if (!settings.claudeAPIURL?.trim()) {
         settings.claudeAPIURL = 'https://api.anthropic.com'
     }
     if (!settings.claudeAPIURLPath) {
         settings.claudeAPIURLPath = '/v1/messages'
     }
-    if (!settings.geminiAPIURL) {
+    if (!settings.geminiAPIURL?.trim()) {
         settings.geminiAPIURL = defaultGeminiAPIURL
     }
     if (settings.fontSize === undefined || settings.fontSize === null) {

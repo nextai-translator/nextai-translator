@@ -48,3 +48,35 @@ describe('default OpenAI model (#1963)', () => {
         expect((await getSettings()).apiModel).toBe('gpt-5-mini')
     })
 })
+
+describe('default provider API URL normalization', () => {
+    beforeEach(() => {
+        for (const key of Object.keys(stored)) {
+            delete stored[key]
+        }
+    })
+
+    it('defaults empty or whitespace-only claudeAPIURL and geminiAPIURL to official endpoints', async () => {
+        Object.assign(stored, { claudeAPIURL: '   ', geminiAPIURL: '' })
+        const settings = await getSettings()
+        expect(settings.claudeAPIURL).toBe('https://api.anthropic.com')
+        expect(settings.geminiAPIURL).toBe('https://generativelanguage.googleapis.com')
+    })
+
+    it('defaults whitespace-only geminiAPIURL and empty claudeAPIURL to official endpoints', async () => {
+        Object.assign(stored, { claudeAPIURL: '', geminiAPIURL: '  \t ' })
+        const settings = await getSettings()
+        expect(settings.claudeAPIURL).toBe('https://api.anthropic.com')
+        expect(settings.geminiAPIURL).toBe('https://generativelanguage.googleapis.com')
+    })
+
+    it('preserves configured custom claudeAPIURL and geminiAPIURL values', async () => {
+        Object.assign(stored, {
+            claudeAPIURL: 'https://claude-proxy.example.com',
+            geminiAPIURL: 'https://gemini-proxy.example.com',
+        })
+        const settings = await getSettings()
+        expect(settings.claudeAPIURL).toBe('https://claude-proxy.example.com')
+        expect(settings.geminiAPIURL).toBe('https://gemini-proxy.example.com')
+    })
+})

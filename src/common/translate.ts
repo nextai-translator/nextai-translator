@@ -4,6 +4,8 @@ import { getLangConfig, getLangName, LangCode } from '../common/lang'
 import { Action } from './internal-services/db'
 import { codeBlock, oneLine, oneLineTrim } from 'common-tags'
 import { getEngine } from './engines'
+import type { ThinkingLevel } from './engines/interfaces'
+import { resolveActionThinking } from './engines/model-capabilities'
 import { getSettings } from './utils'
 import { ensurePerfTrace, markPerf, setPerfMeta } from './perf'
 
@@ -64,18 +66,6 @@ export const isAWord = (langCode: string, text: string) => {
     const segmenter = new Segmenter(langCode, { granularity: 'word' })
     const iterator = segmenter.segment(text)[Symbol.iterator]()
     return iterator.next().value?.segment === text
-}
-
-function getThinkingBudget(level: string): number {
-    switch (level) {
-        case 'low':
-            return 5000
-        case 'high':
-            return 20000
-        case 'medium':
-        default:
-            return 10000
-    }
 }
 
 export class QuoteProcessor {
@@ -206,7 +196,16 @@ export class QuoteProcessor {
 
 const chineseLangCodes = ['zh-Hans', 'zh-Hant', 'lzh', 'yue', 'jdbhw', 'xdbhw']
 
+function createAbortError(): Error {
+    const err = new Error('The operation was aborted.')
+    err.name = 'AbortError'
+    return err
+}
+
 export async function translate(query: TranslateQuery) {
+    if (query.signal.aborted) {
+        throw createAbortError()
+    }
     // The UI usually opens the trace before calling us; when a caller does not
     // (extension popup, writing window, userscript) we start it here so every
     // translation produces a latency breakdown.
@@ -419,22 +418,32 @@ If you understand, say "yes", and then we will begin.`
     markPerf('prompt')
 
     const settings = await getSettings()
+    if (query.signal.aborted) {
+        throw createAbortError()
+    }
     markPerf('settings')
 
     // Use per-action provider/model if configured, otherwise fall back to global settings
     const effectiveProvider = (query.mode !== 'big-bang' && query.action?.provider) || settings.provider
     const effectiveModel = query.mode !== 'big-bang' ? query.action?.apiModel : undefined
 
-    // Resolve Claude thinking settings
-    let thinkingBudget: number | undefined
+    // Resolve managed thinking settings (Claude, Gemini)
+    let thinkingEnabled: boolean | undefined
+    let thinkingLevel: ThinkingLevel | undefined
     if (effectiveProvider === 'Claude') {
-        const actionThinking = query.mode !== 'big-bang' ? query.action?.thinking : undefined
-        const actionThinkingLevel = query.mode !== 'big-bang' ? query.action?.thinkingLevel : undefined
-        const isThinking = actionThinking ?? settings.claudeThinking
-        const thinkingLevel = actionThinkingLevel ?? settings.claudeThinkingLevel ?? 'medium'
-        if (isThinking) {
-            thinkingBudget = getThinkingBudget(thinkingLevel)
-        }
+        const actionThinking = resolveActionThinking(
+            query.mode !== 'big-bang' ? query.action : undefined,
+            effectiveProvider
+        )
+        thinkingEnabled = actionThinking.thinkingEnabled ?? settings.claudeThinking ?? false
+        thinkingLevel = actionThinking.thinkingLevel ?? settings.claudeThinkingLevel
+    } else if (effectiveProvider === 'Gemini') {
+        const actionThinking = resolveActionThinking(
+            query.mode !== 'big-bang' ? query.action : undefined,
+            effectiveProvider
+        )
+        thinkingEnabled = actionThinking.thinkingEnabled ?? settings.thinkingEnabled ?? false
+        thinkingLevel = actionThinking.thinkingLevel ?? settings.geminiThinkingLevel
     }
 
     const engine = getEngine(effectiveProvider)
@@ -445,7 +454,8 @@ If you understand, say "yes", and then we will begin.`
         rolePrompt,
         commandPrompt,
         modelOverride: effectiveModel,
-        thinkingBudget,
+        thinkingEnabled,
+        thinkingLevel,
         onMessage: async (message) => {
             await query.onMessage({ ...message, isWordMode })
         },

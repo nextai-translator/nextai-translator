@@ -31,6 +31,7 @@ import { ErrorBoundary } from 'react-error-boundary'
 import { ErrorFallback } from '../components/ErrorFallback'
 import {
     defaultAPIURL,
+    defaultGeminiAPIURL,
     exportToCsv,
     isDesktopApp,
     isTauri,
@@ -41,6 +42,14 @@ import {
     isMacOS,
 } from '../utils'
 import { beginPerfTrace, finishPerfTrace, markPerfOnce } from '../perf'
+import { CUSTOM_MODEL_ID } from '../constants'
+import { getCachedModelCapabilitiesSync } from '../engines/model-cache'
+import {
+    buildTranslationThinkingCacheKey,
+    normalizeModelId,
+    resolveActionThinking,
+    resolveModelThinkingSpec,
+} from '../engines/model-capabilities'
 import { InnerSettings } from './Settings'
 import { containerID, popupCardInnerContainerId, zIndex } from '../../browser-extension/content_script/consts'
 import Dropzone from 'react-dropzone'
@@ -696,6 +705,43 @@ interface INavigationEntry {
     engineModel?: string
 }
 
+const DEFAULT_CLAUDE_API_URL = 'https://api.anthropic.com'
+
+function shouldShowThinkingBadge(action: Action | undefined, settings: ISettings): boolean {
+    const effectiveProvider = action?.provider || settings.provider
+    if (effectiveProvider === 'Claude') {
+        const effectiveModel =
+            action?.apiModel ||
+            (settings.claudeAPIModel === CUSTOM_MODEL_ID
+                ? settings.claudeCustomModelName ?? ''
+                : settings.claudeAPIModel ?? '')
+        const claudeApiUrl = settings.claudeAPIURL?.trim() || DEFAULT_CLAUDE_API_URL
+        const cachedCaps = effectiveModel
+            ? getCachedModelCapabilitiesSync('Claude', claudeApiUrl, settings.claudeAPIKey, effectiveModel)
+            : undefined
+        const spec = resolveModelThinkingSpec('Claude', effectiveModel, cachedCaps)
+        if (!spec.supported) {
+            return false
+        }
+        const actionThinking = resolveActionThinking(action, 'Claude')
+        return Boolean(actionThinking.thinkingEnabled ?? settings.claudeThinking)
+    }
+    if (effectiveProvider === 'Gemini') {
+        const effectiveModel = normalizeModelId(action?.apiModel || settings.geminiAPIModel || '')
+        const geminiApiUrl = settings.geminiAPIURL?.trim() || defaultGeminiAPIURL
+        const cachedCaps = effectiveModel
+            ? getCachedModelCapabilitiesSync('Gemini', geminiApiUrl, settings.geminiAPIKey, effectiveModel)
+            : undefined
+        const spec = resolveModelThinkingSpec('Gemini', effectiveModel, cachedCaps)
+        if (!spec.supported) {
+            return false
+        }
+        const actionThinking = resolveActionThinking(action, 'Gemini')
+        return Boolean(actionThinking.thinkingEnabled ?? settings.thinkingEnabled)
+    }
+    return false
+}
+
 export function Translator(props: ITranslatorProps) {
     const { theme } = useTheme()
 
@@ -799,6 +845,10 @@ function InnerTranslator(props: IInnerTranslatorProps) {
     const [showWordbookButtons, setShowWordbookButtons] = useState(false)
     const { t, i18n } = useTranslation()
     const { settings } = useSettings()
+    const settingsRef = useRef(settings)
+    useEffect(() => {
+        settingsRef.current = settings
+    }, [settings])
 
     useEffect(() => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1528,8 +1578,8 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                             actionId: translateDeps.action.id,
                             actionName: translateDeps.action.name,
                             actionMode: translateDeps.action.mode,
-                            provider: translateDeps.provider ?? settings.provider,
-                            engineModel: translateDeps.engineModel ?? settings.apiModel,
+                            provider: translateDeps.provider ?? settingsRef.current.provider,
+                            engineModel: translateDeps.engineModel ?? settingsRef.current.apiModel,
                             wordMode: isWordModeRef.current,
                             tokenCount,
                         })
@@ -1559,7 +1609,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                 // slow?" question is answered by data instead of guesses.
                 activeTrace = beginPerfTrace('translate', {
                     mode: actionMode,
-                    provider: translateDeps.provider ?? settings.provider,
+                    provider: action.provider || translateDeps.provider || settingsRef.current.provider,
                     target: translateDeps.targetLang,
                     chars: text.length,
                 })
@@ -1601,11 +1651,38 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                 }
             }
             beforeTranslate()
-            const cachedKey = `translate:${translateDeps.provider ?? ''}:${translateDeps.engineModel ?? ''}:${
-                action.id
-            }:${action.rolePrompt}:${action.commandPrompt}:${
-                action.outputRenderingFormat
-            }:${sourceLang}:${targetLang}:${text}:${selectedWord}:${translationFlag}`
+            const currentSettings = settingsRef.current
+            const effectiveProvider = action.provider || translateDeps.provider || currentSettings.provider
+            const resolveGlobalModelForProvider = (provider: Provider): string => {
+                if (provider === 'Claude') {
+                    return currentSettings.claudeAPIModel === CUSTOM_MODEL_ID
+                        ? currentSettings.claudeCustomModelName ?? ''
+                        : currentSettings.claudeAPIModel ?? ''
+                }
+                if (provider === 'Gemini') {
+                    return normalizeModelId(currentSettings.geminiAPIModel ?? '')
+                }
+                if (provider === 'MiniMax') {
+                    return currentSettings.miniMaxAPIModel ?? ''
+                }
+                return ''
+            }
+            const effectiveModel = action.apiModel
+                ? effectiveProvider === 'Gemini'
+                    ? normalizeModelId(action.apiModel)
+                    : action.apiModel
+                : action.provider && action.provider !== translateDeps.provider
+                ? resolveGlobalModelForProvider(action.provider)
+                : effectiveProvider === 'Gemini'
+                ? normalizeModelId(translateDeps.engineModel ?? '')
+                : translateDeps.engineModel ?? ''
+            const thinkingCacheKey = buildTranslationThinkingCacheKey(
+                action,
+                effectiveProvider,
+                effectiveModel,
+                currentSettings
+            )
+            const cachedKey = `translate:${effectiveProvider}:${effectiveModel}:${thinkingCacheKey}:${action.id}:${action.rolePrompt}:${action.commandPrompt}:${action.outputRenderingFormat}:${sourceLang}:${targetLang}:${text}:${selectedWord}:${translationFlag}`
             const cachedValue = cache.get(cachedKey)
             if (cachedValue) {
                 const cachedText = cachedValue as string
@@ -3600,9 +3677,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                             </div>
                             {(activateAction?.apiModel || translateDeps.engineModel) &&
                                 ` ${activateAction?.apiModel || translateDeps.engineModel}`}
-                            {(activateAction?.provider || settings.provider) === 'Claude' &&
-                                (activateAction?.thinking ?? settings.claudeThinking) &&
-                                ' · Thinking Mode'}
+                            {shouldShowThinkingBadge(activateAction, settings) && ' · Thinking Mode'}
                         </div>
                     )}
                     {!showSettings && (

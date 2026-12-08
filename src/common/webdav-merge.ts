@@ -33,6 +33,7 @@ export const webdavSettingKeys = [
     'geminiAPIURL',
     'geminiAPIKey',
     'geminiAPIModel',
+    'geminiThinkingLevel',
     'autoTranslate',
     'defaultTargetLanguage',
     'writingTargetLanguage',

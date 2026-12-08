@@ -279,5 +279,8 @@
     "Model list": "Model list",
     "Search or enter a model ID": "Search or enter a model ID",
     "Refresh models": "Refresh models",
-    "Use {{model}}": "Use {{model}}"
+    "Use {{model}}": "Use {{model}}",
+    "Minimal": "Minimal",
+    "Override thinking settings": "Override thinking settings",
+    "This model always thinks; when disabled, the lowest effort level is used.": "This model always thinks; when disabled, the lowest effort level is used."
 }

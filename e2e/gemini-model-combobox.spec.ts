@@ -20,6 +20,9 @@ test('Gemini models appear after switching providers', async ({ page, extensionI
     await keyInput.fill(geminiKey!)
 
     const modelGroup = page.getByRole('radiogroup', { name: 'API Model', exact: true })
-    await expect(modelGroup.getByRole('radio', { name: /Gemini 2.5 Flash/ }).first()).toBeVisible({ timeout: 15000 })
-    expect(await modelGroup.getByRole('radio').count()).toBeGreaterThan(30)
+    await expect(modelGroup.getByRole('radio', { name: /Gemini/i }).first()).toBeVisible({ timeout: 15000 })
+    expect(await modelGroup.getByRole('radio').count()).toBeGreaterThan(3)
+    await expect(modelGroup.getByRole('radio', { name: /\b(?:tts|embedding|imagen|veo)\b|gemini-2\.0/i })).toHaveCount(
+        0
+    )
 })

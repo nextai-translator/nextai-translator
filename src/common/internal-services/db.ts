@@ -2,6 +2,7 @@ import Dexie, { Table } from 'dexie'
 import { TranslateMode } from '../translate'
 import { LangCode } from '../lang'
 import { Provider } from '../engines'
+import type { ThinkingLevel } from '../engines/interfaces'
 import type { WebDAVSyncState } from '../webdav-schedule'
 
 export interface VocabularyItem {
@@ -28,7 +29,7 @@ export interface Action {
     provider?: Provider
     apiModel?: string
     thinking?: boolean
-    thinkingLevel?: 'low' | 'medium' | 'high'
+    thinkingLevel?: ThinkingLevel
     updatedAt: string
     createdAt: string
 }

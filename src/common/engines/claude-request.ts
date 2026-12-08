@@ -25,11 +25,3 @@ export function isAdaptiveThinkingOnly(model: string): boolean {
     // the numbered Fable and Mythos models begin at 5.
     return major > 4 || (major === 4 && minor >= 7)
 }
-
-/** The thinking levels arrive as budgets: 5000, 10000 and 20000 tokens (getThinkingBudget in translate.ts). */
-export function effortForThinkingBudget(thinkingBudget: number): 'low' | 'medium' | 'high' {
-    if (thinkingBudget <= 5000) {
-        return 'low'
-    }
-    return thinkingBudget >= 20000 ? 'high' : 'medium'
-}
