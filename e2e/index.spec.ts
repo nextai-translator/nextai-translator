@@ -52,6 +52,35 @@ test('options page should be opened', async ({ page, extensionId }) => {
     await expect(page.getByTestId('settings-container')).toBeVisible()
 })
 
+test('clears a saved API key when the input loses focus', async ({ page, extensionId }) => {
+    await page.goto(getOptionsPageUrl(extensionId))
+    await page.evaluate(
+        () =>
+            new Promise<void>((resolve) =>
+                chrome.storage.sync.set({ apiKeys: 'test-only', noModelsAPISupport: true }, resolve)
+            )
+    )
+    await page.reload()
+    await expect(page.getByTestId('settings-container')).toBeVisible()
+
+    const apiKey = page.locator('input[type="password"]:visible')
+    await expect(apiKey).toHaveValue('test-only')
+    await apiKey.fill('')
+    await apiKey.blur()
+    await expect
+        .poll(() =>
+            page.evaluate(
+                () =>
+                    new Promise((resolve) => {
+                        chrome.storage.sync.get('apiKeys', ({ apiKeys }) => resolve(apiKeys))
+                    })
+            )
+        )
+        .toBe('')
+    await page.reload()
+    await expect(apiKey).toHaveValue('')
+})
+
 test('Chinese settings tabs stay on one line and shortcut recorders fit their rows', async ({ page, extensionId }) => {
     await page.addInitScript(() => {
         Object.defineProperty(navigator, 'languages', { get: () => ['zh-Hans'] })

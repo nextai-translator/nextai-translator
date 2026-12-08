@@ -2069,7 +2069,7 @@ export function InnerSettings({
     )
 
     const onBlur = useCallback(async () => {
-        if (values.apiKeys && !_.isEqual(values, prevValues)) {
+        if (!_.isEqual(values, prevValues)) {
             const saved = await saveFormSettings(values, values)
             if (!showWebDAV) setPrevValues(saved)
         }
