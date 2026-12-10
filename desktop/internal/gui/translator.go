@@ -970,12 +970,6 @@ func noteLine(c *ui.Context, p palette, key string, size float32, before, label,
 // the rest of the content's box, at least 96 tall, and the translation
 // scrolls inside it, over the buttons that act on it.
 func (a *App) answer(c *ui.Context, p palette, s settings.Settings) {
-	// The window's own colour, outlined by a hairline, as the Tauri app
-	// has it; the padding is a pixel less on each side, for the border.
-	line := ui.RGBA(0, 0, 0, .08)
-	if p.dark {
-		line = ui.RGBA(255, 255, 255, .1)
-	}
 	// The Tauri app lays the translation out in the direction of the
 	// source language (Translator.tsx's translatedLanguageDirection), and
 	// the input left to right whatever its language.
@@ -983,10 +977,11 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings) {
 	if lang.Get(a.inputLang()).RTL {
 		dir = ui.RightToLeft
 	}
-	// Its padding is 21 at the top, under the border, where the
-	// translation's box goes 14 up into it.
+	// It has the window's own colour and no outline, as the Tauri app
+	// has it. Its padding is 22 at the top, where the translation's box
+	// goes 14 up into it.
 	plainText(ui.Column(c.Key("answer"))).Basis(96).Grow(1).Shrink(0).MinHeight(96).Margin(0, 18, 12, 18).
-		Padding(7, 5, 5, 13).Radius(10).Border(1, line).Direction(dir).Children(func() {
+		Padding(8, 6, 6, 14).Direction(dir).Children(func() {
 		word, emoji := a.status()
 		pillBg, pillFg := p.pill, p.secondary
 		if a.tr.err != "" {
