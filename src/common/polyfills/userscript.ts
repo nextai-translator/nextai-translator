@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { createAbortError, throwIfAborted } from '../abort'
 import { IBrowser } from '../types'
 
 class BrowserStorageSync {
@@ -81,9 +82,10 @@ async function getStreamText(stream: ReadableStream) {
 }
 
 export async function userscriptFetch(url: string, { body, headers, method, signal }: RequestInit): Promise<Response> {
+    throwIfAborted(signal)
     // eslint-disable-next-line camelcase
     const isSupportStreaming = (GM_xmlhttpRequest as any)?.RESPONSE_TYPE_STREAM === 'stream' ? true : false
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const handle = GM_xmlhttpRequest({
             url,
             data: body as string,
@@ -120,6 +122,7 @@ export async function userscriptFetch(url: string, { body, headers, method, sign
         })
         signal?.addEventListener('abort', () => {
             handle.abort()
+            reject(createAbortError())
         })
     })
 }

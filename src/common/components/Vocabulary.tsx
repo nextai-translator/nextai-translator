@@ -311,19 +311,22 @@ const Vocabulary = (props: IVocabularyProps) => {
         controlRef.current.abort()
         controlRef.current = new AbortController()
         const { signal } = controlRef.current
-        const frequentWords = await vocabularyService.listFrequencyItems(MAX_WORDS)
-        const frequentWordsArr = frequentWords.map((item: VocabularyItem) => item.word)
-        articleUsedWord.current = [...frequentWordsArr]
-        articleTxt.current = ''
-        const str = frequentWordsArr.join(',')
         try {
+            const frequentWords = await vocabularyService.listFrequencyItems(MAX_WORDS)
+            if (signal.aborted) {
+                return
+            }
+            const frequentWordsArr = frequentWords.map((item: VocabularyItem) => item.word)
+            articleUsedWord.current = [...frequentWordsArr]
+            articleTxt.current = ''
+            const str = frequentWordsArr.join(',')
             await translate({
                 mode: 'big-bang',
                 signal,
                 text: str,
                 articlePrompt: prompt || '',
                 onMessage: async (message) => {
-                    if (!message.content) {
+                    if (signal.aborted || !message.content) {
                         return
                     }
                     setArticle((e) => {
@@ -344,9 +347,15 @@ const Vocabulary = (props: IVocabularyProps) => {
                     })
                 },
                 onFinish: () => {
+                    if (signal.aborted) {
+                        return
+                    }
                     setIsLoading(false)
                 },
                 onError: (error) => {
+                    if (signal.aborted) {
+                        return
+                    }
                     setIsLoading(false)
                     toast(error, {
                         duration: 3000,
@@ -354,8 +363,17 @@ const Vocabulary = (props: IVocabularyProps) => {
                     })
                 },
             })
+        } catch (error) {
+            if (!signal.aborted) {
+                throw error
+            }
         } finally {
-            setIsLoading(false)
+            // Only the latest run clears the loading state. Not
+            // `!signal.aborted`: changing the article type aborts the run
+            // without starting a new one.
+            if (controlRef.current.signal === signal) {
+                setIsLoading(false)
+            }
         }
     }
 

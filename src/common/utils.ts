@@ -13,6 +13,7 @@ import {
 } from './openai-api-path'
 import { FetchStreamTimings, markPerf, recordPerfServerTimings } from './perf'
 import { settingKeys } from './settings-schema'
+import { createAbortError, throwIfAborted } from './abort'
 
 // Hotkeys used to be stored as 'ctrl-shift-y'; today they are 'ctrl+shift+y'.
 // Only convert the old separator, otherwise the '-' key in 'ctrl+-' becomes '+'.
@@ -437,6 +438,9 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
         }
     })
 
+    const { signal } = fetchOptions
+    throwIfAborted(signal)
+
     markPerf('dispatch')
 
     if (isTauri()) {
@@ -463,12 +467,17 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
         }
         return await new Promise<void>((resolve, reject) => {
             let isAborted = false
-            options.signal?.addEventListener('abort', () => {
+            let isDispatched = false
+            const onAbort = () => {
                 isAborted = true
                 unlisten?.()
-                reject()
-                emit('abort-fetch-stream', { id })
-            })
+                reject(createAbortError())
+                if (isDispatched) {
+                    emit('abort-fetch-stream', { id })
+                }
+            }
+            signal?.addEventListener('abort', onAbort)
+            track(() => signal?.removeEventListener('abort', onAbort))
             const statusListener = listen(
                 'fetch-stream-status-code',
                 (event: Event<{ id: string; status: number; timings?: FetchStreamTimings }>) => {
@@ -548,13 +557,14 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
             // an IPC round trip, and a fast provider (a local Ollama, a cached
             // completion) can answer faster than that - its first chunks were
             // dropped on the floor, so translations started mid-sentence.
-            Promise.all([statusListener, chunkListener])
-                .then(([unlistenStatus, unlistenChunk]) => {
-                    track(unlistenStatus)
-                    track(unlistenChunk)
+            // Tracked one by one: if one registration fails, the other still
+            // has to be released.
+            Promise.all([statusListener.then(track), chunkListener.then(track)])
+                .then(() => {
                     if (isAborted || cleanedUp) {
                         return
                     }
+                    isDispatched = true
                     return commands
                         .fetchStream(id, input, JSON.stringify(fetchOptions))
                         .catch((e) => {
@@ -569,20 +579,30 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
                         })
                 })
                 .catch((e) => {
+                    unlisten()
                     reject(e)
                 })
         })
     }
 
     const resp = await fetcher(input, fetchOptions)
+    throwIfAborted(signal)
     markPerf('headers')
     onStatusCode?.(resp.status)
     if (resp.status !== 200) {
-        onError(await resp.json())
+        const error = await resp.json()
+        throwIfAborted(signal)
+        onError(error)
         return
     }
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const reader = resp.body!.getReader()
+    // The fetcher may not end the body on abort; cancelling settles a pending
+    // read().
+    const onAbort = () => {
+        reader.cancel().catch(() => undefined)
+    }
+    signal?.addEventListener('abort', onAbort)
     // One decoder for the whole response, and `{ stream: true }` on every
     // chunk: a network chunk can end in the middle of a multi-byte character
     // (any CJK text hits this constantly), and decoding each chunk in
@@ -593,6 +613,7 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
         // eslint-disable-next-line no-constant-condition
         while (true) {
             const { done, value } = await reader.read()
+            throwIfAborted(signal)
             if (done) {
                 break
             }
@@ -612,6 +633,7 @@ export async function fetchSSE(input: string, options: FetchSSEOptions) {
             }
         }
     } finally {
+        signal?.removeEventListener('abort', onAbort)
         reader.releaseLock()
     }
 }

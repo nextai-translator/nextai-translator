@@ -1622,10 +1622,13 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                     detectFrom: sourceLang,
                     detectTo: targetLang,
                     onStatusCode: (statusCode) => {
+                        if (signal.aborted) {
+                            return
+                        }
                         setIsNotLogin(statusCode === 401 || statusCode === 403 || statusCode === 422)
                     },
                     onMessage: async (message) => {
-                        if (!message.content) {
+                        if (signal.aborted || !message.content) {
                             return
                         }
                         setIsWordMode(message.isWordMode)
@@ -1659,6 +1662,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         streamFlushTimerRef.current = window.setTimeout(flush, 120)
                     },
                     onFinish: (reason) => {
+                        if (signal.aborted) {
+                            return
+                        }
                         const pending = streamBufferRef.current
                         resetStreamBuffer()
                         afterTranslate(reason)
@@ -1671,14 +1677,17 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         finishTrace(reason)
                     },
                     onError: (error) => {
+                        if (signal.aborted) {
+                            return
+                        }
                         setActionStr('Error')
                         setErrorMessage(error)
                     },
                 })
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } catch (error: any) {
-                // if error is a AbortError then ignore this error
-                if (error.name === 'AbortError') {
+                // An aborted request is not an error.
+                if (signal.aborted || error?.name === 'AbortError') {
                     isStopped = true
                     finishTrace('aborted')
                     return
