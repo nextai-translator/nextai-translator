@@ -74,11 +74,15 @@ export class Azure extends AbstractOpenAI {
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    async getBaseRequestBody(): Promise<Record<string, any>> {
+    async getBaseRequestBody(modelParam?: string): Promise<Record<string, any>> {
         const settings = await getSettings()
-        const body = await super.getBaseRequestBody(settings.azureAPIModel)
+        // sendMessage passes the per-action model here. Reading only
+        // settings.azureAPIModel sent the saved model and its token limit
+        // parameter for every action.
+        const model = modelParam || settings.azureAPIModel
+        const body = await super.getBaseRequestBody(model)
 
-        if (usesMaxCompletionTokens(settings.azureAPIModel, settings.azureAPIURL)) {
+        if (usesMaxCompletionTokens(model, settings.azureAPIURL)) {
             return {
                 ...body,
                 max_completion_tokens: settings.azMaxWords,
