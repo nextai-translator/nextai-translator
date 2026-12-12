@@ -590,20 +590,16 @@ const useStyles = createUseStyles({
         paddingBottom: '42px',
         overflowY: 'auto',
     },
-    'desktopTranslatedPanel': (props: IThemedStyleProps) => ({
+    'desktopTranslatedPanel': {
         flex: '1 1 auto',
         minHeight: '96px',
         display: 'flex',
         flexDirection: 'column',
         margin: '0 18px 12px',
-        // The window's own colour, outlined by a hairline: a tinted fill
-        // read as a patch over the background. The padding is a pixel less
-        // on each side, for the border, so the translation stays in place.
-        padding: '21px 5px 5px 13px',
-        border: `1px solid ${props.themeType === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)'}`,
-        borderRadius: '10px',
-        background: 'transparent',
-    }),
+        // The window's own colour, with no outline: a tinted fill read as a
+        // patch over the background, and a border boxed the translation in.
+        padding: '22px 6px 6px 14px',
+    },
     'desktopTranslatedBody': {
         flex: '1 1 auto',
         minHeight: 0,
