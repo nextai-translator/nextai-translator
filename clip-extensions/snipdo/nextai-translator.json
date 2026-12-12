@@ -2,10 +2,12 @@
     "name": "NextAI Translator",
     "identifier": "xyz.yetone.apps.openai-translator.clip-extensions.snipdo",
     "icon": "icon.png",
+    "icon_colored": "icon_colored.png",
     "actions": [
         {
             "title": "NextAI Translator",
             "icon": "icon.png",
+            "icon_colored": "icon_colored.png",
             "powershellFile": "nextai-translator.ps1"
         }
     ]
