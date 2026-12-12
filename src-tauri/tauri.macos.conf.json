@@ -1,0 +1,7 @@
+{
+    "app": {
+        "trayIcon": {
+            "iconPath": "icons/tray-template.png"
+        }
+    }
+}
