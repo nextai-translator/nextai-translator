@@ -3,6 +3,7 @@ import { createUseStyles } from 'react-jss'
 import { Markdown } from './Markdown'
 import { SpinnerIcon } from './SpinnerIcon'
 import { IThemedStyleProps } from '../types'
+import { toCssFontFamily } from '../font-family'
 import { useTheme } from '../hooks/useTheme'
 import { useSettings } from '../hooks/useSettings'
 import { useTranslation } from 'react-i18next'
@@ -280,7 +281,10 @@ export function InlineLookup({
                     )}
                 </div>
             </div>
-            <div className={styles.resultArea} style={{ fontSize: settings.fontSize }}>
+            <div
+                className={styles.resultArea}
+                style={{ fontSize: settings.fontSize, fontFamily: toCssFontFamily(settings.fontFamily) }}
+            >
                 {isLoading && !translatedText ? (
                     <div className={styles.loadingContainer}>
                         <SpinnerIcon size={20} />
