@@ -33,6 +33,8 @@ import { OpenRouterIcon } from '@/common/components/icons/OpenRouterIcon'
 import { OpenRouter } from './openrouter'
 import { LiteLLMIcon } from '@/common/components/icons/LiteLLMIcon'
 import { LiteLLM } from './litellm'
+import { AtlasCloudIcon } from '@/common/components/icons/AtlasCloudIcon'
+import { AtlasCloud } from './atlascloud'
 
 import type { providers } from '../constants'
 
@@ -56,6 +58,7 @@ export const engineIcons: Record<Provider, IconType> = {
     TeamoRouter: TeamoRouterIcon,
     OpenRouter: OpenRouterIcon,
     LiteLLM: LiteLLMIcon,
+    AtlasCloud: AtlasCloudIcon,
 }
 
 export const providerToEngine: Record<Provider, { new (): IEngine }> = {
@@ -76,6 +79,7 @@ export const providerToEngine: Record<Provider, { new (): IEngine }> = {
     TeamoRouter: TeamoRouter,
     OpenRouter: OpenRouter,
     LiteLLM: LiteLLM,
+    AtlasCloud: AtlasCloud,
 }
 
 export function getEngine(provider: Provider): IEngine {
