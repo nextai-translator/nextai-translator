@@ -219,6 +219,8 @@
     "Controls the font size of the app interface (toolbar, menus, labels).": "يتحكم في حجم خط واجهة التطبيق (شريط الأدوات والقوائم والتسميات).",
     "Font family": "عائلة الخط",
     "UI font family": "عائلة خط الواجهة",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "اسم خط مثبَّت لمربع الإدخال ونص الترجمة. اتركه فارغًا لاستخدام الخط الافتراضي.",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "اسم خط مثبَّت لواجهة التطبيق. اتركه فارغًا لاستخدام الخط الافتراضي.",
     "Icon size": "حجم الأيقونات",
     "Window background blur": "تمويه خلفية النافذة",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "لنظام Windows 11 فقط. إذا فُعِّل تمويه خلفية النافذة، فيُرجى ضبط «السمة» على «حسب النظام»، لأنه لا يمكن حاليًا التبديل يدويًا بين الوضعين الفاتح والداكن عند تفعيل تمويه خلفية النافذة.",
