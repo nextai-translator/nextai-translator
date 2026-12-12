@@ -6,6 +6,7 @@ import { defaultAPIURL, defaultAPIURLPath, fetchSSE, getSettings } from '../util
 import { AbstractEngine } from './abstract-engine'
 import { IMessageRequest, IModel } from './interfaces'
 import { markPerf, setPerfMeta } from '../perf'
+import { throwIfAborted } from '../abort'
 import { readModelList } from './model-list'
 
 export abstract class AbstractOpenAI extends AbstractEngine {
@@ -248,6 +249,8 @@ export abstract class AbstractOpenAI extends AbstractEngine {
         }
         let finished = false // finished can be called twice because event.data is 1. "finish_reason":"stop"; 2. [DONE]
         let responsesHasStreamedText = false
+        // Before the perf marks, which go to whichever trace is active.
+        throwIfAborted(req.signal)
         // Every awaited call above is a phase of its own on the desktop build,
         // where each one used to be an IPC round trip plus a config file read.
         markPerf('request')
