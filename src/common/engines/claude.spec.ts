@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Claude } from './claude'
 import { isAdaptiveThinkingOnly } from './claude-request'
 import { fetchSSE, getSettings } from '../utils'
+import { beginPerfTrace, finishPerfTrace } from '../perf'
 
 vi.mock('../utils', () => {
     return {
@@ -166,5 +167,31 @@ describe('Claude', () => {
         expect(onMessage.mock.calls).toEqual([[{ content: '你好', role: '' }]])
         expect(onError).not.toHaveBeenCalled()
         expect(onFinished).toHaveBeenCalledWith('stop')
+    })
+
+    it('leaves the perf trace alone when aborted during the request setup', async () => {
+        vi.mocked(getSettings).mockResolvedValue({
+            claudeAPIModel: 'claude-haiku-5-5',
+            claudeAPIURL: 'https://api.anthropic.com',
+            claudeAPIURLPath: '/v1/messages',
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any)
+        const controller = new AbortController()
+        controller.abort()
+        const trace = beginPerfTrace('translate')
+
+        await expect(
+            new Claude().sendMessage({
+                rolePrompt: '',
+                commandPrompt: 'Translate hello to Chinese',
+                onMessage: vi.fn(),
+                onError: vi.fn(),
+                onFinished: vi.fn(),
+                signal: controller.signal,
+            })
+        ).rejects.toMatchObject({ name: 'AbortError' })
+        expect(trace.hasMark('request')).toBe(false)
+        expect(fetchSSE).not.toHaveBeenCalled()
+        finishPerfTrace('test', { silent: true })
     })
 })

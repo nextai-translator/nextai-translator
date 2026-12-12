@@ -22,12 +22,14 @@ import { type ReferenceElement } from '@floating-ui/dom'
 import InnerContainer from './InnerContainer'
 import TitleBar from './TitleBar'
 import { setExternalOriginalText } from '@/common/store'
+import { trackElementLanguage } from '@/common/document-language'
 
 interface PopupCard {
     element: HTMLDivElement
     root: Root
     pinned: boolean
     updateText: (text: string) => void
+    stopTrackingLanguage: () => void
 }
 
 let activePopup: PopupCard | null = null
@@ -58,6 +60,7 @@ function hidePopupCard() {
     if (activePopup) {
         speechSynthesis.cancel()
         activePopup.root.unmount()
+        activePopup.stopTrackingLanguage()
         activePopup = null
         document.getElementById(containerID)?.remove()
     }
@@ -99,6 +102,7 @@ async function showPopupCard(reference: ReferenceElement, text: string, autoFocu
     }
     if (activePopup) {
         activePopup.root.unmount()
+        activePopup.stopTrackingLanguage()
         activePopup.element.remove()
         activePopup = null
     }
@@ -122,8 +126,11 @@ async function showPopupCard(reference: ReferenceElement, text: string, autoFocu
     const isUserscript = utils.isUserscript()
     const JSS = JssProvider
     let isCompact = settings.useCompactLookup ?? false
+    // Only this card element, never the host page's <html>.
+    const stopTrackingLanguage = trackElementLanguage($popupCard)
     const popup: PopupCard = {
         element: $popupCard,
+        stopTrackingLanguage,
         root: createRoot($popupCard),
         pinned: settings.pinned ?? false,
         updateText(nextText) {
@@ -220,6 +227,12 @@ async function showPopupThumb(text: string, x: number, y: number) {
         $popupThumb.style.overflow = 'hidden'
         $popupThumb.addEventListener('click', popupThumbClickHandler)
         $popupThumb.addEventListener('touchend', popupThumbClickHandler)
+        $popupThumb.addEventListener('mousedown', (event) => {
+            // Keep the page selection and keyboard focus intact when the icon
+            // is pressed, so shortcuts such as Ctrl+C still act on the selection.
+            event.preventDefault()
+            event.stopPropagation()
+        })
         $popupThumb.addEventListener('mousemove', (event) => {
             event.stopPropagation()
         })

@@ -97,6 +97,30 @@ describe('backgroundFetch', () => {
         await expect(promise).rejects.toMatchObject({ name: 'AbortError' })
     })
 
+    it('opens no port when the request is aborted before the port exists', async () => {
+        const { backgroundFetch } = await import('./fetch')
+        const controller = new AbortController()
+        const promise = backgroundFetch('https://x', { signal: controller.signal })
+
+        controller.abort()
+
+        await expect(promise).rejects.toMatchObject({ name: 'AbortError' })
+        expect(connect).not.toHaveBeenCalled()
+    })
+
+    it('drops the chunks that arrive after the reader has cancelled the body', async () => {
+        const { backgroundFetch } = await import('./fetch')
+        const promise = backgroundFetch('https://x', {})
+        await waitForConnect()
+
+        port.emitMessage({ ...okResponse, data: 'partial' })
+        const response = await promise
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        await response.body!.getReader().cancel()
+
+        expect(() => port.emitMessage({ ...okResponse, data: 'late' })).not.toThrow()
+    })
+
     it('resolves with a readable response for a normal stream', async () => {
         const { backgroundFetch } = await import('./fetch')
         const promise = backgroundFetch('https://x', {})

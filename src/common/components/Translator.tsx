@@ -166,7 +166,7 @@ const useStyles = createUseStyles({
         transition: 'background 0.3s ease',
     }),
     'footerActions': {
-        marginLeft: 'auto',
+        marginInlineStart: 'auto',
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
@@ -270,16 +270,16 @@ const useStyles = createUseStyles({
         'flexDirection': 'row',
         'alignItems': 'center',
         'gap': '4px',
-        'marginLeft': '10px',
+        'marginInlineStart': '10px',
         '@media screen and (max-width: 460px)': {
-            marginLeft: props.isDesktopApp ? '5px' : undefined,
+            marginInlineStart: props.isDesktopApp ? '5px' : undefined,
         },
     }),
     'popupCardHeaderMoreActionsContainer': () => ({
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
-        marginLeft: 5,
+        marginInlineStart: 5,
     }),
     'popupCardHeaderMoreActionsBtn': (props: IThemedStyleProps) => ({
         'cursor': 'pointer',
@@ -397,8 +397,8 @@ const useStyles = createUseStyles({
         color: props.themeType === 'dark' ? '#fca5a5' : '#dc2626',
     }),
     'caret': {
-        marginLeft: '4px',
-        borderRight: '0.2em solid #888',
+        marginInlineStart: '4px',
+        borderInlineEnd: '0.2em solid #888',
         animation: '$caret 600ms ease-in-out infinite',
     },
     '@keyframes caret': {
@@ -505,7 +505,7 @@ const useStyles = createUseStyles({
         opacity: 0.7,
     }),
     'writing': {
-        'marginLeft': '3px',
+        'marginInlineStart': '3px',
         'width': '10px',
         '&::after': {
             content: '"✍️"',
@@ -514,7 +514,7 @@ const useStyles = createUseStyles({
     },
     '@keyframes writing': {
         '50%': {
-            marginLeft: '-3px',
+            marginInlineStart: '-3px',
             marginBottom: '-3px',
         },
     },
@@ -568,7 +568,7 @@ const useStyles = createUseStyles({
         WebkitBackdropFilter: 'blur(12px)',
     },
     'flexPlaceHolder': {
-        marginRight: 'auto',
+        marginInlineEnd: 'auto',
     },
     'popupCardContentContainerBackgroundBlur': {
         'height': '100vh',
@@ -590,17 +590,16 @@ const useStyles = createUseStyles({
         paddingBottom: '42px',
         overflowY: 'auto',
     },
-    'desktopTranslatedPanel': (props: IThemedStyleProps) => ({
+    'desktopTranslatedPanel': {
         flex: '1 1 auto',
         minHeight: '96px',
         display: 'flex',
         flexDirection: 'column',
         margin: '0 18px 12px',
+        // The window's own colour, with no outline: a tinted fill read as a
+        // patch over the background, and a border boxed the translation in.
         padding: '22px 6px 6px 14px',
-        borderTop: 'none',
-        borderRadius: '10px',
-        background: props.themeType === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)',
-    }),
+    },
     'desktopTranslatedBody': {
         flex: '1 1 auto',
         minHeight: 0,
@@ -610,12 +609,12 @@ const useStyles = createUseStyles({
     'desktopTranslatedScroll': {
         flex: '1 1 auto',
         minHeight: 0,
-        paddingRight: '8px',
+        paddingInlineEnd: '8px',
         scrollbarGutter: 'stable',
     },
     'desktopActionButtons': {
         flexShrink: 0,
-        paddingRight: '2px',
+        paddingInlineEnd: '2px',
     },
 })
 
@@ -1356,7 +1355,15 @@ function InnerTranslator(props: IInnerTranslatorProps) {
         editor.dir = getLangConfig(sourceLang).direction
     }, [sourceLang, actionStr])
 
-    const translatedLanguageDirection = useMemo(() => getLangConfig(sourceLang).direction, [sourceLang])
+    // The result is in the target language, so its panel follows the target direction. Polishing
+    // rewrites the text in its own language, so there the panel follows the source direction.
+    const translatedLanguageDirection = useMemo(() => {
+        const resultLang =
+            translateDeps.action?.mode === 'polishing'
+                ? translateDeps.sourceLang ?? sourceLang
+                : translateDeps.targetLang ?? targetLang ?? sourceLang
+        return getLangConfig(resultLang).direction
+    }, [sourceLang, targetLang, translateDeps.action?.mode, translateDeps.sourceLang, translateDeps.targetLang])
 
     const { collectedWordTotal, setCollectedWordTotal } = useCollectedWordTotal()
 
@@ -1615,10 +1622,13 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                     detectFrom: sourceLang,
                     detectTo: targetLang,
                     onStatusCode: (statusCode) => {
+                        if (signal.aborted) {
+                            return
+                        }
                         setIsNotLogin(statusCode === 401 || statusCode === 403 || statusCode === 422)
                     },
                     onMessage: async (message) => {
-                        if (!message.content) {
+                        if (signal.aborted || !message.content) {
                             return
                         }
                         setIsWordMode(message.isWordMode)
@@ -1652,6 +1662,9 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         streamFlushTimerRef.current = window.setTimeout(flush, 120)
                     },
                     onFinish: (reason) => {
+                        if (signal.aborted) {
+                            return
+                        }
                         const pending = streamBufferRef.current
                         resetStreamBuffer()
                         afterTranslate(reason)
@@ -1664,14 +1677,17 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         finishTrace(reason)
                     },
                     onError: (error) => {
+                        if (signal.aborted) {
+                            return
+                        }
                         setActionStr('Error')
                         setErrorMessage(error)
                     },
                 })
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } catch (error: any) {
-                // if error is a AbortError then ignore this error
-                if (error.name === 'AbortError') {
+                // An aborted request is not an error.
+                if (signal.aborted || error?.name === 'AbortError') {
                     isStopped = true
                     finishTrace('aborted')
                     return
@@ -2479,7 +2495,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         {showLogo ? (
                             <LogoWithText ref={logoWithTextRef} />
                         ) : (
-                            <div style={{ flexShrink: 0, marginRight: 'auto' }} />
+                            <div style={{ flexShrink: 0, marginInlineEnd: 'auto' }} />
                         )}
                         <div className={styles.popupCardHeaderActionsContainer} ref={languagesSelectorRef}>
                             <div className={styles.from}>
@@ -2917,7 +2933,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                     overrides={{
                                                         StartEnhancer: {
                                                             style: {
-                                                                marginRight: '6px',
+                                                                marginInlineEnd: '6px',
                                                             },
                                                         },
                                                         BaseButton: {
@@ -3000,7 +3016,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                         </>
                                     )}
                                 </>
-                                <div style={{ marginLeft: 'auto' }}></div>
+                                <div style={{ marginInlineStart: 'auto' }}></div>
                                 {!!editableText.length && (
                                     <>
                                         {isLoading && (
@@ -3295,7 +3311,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                     isDesktopApp() && styles.desktopActionButtons
                                                 )}
                                             >
-                                                <div style={{ marginRight: 'auto' }} />
+                                                <div style={{ marginInlineEnd: 'auto' }} />
                                                 {!isLoading && (
                                                     <Tooltip content={t('Retry')} placement='bottom'>
                                                         <div
@@ -3544,7 +3560,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                         width: '0.45rem',
                                                         height: '0.45rem',
                                                         top: '-4px',
-                                                        right: '-6px',
+                                                        insetInlineEnd: '-6px',
                                                         borderRadius: '50%',
                                                         backgroundColor: settingsHeaderPromotionShowed
                                                             ? theme.colors.warning400

@@ -755,6 +755,7 @@ function Ii18nSelector({ value, onChange, onBlur }: Ii18nSelectorProps) {
         { label: 'ไทย', id: 'th' },
         { label: 'Türkçe', id: 'tr' },
         { label: 'Português (Brasil)', id: 'pt-BR' },
+        { label: 'العربية', id: 'ar' },
     ]
 
     return (
@@ -1201,7 +1202,7 @@ const useStyles = createUseStyles({
                   cursor: 'pointer',
                   left: '0',
                   bottom: '0',
-                  paddingLeft: '14px',
+                  paddingInlineStart: '14px',
                   display: 'flex',
                   alignItems: 'center',
                   background: props.themeType === 'dark' ? 'rgba(31, 31, 31, 0.65)' : 'rgba(255, 255, 255, 0.65)',
@@ -1215,7 +1216,7 @@ const useStyles = createUseStyles({
                   position: 'absolute',
                   cursor: 'pointer',
                   bottom: '16px',
-                  left: '6px',
+                  insetInlineStart: '6px',
                   lineHeight: '1',
               },
 })
@@ -1246,7 +1247,7 @@ const useHotkeyRecorderStyles = createUseStyles({
         position: 'absolute',
         top: '50%',
         transform: 'translateY(-50%)',
-        right: '10px',
+        insetInlineEnd: '10px',
     },
     'caption': (props: IThemedStyleProps) => ({
         marginTop: '4px',
@@ -2070,7 +2071,7 @@ export function InnerSettings({
     )
 
     const onBlur = useCallback(async () => {
-        if ((values.apiKeys || values.provider === 'RapidMLX') && !_.isEqual(values, prevValues)) {
+        if (!_.isEqual(values, prevValues)) {
             const saved = await saveFormSettings(values, values)
             if (!showWebDAV) setPrevValues(saved)
         }
@@ -2084,6 +2085,10 @@ export function InnerSettings({
     // the window, and a scrollbar coming and going with the tab's length never narrows it or shifts
     // the page sideways (#1997).
     const scrollerRef = useRef<HTMLDivElement>(null)
+    // Desktop and the extension options page scroll inside a box between the header and the save bar,
+    // so the floating save bar never sits on top of the settings.
+    const isExtensionOptions = utils.isBrowserExtensionOptions()
+    const hasInnerScroller = isDesktopApp || isExtensionOptions
     const formId = useId()
 
     const [isScrolledToBottom, setIsScrolledToBottom] = useState(false)
@@ -2094,7 +2099,7 @@ export function InnerSettings({
         }
         const scroller = scrollerRef.current
         const isOnBottom = () => {
-            if (isDesktopApp && scroller) {
+            if (hasInnerScroller && scroller) {
                 return scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
             }
 
@@ -2113,7 +2118,7 @@ export function InnerSettings({
             setIsScrolledToBottom(isOnBottom())
         }
 
-        const scrollTarget = isDesktopApp && scroller ? scroller : window
+        const scrollTarget = hasInnerScroller && scroller ? scroller : window
         scrollTarget.addEventListener('scroll', onScroll)
         window.addEventListener('resize', onScroll)
         const observer = new MutationObserver(onScroll)
@@ -2126,7 +2131,7 @@ export function InnerSettings({
             window.removeEventListener('resize', onScroll)
             observer.disconnect()
         }
-    }, [showFooter, isDesktopApp])
+    }, [showFooter, hasInnerScroller])
 
     const [showBuyMeACoffee, setShowBuyMeACoffee] = useState(false)
 
@@ -2140,15 +2145,15 @@ export function InnerSettings({
 
     useEffect(() => {
         const scroller = scrollerRef.current
-        const scrollTarget = isDesktopApp && scroller ? scroller : window
+        const scrollTarget = hasInnerScroller && scroller ? scroller : window
         const onScroll = () => {
-            setIsScrolled(isDesktopApp && scroller ? scroller.scrollTop > 0 : window.scrollY > 0)
+            setIsScrolled(hasInnerScroller && scroller ? scroller.scrollTop > 0 : window.scrollY > 0)
         }
         scrollTarget.addEventListener('scroll', onScroll)
         return () => {
             scrollTarget.removeEventListener('scroll', onScroll)
         }
-    }, [isDesktopApp])
+    }, [hasInnerScroller])
 
     const tabsOverrides = {
         // The stock highlight eases in and out over 400ms, so it sets off slowly and trails the
@@ -2368,10 +2373,13 @@ export function InnerSettings({
         <div
             className={settingsRowStyles.actions}
             style={{
-                position: utils.isBrowserExtensionOptions() ? 'sticky' : 'fixed',
+                position: isExtensionOptions ? 'static' : 'fixed',
+                flexShrink: 0,
                 bottom: '7px',
-                right: '25px',
-                paddingBottom: utils.isBrowserExtensionOptions() ? '10px' : undefined,
+                insetInlineEnd: '25px',
+                paddingTop: isExtensionOptions ? '10px' : undefined,
+                paddingBottom: isExtensionOptions ? '10px' : undefined,
+                paddingInline: isExtensionOptions ? '25px' : undefined,
                 display: 'flex',
                 alignItems: 'center',
                 flexDirection: 'row',
@@ -2381,7 +2389,7 @@ export function InnerSettings({
         >
             <div
                 style={{
-                    marginRight: 'auto',
+                    marginInlineEnd: 'auto',
                 }}
             />
             <Button
@@ -2417,6 +2425,7 @@ export function InnerSettings({
                 paddingBottom: utils.isBrowserExtensionOptions() || isDesktopApp ? undefined : '32px',
                 background: isDesktopApp ? 'transparent' : theme.colors.backgroundPrimary,
                 minWidth: isDesktopApp ? 450 : 400,
+                ...(isExtensionOptions ? { display: 'flex', flexDirection: 'column', height: '100vh' } : {}),
                 maxHeight: utils.isUserscript() ? 'calc(100vh - 32px)' : undefined,
                 overflow: utils.isUserscript() ? 'auto' : undefined,
             }}
@@ -2563,6 +2572,16 @@ export function InnerSettings({
                 they sat inside it, the macOS web view didn't draw the header (#1999). */}
             <div
                 ref={scrollerRef}
+                onFocus={
+                    isExtensionOptions
+                        ? (e) => {
+                              // Visually hidden checkboxes have no box of their own, so the browser may not scroll
+                              // them into view: bring their row into the box instead.
+                              const target = e.target as HTMLElement
+                              ;(target.closest('[data-baseweb]') ?? target).scrollIntoView({ block: 'nearest' })
+                          }
+                        : undefined
+                }
                 style={
                     isDesktopApp
                         ? {
@@ -2576,6 +2595,14 @@ export function InnerSettings({
                               boxSizing: 'border-box',
                               paddingTop: 9,
                               paddingBottom: 32,
+                          }
+                        : isExtensionOptions
+                        ? {
+                              flex: '1 1 auto',
+                              minHeight: 0,
+                              overflowY: 'auto',
+                              scrollbarGutter: 'stable',
+                              paddingBottom: 16,
                           }
                         : undefined
                 }
@@ -2604,8 +2631,8 @@ export function InnerSettings({
                                         lineHeight: '1.6',
                                         marginTop: '10px',
                                         marginBottom: '0px',
-                                        paddingLeft: '14px',
-                                        paddingRight: '8px',
+                                        paddingInlineStart: '14px',
+                                        paddingInlineEnd: '8px',
                                         paddingTop: '6px',
                                         paddingBottom: '6px',
                                         color: theme.colors.contentPrimary,
@@ -3937,10 +3964,10 @@ export function InnerSettings({
                             </FormItem>
                         </SettingsGroup>
                     </div>
-                    {!isDesktopApp && actions}
+                    {!hasInnerScroller && actions}
                 </Form>
             </div>
-            {isDesktopApp && actions}
+            {hasInnerScroller && actions}
             <Toaster />
             {showFooter && (
                 <div

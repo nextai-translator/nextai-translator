@@ -1,0 +1,12 @@
+/*
+ * Arabic UI: use a system Arabic font first (nothing is downloaded), keep letter-spacing at 0
+ * so Arabic letters stay joined, and use a taller line height for diacritics.
+ * html:lang(ar) is set from the UI language by document-language.ts.
+ */
+html:lang(ar),
+html:lang(ar) body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, 'Noto Sans Arabic', 'Geeza Pro', Arial,
+        sans-serif;
+    letter-spacing: normal;
+    line-height: 1.7;
+}

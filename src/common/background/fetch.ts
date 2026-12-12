@@ -49,6 +49,12 @@ export async function backgroundFetch(input: string, options: RequestInit) {
             // otherwise the caller awaits forever.
             let settled = false
             const browser = (await import('webextension-polyfill')).default
+            // Re-check: an abort during the import above is missed by the
+            // listener added below.
+            if (signal?.aborted) {
+                reject(new DOMException('Aborted', 'AbortError'))
+                return
+            }
             const port = browser.runtime.connect({ name: BackgroundEventNames.fetch })
             const message: BackgroundFetchRequestMessage = {
                 type: 'open',
@@ -73,7 +79,13 @@ export async function backgroundFetch(input: string, options: RequestInit) {
                             controller.error(e)
                             return
                         }
-                        controller.enqueue(textEncoder.encode(data))
+                        try {
+                            controller.enqueue(textEncoder.encode(data))
+                        } catch (e) {
+                            // enqueue() throws once the stream is closed,
+                            // cancelled or errored.
+                            return
+                        }
                         if (!settled) {
                             resolve({
                                 ...restResp,

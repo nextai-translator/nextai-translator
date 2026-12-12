@@ -6,6 +6,7 @@ import { codeBlock, oneLine, oneLineTrim } from 'common-tags'
 import { getEngine } from './engines'
 import { getSettings } from './utils'
 import { ensurePerfTrace, markPerf, setPerfMeta } from './perf'
+import { throwIfAborted } from './abort'
 
 export type TranslateMode = 'translate' | 'polishing' | 'summarize' | 'analyze' | 'explain-code' | 'big-bang'
 export type APIModel =
@@ -207,6 +208,7 @@ export class QuoteProcessor {
 const chineseLangCodes = ['zh-Hans', 'zh-Hant', 'lzh', 'yue', 'jdbhw', 'xdbhw']
 
 export async function translate(query: TranslateQuery) {
+    throwIfAborted(query.signal)
     // The UI usually opens the trace before calling us; when a caller does not
     // (extension popup, writing window, userscript) we start it here so every
     // translation produces a latency breakdown.
@@ -419,6 +421,7 @@ If you understand, say "yes", and then we will begin.`
     markPerf('prompt')
 
     const settings = await getSettings()
+    throwIfAborted(query.signal)
     markPerf('settings')
 
     // Use per-action provider/model if configured, otherwise fall back to global settings

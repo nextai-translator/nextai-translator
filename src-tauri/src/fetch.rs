@@ -1,9 +1,10 @@
 use debug_print::debug_println;
-use futures_util::stream::{AbortHandle, Abortable};
+use futures_util::future::{AbortHandle, Abortable};
 use futures_util::StreamExt;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::time::{Duration, Instant};
 
 use reqwest::{
@@ -11,7 +12,7 @@ use reqwest::{
     Client,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Listener};
+use tauri::{AppHandle, Emitter, Listener};
 
 use crate::config::{get_config, ProxyProtocol};
 use crate::APP_HANDLE;
@@ -197,6 +198,86 @@ fn decode_stream_chunk(pending: &mut Vec<u8>, chunk: &[u8]) -> String {
     }
 }
 
+/// Cap on remembered aborts that found no running stream. A leftover entry is
+/// harmless: request ids are UUIDs, so it never matches a later stream.
+const MAX_EARLY_ABORTS: usize = 64;
+
+#[derive(Default)]
+struct AbortState {
+    active: HashMap<String, AbortHandle>,
+    early_aborts: VecDeque<String>,
+}
+
+/// Running streams by request id.
+///
+/// An abort arrives as an event and its stream starts as a command, and Tauri
+/// does not order the two: the abort can be handled first. It is then kept in
+/// `early_aborts`, and the stream claims it when it registers.
+#[derive(Default)]
+struct StreamAbortRegistry {
+    state: Mutex<AbortState>,
+}
+
+impl StreamAbortRegistry {
+    fn abort(&self, id: &str) {
+        let handle = {
+            let mut state = self.state.lock();
+            let handle = state.active.get(id).cloned();
+            if handle.is_none() {
+                if state.early_aborts.len() >= MAX_EARLY_ABORTS {
+                    state.early_aborts.pop_front();
+                }
+                state.early_aborts.push_back(id.to_string());
+            }
+            handle
+        };
+        if let Some(handle) = handle {
+            handle.abort();
+        }
+    }
+
+    /// Runs `stream` until it completes or `id` is aborted. `None` means
+    /// aborted: the future is dropped, which cancels the request.
+    async fn run<F: Future>(&self, id: &str, stream: F) -> Option<F::Output> {
+        let registration = {
+            let mut state = self.state.lock();
+            if let Some(index) = state.early_aborts.iter().position(|early| early == id) {
+                state.early_aborts.remove(index);
+                return None;
+            }
+            let (handle, registration) = AbortHandle::new_pair();
+            state.active.insert(id.to_string(), handle);
+            registration
+        };
+        let _unregister = Unregister { registry: self, id };
+        Abortable::new(stream, registration).await.ok()
+    }
+}
+
+struct Unregister<'a> {
+    registry: &'a StreamAbortRegistry,
+    id: &'a str,
+}
+
+impl Drop for Unregister<'_> {
+    fn drop(&mut self) {
+        self.registry.state.lock().active.remove(self.id);
+    }
+}
+
+static STREAM_ABORTS: Lazy<StreamAbortRegistry> = Lazy::new(StreamAbortRegistry::default);
+
+/// Registers the listener for the renderer's `abort-fetch-stream` event. Call
+/// once, at startup.
+pub fn init_abort_listener(app_handle: &AppHandle) {
+    app_handle.listen_any("abort-fetch-stream", |event| {
+        if let Ok(payload) = serde_json::from_str::<AbortEventPayload>(event.payload()) {
+            debug_println!("aborting fetch stream: {}", payload.id);
+            STREAM_ABORTS.abort(&payload.id);
+        }
+    });
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn fetch_stream(id: String, url: String, options_str: String) -> Result<String, String> {
@@ -232,6 +313,33 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
         request_builder = request_builder.body(body);
     }
 
+    let app_handle = APP_HANDLE.get().unwrap();
+    let stream = run_fetch_stream(
+        request_builder,
+        id.clone(),
+        command_started,
+        client_ms,
+        |status| {
+            let _ = app_handle.emit("fetch-stream-status-code", status);
+        },
+        |chunk| app_handle.emit("fetch-stream-chunk", chunk).is_ok(),
+    );
+    // An abort is not an error.
+    STREAM_ABORTS.run(&id, stream).await.unwrap_or(Ok(()))?;
+
+    Ok("".to_string())
+}
+
+/// The network part of `fetch_stream` as one future, so that a single abort
+/// covers the wait for the response headers as well as the body.
+async fn run_fetch_stream(
+    request_builder: reqwest::RequestBuilder,
+    id: String,
+    command_started: Instant,
+    client_ms: u64,
+    on_status: impl Fn(StreamStatusCode),
+    on_chunk: impl Fn(StreamChunk) -> bool,
+) -> Result<(), String> {
     let send_started = Instant::now();
     let resp = request_builder
         .send()
@@ -241,38 +349,17 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
 
     let status = resp.status();
 
-    let app_handle = APP_HANDLE.get().unwrap();
-    let _ = app_handle.emit(
-        "fetch-stream-status-code",
-        StreamStatusCode {
-            id: id.clone(),
-            status: status.as_u16(),
-            timings: Some(FetchTimings {
-                client_ms,
-                headers_ms,
-                first_chunk_ms: None,
-            }),
-        },
-    );
-
-    let stream = resp.bytes_stream();
-
-    let (abort_handle, abort_registration) = AbortHandle::new_pair();
-    let cloned_id = id.clone();
-    let listen_id = app_handle.listen_any("abort-fetch-stream", move |msg| {
-        let payload: AbortEventPayload = match serde_json::from_str(&msg.payload()) {
-            Ok(payload) => payload,
-            Err(_) => return,
-        };
-        if payload.id == cloned_id {
-            debug_println!("aborting fetch stream: {}", payload.id);
-            abort_handle.abort();
-        } else {
-            debug_println!("ignoring abort event for: {}", payload.id);
-        }
+    on_status(StreamStatusCode {
+        id: id.clone(),
+        status: status.as_u16(),
+        timings: Some(FetchTimings {
+            client_ms,
+            headers_ms,
+            first_chunk_ms: None,
+        }),
     });
 
-    let mut stream = Abortable::new(stream, abort_registration);
+    let mut stream = resp.bytes_stream();
 
     let mut chunk_count: u64 = 0;
     let mut first_chunk_ms: Option<u64> = None;
@@ -303,19 +390,13 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
             };
             // A dropped event must not panic the command: the stream would
             // stay half-delivered and take the whole window down with it.
-            if app_handle
-                .emit(
-                    "fetch-stream-chunk",
-                    StreamChunk {
-                        id: id.clone(),
-                        data: chunk_str,
-                        done: false,
-                        status: status.as_u16(),
-                        timings,
-                    },
-                )
-                .is_err()
-            {
+            if !on_chunk(StreamChunk {
+                id: id.clone(),
+                data: chunk_str,
+                done: false,
+                status: status.as_u16(),
+                timings,
+            }) {
                 break;
             }
         }
@@ -328,21 +409,15 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
         let tail = String::from_utf8_lossy(&pending_bytes).to_string();
         pending_bytes.clear();
         if !tail.is_empty() {
-            let _ = app_handle.emit(
-                "fetch-stream-chunk",
-                StreamChunk {
-                    id: id.clone(),
-                    data: tail,
-                    done: false,
-                    status: status.as_u16(),
-                    timings: None,
-                },
-            );
+            on_chunk(StreamChunk {
+                id: id.clone(),
+                data: tail,
+                done: false,
+                status: status.as_u16(),
+                timings: None,
+            });
         }
     }
-    // The abort listener used to leak on the error path (`?` skipped the
-    // unlisten), and every leaked listener is woken by every later abort.
-    app_handle.unlisten(listen_id);
 
     debug_println!("chunk done!");
     // The one line that separates "our network layer is slow" from "the model
@@ -360,20 +435,15 @@ pub async fn fetch_stream(id: String, url: String, options_str: String) -> Resul
         status.as_u16()
     );
 
-    let _ = app_handle.emit(
-        "fetch-stream-chunk",
-        StreamChunk {
-            id: id.clone(),
-            data: "".to_string(),
-            done: true,
-            status: status.as_u16(),
-            timings: None,
-        },
-    );
+    on_chunk(StreamChunk {
+        id,
+        data: "".to_string(),
+        done: true,
+        status: status.as_u16(),
+        timings: None,
+    });
 
-    result?;
-
-    Ok("".to_string())
+    result
 }
 
 /// Receives the renderer's finished latency traces and prints them to the
@@ -387,7 +457,12 @@ pub fn log_perf_line(line: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::decode_stream_chunk;
+    use super::*;
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::{mpsc, oneshot};
+    use tokio::task::JoinHandle;
 
     #[test]
     fn reassembles_characters_split_across_chunks() {
@@ -418,5 +493,199 @@ mod tests {
         let decoded = decode_stream_chunk(&mut pending, &[0xff, 0xfe, b'a']);
         assert!(pending.is_empty());
         assert!(decoded.ends_with('a'));
+    }
+
+    const ID: &str = "stream-id";
+
+    #[derive(Debug, PartialEq)]
+    enum Emitted {
+        Status(u16),
+        Chunk { data: String, done: bool },
+    }
+
+    async fn within<F: Future>(future: F) -> F::Output {
+        tokio::time::timeout(Duration::from_secs(10), future)
+            .await
+            .expect("timed out")
+    }
+
+    async fn local_server() -> (TcpListener, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        (listener, url)
+    }
+
+    async fn read_request(socket: &mut TcpStream) {
+        let mut request = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            let read = socket.read(&mut buf).await.unwrap();
+            assert!(read > 0, "the client hung up before sending its request");
+            request.extend_from_slice(&buf[..read]);
+        }
+    }
+
+    /// Resolves once the client has closed the connection, cleanly or with a
+    /// reset.
+    async fn closed_by_client(socket: &mut TcpStream) {
+        let mut buf = [0u8; 1024];
+        while matches!(socket.read(&mut buf).await, Ok(read) if read > 0) {}
+    }
+
+    fn start_stream(
+        registry: &Arc<StreamAbortRegistry>,
+        url: String,
+    ) -> (
+        JoinHandle<Option<Result<(), String>>>,
+        mpsc::UnboundedReceiver<Emitted>,
+    ) {
+        let registry = registry.clone();
+        let (chunk_tx, emitted) = mpsc::unbounded_channel();
+        let status_tx = chunk_tx.clone();
+        let request = Client::builder().no_proxy().build().unwrap().post(url);
+        let stream = run_fetch_stream(
+            request,
+            ID.to_string(),
+            Instant::now(),
+            0,
+            move |status| {
+                let _ = status_tx.send(Emitted::Status(status.status));
+            },
+            move |chunk| {
+                chunk_tx
+                    .send(Emitted::Chunk {
+                        data: chunk.data,
+                        done: chunk.done,
+                    })
+                    .is_ok()
+            },
+        );
+        let task = tokio::spawn(async move { registry.run(ID, stream).await });
+        (task, emitted)
+    }
+
+    #[tokio::test]
+    async fn completed_stream_emits_the_status_the_body_and_a_done_chunk() {
+        let (listener, url) = local_server().await;
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello",
+                )
+                .await
+                .unwrap();
+        });
+        let registry = Arc::new(StreamAbortRegistry::default());
+        let (stream, mut emitted) = start_stream(&registry, url);
+
+        assert_eq!(within(stream).await.unwrap(), Some(Ok(())));
+        within(server).await.unwrap();
+        let mut events = Vec::new();
+        while let Some(event) = emitted.recv().await {
+            events.push(event);
+        }
+        assert_eq!(
+            events,
+            [
+                Emitted::Status(200),
+                Emitted::Chunk {
+                    data: "hello".to_string(),
+                    done: false
+                },
+                Emitted::Chunk {
+                    data: String::new(),
+                    done: true
+                },
+            ]
+        );
+        assert!(registry.state.lock().active.is_empty());
+    }
+
+    #[tokio::test]
+    async fn abort_while_waiting_for_the_response_closes_the_connection() {
+        let (listener, url) = local_server().await;
+        let (request_received, request_seen) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            request_received.send(()).unwrap();
+            closed_by_client(&mut socket).await;
+        });
+        let registry = Arc::new(StreamAbortRegistry::default());
+        let (stream, mut emitted) = start_stream(&registry, url);
+
+        within(request_seen).await.unwrap();
+        registry.abort(ID);
+
+        assert_eq!(within(stream).await.unwrap(), None);
+        within(server).await.unwrap();
+        assert_eq!(emitted.recv().await, None);
+        assert!(registry.state.lock().active.is_empty());
+    }
+
+    #[tokio::test]
+    async fn abort_that_arrives_before_the_stream_is_not_lost() {
+        let (_listener, url) = local_server().await;
+        let registry = Arc::new(StreamAbortRegistry::default());
+        registry.abort(ID);
+        let (stream, mut emitted) = start_stream(&registry, url);
+
+        assert_eq!(within(stream).await.unwrap(), None);
+        assert_eq!(emitted.recv().await, None);
+        assert!(registry.state.lock().early_aborts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn abort_mid_stream_closes_the_connection_without_a_done_chunk() {
+        let (listener, url) = local_server().await;
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhello\r\n")
+                .await
+                .unwrap();
+            closed_by_client(&mut socket).await;
+        });
+        let registry = Arc::new(StreamAbortRegistry::default());
+        let (stream, mut emitted) = start_stream(&registry, url);
+
+        assert_eq!(within(emitted.recv()).await, Some(Emitted::Status(200)));
+        assert_eq!(
+            within(emitted.recv()).await,
+            Some(Emitted::Chunk {
+                data: "hello".to_string(),
+                done: false
+            })
+        );
+        registry.abort(ID);
+
+        assert_eq!(within(stream).await.unwrap(), None);
+        within(server).await.unwrap();
+        assert_eq!(emitted.recv().await, None);
+        assert!(registry.state.lock().active.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_request_is_reported_and_unregistered() {
+        let (listener, url) = local_server().await;
+        let server = tokio::spawn(async move {
+            // Hangs up without answering.
+            drop(listener.accept().await.unwrap());
+        });
+        let registry = Arc::new(StreamAbortRegistry::default());
+        let (stream, mut emitted) = start_stream(&registry, url);
+
+        let error = within(stream)
+            .await
+            .unwrap()
+            .expect("not aborted")
+            .unwrap_err();
+        assert!(error.starts_with("failed to call API"), "{}", error);
+        within(server).await.unwrap();
+        assert_eq!(emitted.recv().await, None);
+        assert!(registry.state.lock().active.is_empty());
     }
 }

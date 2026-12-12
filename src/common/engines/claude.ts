@@ -6,6 +6,7 @@ import { AbstractEngine } from './abstract-engine'
 import { effortForThinkingBudget, isAdaptiveThinkingOnly } from './claude-request'
 import { IModel, IMessageRequest } from './interfaces'
 import { markPerf } from '../perf'
+import { throwIfAborted } from '../abort'
 
 export class Claude extends AbstractEngine {
     supportCustomModel(): boolean {
@@ -87,6 +88,8 @@ export class Claude extends AbstractEngine {
 
         let hasError = false
         let finished = false
+        // Before the perf mark, which goes to whichever trace is active.
+        throwIfAborted(req.signal)
         markPerf('request')
         let hasFirstToken = false
         await fetchSSE(url, {

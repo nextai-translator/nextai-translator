@@ -3,6 +3,7 @@ import { AbstractOpenAI } from './abstract-openai'
 import { Ollama } from './ollama'
 import { IMessageRequest } from './interfaces'
 import { fetchSSE, getSettings } from '../utils'
+import { beginPerfTrace, finishPerfTrace } from '../perf'
 
 vi.mock('../utils', () => {
     return {
@@ -553,5 +554,21 @@ describe('AbstractOpenAI', () => {
             await engine.sendMessage(req)
             expect(vi.mocked(fetchSSE)).toHaveBeenCalled()
         })
+    })
+
+    it('leaves the perf trace alone when aborted during the request setup', async () => {
+        vi.mocked(getSettings).mockResolvedValue({} as never)
+        const engine = new TestOpenAIEngine('gpt-4o')
+        const { req } = createMessageRequest()
+        const controller = new AbortController()
+        controller.abort()
+        const trace = beginPerfTrace('translate')
+
+        await expect(engine.sendMessage({ ...req, signal: controller.signal })).rejects.toMatchObject({
+            name: 'AbortError',
+        })
+        expect(trace.hasMark('request')).toBe(false)
+        expect(fetchSSE).not.toHaveBeenCalled()
+        finishPerfTrace('test', { silent: true })
     })
 })
