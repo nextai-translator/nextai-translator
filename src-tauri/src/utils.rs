@@ -591,3 +591,41 @@ pub fn show() {
         None => {}
     }
 }
+
+/// The window that has focus, as a plain number that can cross threads.
+#[cfg(target_os = "windows")]
+pub fn foreground_window_id() -> isize {
+    use ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    unsafe { GetForegroundWindow().0 as isize }
+}
+
+/// Whether reading the selection with Ctrl+C is safe for the window the
+/// mouse gesture happened in. Ctrl+C interrupts a console program, copies
+/// files in Explorer and on the desktop, and lands in whatever window a
+/// double-click just opened, such as the console of a batch file (#2017).
+#[cfg(target_os = "windows")]
+pub fn can_send_copy_shortcut_to(gesture_window: isize) -> bool {
+    use ::windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+
+    const SKIPPED_WINDOW_CLASSES: &[&str] = &[
+        // cmd, PowerShell and other console programs
+        "ConsoleWindowClass",
+        // Windows Terminal
+        "CASCADIA_HOSTING_WINDOW_CLASS",
+        // Explorer
+        "CabinetWClass",
+        "ExploreWClass",
+        // the desktop
+        "Progman",
+        "WorkerW",
+    ];
+
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.0 as isize != gesture_window {
+        return false;
+    }
+    let mut class_name = [0u16; 256];
+    let len = unsafe { GetClassNameW(foreground, &mut class_name) };
+    let class_name = String::from_utf16_lossy(&class_name[..len.max(0) as usize]);
+    !SKIPPED_WINDOW_CLASSES.contains(&class_name.as_str())
+}
