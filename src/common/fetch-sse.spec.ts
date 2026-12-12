@@ -145,7 +145,7 @@ describe('fetchSSE on the desktop app', () => {
         tauri.fetchStream.mockImplementation(
             () =>
                 new Promise((resolve) => {
-                    finish = () => resolve({ status: 'ok', data: '' })
+                    finish = () => resolve('')
                 })
         )
         return {

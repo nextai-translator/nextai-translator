@@ -426,6 +426,7 @@ fn main() {
     }
 
     let specta_builder = tauri_specta::Builder::<tauri::Wry>::new()
+        .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .commands(tauri_specta::collect_commands![
             get_config_content,
             get_update_result,

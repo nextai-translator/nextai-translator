@@ -30,13 +30,8 @@ export const commands = {
     async getTranslatorWindowAlwaysOnTop(): Promise<boolean> {
         return await TAURI_INVOKE('get_translator_window_always_on_top')
     },
-    async fetchStream(id: string, url: string, optionsStr: string): Promise<Result<string, string>> {
-        try {
-            return { status: 'ok', data: await TAURI_INVOKE('fetch_stream', { id, url, optionsStr }) }
-        } catch (e) {
-            if (e instanceof Error) throw e
-            else return { status: 'error', error: e as any }
-        }
+    async fetchStream(id: string, url: string, optionsStr: string): Promise<string> {
+        return await TAURI_INVOKE('fetch_stream', { id, url, optionsStr })
     },
     /**
      * Receives the renderer's finished latency traces and prints them to the
@@ -69,13 +64,8 @@ export const commands = {
     async getWritingIndicatorPendingLang(): Promise<string | null> {
         return await TAURI_INVOKE('get_writing_indicator_pending_lang')
     },
-    async insertTranslationIntoPreviousInput(text: string): Promise<Result<null, string>> {
-        try {
-            return { status: 'ok', data: await TAURI_INVOKE('insert_translation_into_previous_input', { text }) }
-        } catch (e) {
-            if (e instanceof Error) throw e
-            else return { status: 'error', error: e as any }
-        }
+    async insertTranslationIntoPreviousInput(text: string): Promise<null> {
+        return await TAURI_INVOKE('insert_translation_into_previous_input', { text })
     },
     async rememberActiveWindowCommand(): Promise<boolean> {
         return await TAURI_INVOKE('remember_active_window_command')
@@ -116,13 +106,8 @@ export const commands = {
     async cutImage(left: number, top: number, width: number, height: number): Promise<void> {
         await TAURI_INVOKE('cut_image', { left, top, width, height })
     },
-    async synthesizeLocalTts(text: string, lang: string, rate: number): Promise<Result<string, string>> {
-        try {
-            return { status: 'ok', data: await TAURI_INVOKE('synthesize_local_tts', { text, lang, rate }) }
-        } catch (e) {
-            if (e instanceof Error) throw e
-            else return { status: 'error', error: e as any }
-        }
+    async synthesizeLocalTts(text: string, lang: string, rate: number): Promise<string> {
+        return await TAURI_INVOKE('synthesize_local_tts', { text, lang, rate })
     },
     /**
      * Self-healing hook for the page-side visibility watchdog: when a page

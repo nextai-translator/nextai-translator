@@ -165,6 +165,12 @@ fn get_client() -> Result<Client, String> {
     Ok(client)
 }
 
+/// The request URL can carry an API key in its query string, and reqwest
+/// prints the URL in its errors.
+fn describe_request_error(context: &str, err: reqwest::Error) -> String {
+    format!("{}: {}", context, err.without_url())
+}
+
 /// Decodes the next network chunk into text, holding back a trailing partial
 /// UTF-8 sequence until the next chunk completes it.
 ///
@@ -344,7 +350,7 @@ async fn run_fetch_stream(
     let resp = request_builder
         .send()
         .await
-        .map_err(|err| format!("failed to call API: {}", err))?;
+        .map_err(|err| describe_request_error("failed to call API", err))?;
     let headers_ms = send_started.elapsed().as_millis() as u64;
 
     let status = resp.status();
@@ -367,7 +373,8 @@ async fn run_fetch_stream(
     let mut pending_bytes: Vec<u8> = Vec::new();
     let result: Result<(), String> = async {
         while let Some(item) = stream.next().await {
-            let chunk = item.map_err(|err| format!("failed to read response chunk: {}", err))?;
+            let chunk =
+                item.map_err(|err| describe_request_error("failed to read response chunk", err))?;
             chunk_count += 1;
             if chunk_count == 1 {
                 first_chunk_ms = Some(command_started.elapsed().as_millis() as u64);
@@ -676,7 +683,7 @@ mod tests {
             drop(listener.accept().await.unwrap());
         });
         let registry = Arc::new(StreamAbortRegistry::default());
-        let (stream, mut emitted) = start_stream(&registry, url);
+        let (stream, mut emitted) = start_stream(&registry, format!("{}?key=SECRET", url));
 
         let error = within(stream)
             .await
@@ -684,6 +691,7 @@ mod tests {
             .expect("not aborted")
             .unwrap_err();
         assert!(error.starts_with("failed to call API"), "{}", error);
+        assert!(!error.contains("SECRET"), "{}", error);
         within(server).await.unwrap();
         assert_eq!(emitted.recv().await, None);
         assert!(registry.state.lock().active.is_empty());
