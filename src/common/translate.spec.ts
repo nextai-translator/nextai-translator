@@ -15,7 +15,11 @@ vi.mock('./utils', () => ({
 
 const sendMessage = vi.fn().mockResolvedValue(undefined)
 
-function createQuery(text: string, action: Partial<Action>, signal = new AbortController().signal): TranslateQuery {
+function createQuery(
+    text: string,
+    action: Partial<Action>,
+    signal = new AbortController().signal
+): Exclude<TranslateQuery, { mode: 'big-bang' }> {
     return {
         text,
         detectFrom: 'en',
@@ -28,10 +32,29 @@ function createQuery(text: string, action: Partial<Action>, signal = new AbortCo
     }
 }
 
-describe('translate custom action prompts', () => {
+describe('translate prompts', () => {
     beforeEach(() => {
         sendMessage.mockClear()
         vi.mocked(getEngine).mockReturnValue({ sendMessage } as unknown as ReturnType<typeof getEngine>)
+    })
+
+    it.each([
+        ['zh-Hans', ' Apple ', '单词原始形态'],
+        ['zh-Hans', 'Cat', '单词原始形态'],
+        ['fr', 'Apple', 'English-French dictionary'],
+    ] as const)('sends only the word for %s lookup of %s', async (target, text, instruction) => {
+        const query = createQuery(text, { mode: 'translate' })
+        await translate({ ...query, detectTo: target })
+        const req = sendMessage.mock.calls[0][0]
+        expect(req.commandPrompt).toBe(text.trim())
+        expect(req.rolePrompt).toContain(instruction)
+    })
+
+    it('keeps the ordinary translation prompt for sentences', async () => {
+        await translate(createQuery('Apple is Apple', { mode: 'translate' }))
+        expect(sendMessage.mock.calls[0][0].commandPrompt).toBe(
+            'Only reply the result and nothing else. Please translate to fr:\n\nApple is Apple'
+        )
     })
 
     it('inserts the text into ${text} as is, even with $ replacement patterns', async () => {
