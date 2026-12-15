@@ -74,6 +74,7 @@
     "generate article": "Makale oluştur",
     "insert to editor": "Editöre ekle",
     "Show button when text is selected": "Metin seçildiğinde düğmeyi göster",
+    "Permission not configured": "İzin ayarlanmadı",
     "Show icon when text is selected": "Metin seçildiğinde simgeyi göster",
     "Using clipboard": "Panoyu kullan",
     "Allow using the clipboard to get the selected text when the selected text is not available": "Seçili metin mevcut olmadığında seçili metni almak için panoyu kullanmaya izin ver",

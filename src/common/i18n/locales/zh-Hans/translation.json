@@ -87,6 +87,7 @@
     "OCR needs Screen Recording to capture the screen when triggered. It does not record audio.": "OCR 需要“屏幕录制”权限，仅在触发时截屏，不录音。",
     "Quick Translator uses Accessibility to read the selection, focused field, text under the pointer and nearby text.": "快速翻译通过“辅助功能”读取选区、当前控件、鼠标指向的文字及上下文。",
     "Writing translation uses Accessibility to read and replace input text. It may also use the clipboard.": "写作翻译通过“辅助功能”读取和替换输入框文字，必要时会使用剪贴板。",
+    "Permission not configured": "权限未配置",
     "Show icon when text is selected": "选中文字时显示图标",
     "Using clipboard": "使用剪贴板",
     "Allow using the clipboard to get the selected text when the selected text is not available": "当无法获得选中文本时允许使用剪贴板来获取选中文本",

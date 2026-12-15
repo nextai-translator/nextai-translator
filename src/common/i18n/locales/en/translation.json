@@ -87,6 +87,7 @@
     "OCR needs Screen Recording to capture the screen when triggered. It does not record audio.": "OCR needs Screen Recording to capture the screen when triggered. It does not record audio.",
     "Quick Translator uses Accessibility to read the selection, focused field, text under the pointer and nearby text.": "Quick Translator uses Accessibility to read the selection, focused field, text under the pointer and nearby text.",
     "Writing translation uses Accessibility to read and replace input text. It may also use the clipboard.": "Writing translation uses Accessibility to read and replace input text. It may also use the clipboard.",
+    "Permission not configured": "Permission not configured",
     "Show icon when text is selected": "Show icon when text is selected",
     "Using clipboard": "Using clipboard",
     "Allow using the clipboard to get the selected text when the selected text is not available": "Allow using the clipboard to get the selected text when the selected text is not available",

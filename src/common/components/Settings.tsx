@@ -1814,6 +1814,23 @@ export function InnerSettings({
         },
         [isTauri]
     )
+    const { data: missingPermissions = [], mutate: refreshPermissions } = useSWR(
+        isTauri && isMacOS ? 'missing-input-permissions' : null,
+        async () => (await import('@/tauri/bindings')).commands.missingInputPermissions(),
+        { revalidateOnFocus: false }
+    )
+
+    useEffect(() => {
+        if (!isTauri || !isMacOS) return
+        const refresh = () => void refreshPermissions()
+        const focus = registerFocusListener(refresh)
+        const changes = import('@/tauri/bindings').then(({ events }) => events.configUpdatedEvent.listen(refresh))
+        return () => {
+            void focus.then((unlisten) => unlisten?.())
+            void changes.then((unlisten) => unlisten())
+        }
+    }, [isTauri, refreshPermissions, registerFocusListener])
+
     const trackTauriEvent = useCallback(
         async (eventName: string, payload?: Record<string, string | number>) => {
             if (!isTauri) {
@@ -2095,6 +2112,26 @@ export function InnerSettings({
             setPrevValues(prevValuesRef.current)
             onSave?.(previous)
         })
+    }
+
+    const permissionLabel = (key: keyof ISettings, label: string) => {
+        if (!values[key] || !missingPermissions.includes(key)) return label
+        return (
+            <span>
+                {label}{' '}
+                <button
+                    type='button'
+                    className={settingsRowStyles.permissionWarning}
+                    onClick={async () => {
+                        const { commands } = await import('@/tauri/bindings')
+                        await commands.explainInputPermission(key)
+                        await refreshPermissions()
+                    }}
+                >
+                    ⚠️{t('Permission not configured')}
+                </button>
+            </span>
+        )
     }
 
     const isDesktopApp = utils.isDesktopApp()
@@ -3740,27 +3777,32 @@ export function InnerSettings({
                             <FormItem
                                 compact
                                 name='alwaysShowIcons'
-                                label={t('Show icon when text is selected')}
+                                label={permissionLabel('alwaysShowIcons', t('Show icon when text is selected'))}
                                 caption={
-                                    isTauri && isMacOS
-                                        ? t(
-                                              'Accessibility lets the selection icon read selected text. Turning the icon off stops global left-click monitoring.'
-                                          )
-                                        : isDesktopApp && (
-                                              <Trans
-                                                  i18nKey='It is highly recommended to disable this feature and use the Clip Extension'
-                                                  components={{
-                                                      clipLink: (
-                                                          <a
-                                                              href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
-                                                              target='_blank'
-                                                              rel='noreferrer'
-                                                              style={linkStyle}
-                                                          />
-                                                      ),
-                                                  }}
-                                              />
-                                          )
+                                    isDesktopApp && (
+                                        <>
+                                            <Trans
+                                                i18nKey='It is highly recommended to disable this feature and use the Clip Extension'
+                                                components={{
+                                                    clipLink: (
+                                                        <a
+                                                            href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
+                                                            target='_blank'
+                                                            rel='noreferrer'
+                                                            style={linkStyle}
+                                                        />
+                                                    ),
+                                                }}
+                                            />
+                                            {isTauri && isMacOS && values.alwaysShowIcons && (
+                                                <div>
+                                                    {t(
+                                                        'Accessibility lets the selection icon read selected text. Turning the icon off stops global left-click monitoring.'
+                                                    )}
+                                                </div>
+                                            )}
+                                        </>
+                                    )
                                 }
                             >
                                 <MyCheckbox onBlur={saveInputSetting('alwaysShowIcons')} />
@@ -3906,7 +3948,7 @@ export function InnerSettings({
                                     display: isDesktopApp ? 'block' : 'none',
                                 }}
                                 name='writingHotkey'
-                                label={t('Writing Hotkey')}
+                                label={permissionLabel('writingHotkey', t('Writing Hotkey'))}
                                 caption={
                                     isTauri && isMacOS
                                         ? t(
@@ -3936,7 +3978,7 @@ export function InnerSettings({
                         <SettingsGroup hidden={activeTab !== 'shortcuts'}>
                             <FormItem
                                 name='hotkey'
-                                label={t('Hotkey')}
+                                label={permissionLabel('hotkey', t('Hotkey'))}
                                 caption={
                                     isTauri && isMacOS
                                         ? t('Reading selected text in another app requires Accessibility.')
@@ -3947,7 +3989,7 @@ export function InnerSettings({
                             </FormItem>
                             <FormItem
                                 name='displayWindowHotkey'
-                                label={t('Display window Hotkey')}
+                                label={permissionLabel('displayWindowHotkey', t('Display window Hotkey'))}
                                 caption={
                                     isTauri && isMacOS
                                         ? t(
@@ -3966,7 +4008,7 @@ export function InnerSettings({
                                     display: isDesktopApp ? 'block' : 'none',
                                 }}
                                 name='ocrHotkey'
-                                label={t('OCR Hotkey')}
+                                label={permissionLabel('ocrHotkey', t('OCR Hotkey'))}
                                 caption={
                                     isTauri && isMacOS
                                         ? t(
@@ -3982,7 +4024,7 @@ export function InnerSettings({
                                     display: isDesktopApp ? 'block' : 'none',
                                 }}
                                 name='quickTranslatorHotkey'
-                                label={t('Quick Translator Hotkey')}
+                                label={permissionLabel('quickTranslatorHotkey', t('Quick Translator Hotkey'))}
                                 caption={
                                     isTauri && isMacOS
                                         ? t(

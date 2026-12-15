@@ -196,6 +196,8 @@ fn main() {
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .commands(tauri_specta::collect_commands![
             get_config_content,
+            input::missing_input_permissions,
+            input::explain_input_permission,
             get_update_result,
             clear_config_cache,
             show_translator_window_command,

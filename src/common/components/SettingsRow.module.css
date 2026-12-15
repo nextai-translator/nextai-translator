@@ -49,6 +49,20 @@
     overflow-wrap: anywhere;
 }
 
+.permissionWarning {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--settings-text);
+    font: inherit;
+    font-size: 0.9em;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
 .caption,
 .error {
     margin-block-start: 4px;

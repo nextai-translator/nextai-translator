@@ -81,6 +81,7 @@
     "generate article": "إنشاء مقال",
     "insert to editor": "إدراج في المحرر",
     "Show button when text is selected": "إظهار الزر عند تحديد النص",
+    "Permission not configured": "لم يتم إعداد الإذن",
     "Show icon when text is selected": "إظهار الأيقونة عند تحديد النص",
     "Using clipboard": "استخدام الحافظة",
     "Allow using the clipboard to get the selected text when the selected text is not available": "السماح باستخدام الحافظة للحصول على النص المحدد عندما يتعذّر الوصول إليه مباشرةً",

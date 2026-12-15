@@ -81,6 +81,7 @@
     "generate article": "Gerar texto",
     "insert to editor": "Inserir no editor",
     "Show button when text is selected": "Mostrar botão ao selecionar texto",
+    "Permission not configured": "Permissão não configurada",
     "Show icon when text is selected": "Mostrar ícone ao selecionar texto",
     "Using clipboard": "Usar a área de transferência",
     "Allow using the clipboard to get the selected text when the selected text is not available": "Permitir usar a área de transferência para obter o texto selecionado quando ele não estiver disponível",

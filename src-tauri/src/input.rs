@@ -17,6 +17,16 @@ enum Action {
 }
 
 impl Action {
+    fn setting(self) -> &'static str {
+        match self {
+            Self::Display => "displayWindowHotkey",
+            Self::Translate => "hotkey",
+            Self::Quick => "quickTranslatorHotkey",
+            Self::Write => "writingHotkey",
+            Self::Ocr => "ocrHotkey",
+        }
+    }
+
     fn feature(self) -> Option<Feature> {
         match self {
             Self::Display => None,
@@ -86,6 +96,53 @@ fn media(key: HotKey) -> bool {
                 | Code::MediaFastForward
                 | Code::MediaRewind
         )
+}
+
+// Use the same parsed bindings as registration. A media shortcut may need
+// Input Monitoring before the permission for its action can be used.
+fn missing_permissions(
+    config: &Config,
+    granted: impl Fn(Feature) -> bool,
+) -> Vec<(&'static str, Feature)> {
+    let mut missing = Vec::new();
+    if mouse::enabled(config) && !granted(Feature::Selection) {
+        missing.push(("alwaysShowIcons", Feature::Selection));
+    }
+    for (key, action) in bindings(config) {
+        let feature = if media(key) && !granted(Feature::Media) {
+            Some(Feature::Media)
+        } else {
+            action.feature().filter(|f| !granted(*f))
+        };
+        if let Some(feature) = feature {
+            missing.push((action.setting(), feature));
+        }
+    }
+    missing
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn missing_input_permissions() -> Vec<String> {
+    missing_permissions(
+        &crate::config::get_config().unwrap_or_default(),
+        Feature::granted,
+    )
+    .into_iter()
+    .map(|(key, _)| key.to_owned())
+    .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn explain_input_permission(setting: String) {
+    let config = crate::config::get_config().unwrap_or_default();
+    if let Some((_, feature)) = missing_permissions(&config, Feature::granted)
+        .into_iter()
+        .find(|(key, _)| *key == setting)
+    {
+        feature.require();
+    }
 }
 
 #[derive(Default)]
@@ -265,5 +322,53 @@ mod tests {
             assert_eq!(state.selection, setting == Some(true));
             assert!(state.configured.is_empty());
         }
+    }
+
+    #[test]
+    fn warnings_follow_enabled_actions_and_grants() {
+        let config = Config {
+            display_window_hotkey: Some("Alt+D".into()),
+            hotkey: Some("Alt+T".into()),
+            quick_translator_hotkey: Some("Alt+Q".into()),
+            ocr_hotkey: Some("Alt+O".into()),
+            writing_hotkey: Some("Alt+W".into()),
+            ..Config::default()
+        };
+        assert!(missing_permissions(&Config::default(), |_| panic!("disabled")).is_empty());
+        assert!(missing_permissions(&config, |_| true).is_empty());
+        assert_eq!(
+            missing_permissions(&config, |_| false),
+            [
+                ("hotkey", Feature::Shortcut),
+                ("ocrHotkey", Feature::Ocr),
+                ("quickTranslatorHotkey", Feature::Quick),
+                ("writingHotkey", Feature::Writing)
+            ]
+        );
+        assert_eq!(
+            missing_permissions(&config, |f| f != Feature::Ocr),
+            [("ocrHotkey", Feature::Ocr)]
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn selection_and_media_warnings_clear_independently() {
+        let config = Config {
+            always_show_icons: Some(true),
+            hotkey: Some("MediaPlayPause".into()),
+            ..Config::default()
+        };
+        assert_eq!(
+            missing_permissions(&config, |_| false),
+            [
+                ("alwaysShowIcons", Feature::Selection),
+                ("hotkey", Feature::Media)
+            ]
+        );
+        assert_eq!(
+            missing_permissions(&config, |f| f != Feature::Shortcut),
+            [("hotkey", Feature::Shortcut)]
+        );
     }
 }

@@ -76,6 +76,7 @@
     "generate article": "글 생성",
     "insert to editor": "편집기에 삽입",
     "Show button when text is selected": "텍스트 선택 시 버튼 표시",
+    "Permission not configured": "권한이 설정되지 않음",
     "Show icon when text is selected": "텍스트 선택 시 아이콘 표시",
     "Using clipboard": "클립보드 사용",
     "Allow using the clipboard to get the selected text when the selected text is not available": "선택한 텍스트를 가져올 수 없을 때 클립보드를 사용하도록 허용",
