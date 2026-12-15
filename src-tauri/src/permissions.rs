@@ -59,6 +59,82 @@ mod mac {
         }
     }
 
+    // The native alert can appear before a settings webview exists.
+    // Embed the same locale resources that i18next uses.
+    macro_rules! locale {
+        ($lang:literal) => {
+            include_str!(concat!(
+                "../../src/common/i18n/locales/",
+                $lang,
+                "/translation.json"
+            ))
+        };
+    }
+
+    const LOCALES: &[(&str, &str)] = &[
+        ("en", locale!("en")),
+        ("zh-Hans", locale!("zh-Hans")),
+        ("zh-Hant", locale!("zh-Hant")),
+        ("ja", locale!("ja")),
+        ("ko", locale!("ko")),
+        ("th", locale!("th")),
+        ("tr", locale!("tr")),
+        ("pt-BR", locale!("pt-BR")),
+        ("ar", locale!("ar")),
+    ];
+
+    #[derive(serde::Deserialize)]
+    struct Translation {
+        #[serde(rename = "Cancel")]
+        cancel: String,
+        #[serde(rename = "permissionDialog")]
+        dialog: Dialog,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Dialog {
+        accessibility: String,
+        input_monitoring: String,
+        screen_recording: String,
+        open_settings: String,
+        instructions: String,
+        selection: String,
+        shortcut: String,
+        quick: String,
+        writing: String,
+        insert: String,
+        ocr: String,
+        media: String,
+    }
+
+    fn translation(language: &str) -> Translation {
+        LOCALES
+            .iter()
+            .find(|(tag, _)| *tag == language)
+            .and_then(|(_, json)| serde_json::from_str(json).ok())
+            .unwrap_or_else(|| {
+                serde_json::from_str(locale!("en")).expect("English permission dialog")
+            })
+    }
+
+    #[test]
+    fn permission_dialog_locales_are_complete() {
+        for (tag, json) in LOCALES {
+            let t: Translation = serde_json::from_str(json).expect(tag);
+            assert_eq!(
+                t.dialog.instructions.matches("{{permission}}").count(),
+                1,
+                "{tag}"
+            );
+            assert!(
+                !t.cancel.is_empty() && !t.dialog.open_settings.is_empty(),
+                "{tag}"
+            );
+        }
+        assert_eq!(translation("unknown").cancel, translation("en").cancel);
+    }
+
     pub fn explain(feature: Feature) {
         static SHOWING: Mutex<()> = Mutex::new(());
         let Ok(_guard) = SHOWING.try_lock() else {
@@ -67,34 +143,25 @@ mod mac {
         if granted(feature) {
             return;
         }
-        let zh = crate::config::get_config()
-            .unwrap_or_default()
-            .i18n
-            .unwrap_or_default()
-            .starts_with("zh");
-        let tr = |cn, en| if zh { cn } else { en };
+        let config = crate::config::get_config().unwrap_or_default();
+        let t = translation(config.i18n.as_deref().unwrap_or("en"));
+        let dialog = &t.dialog;
         let (pane, title) = match feature {
-            Feature::Ocr => (
-                "ScreenCapture",
-                tr("屏幕与系统音频录制", "Screen & System Audio Recording"),
-            ),
-            Feature::Media => ("ListenEvent", tr("输入监控", "Input Monitoring")),
-            _ => ("Accessibility", tr("辅助功能", "Accessibility")),
+            Feature::Ocr => ("ScreenCapture", &dialog.screen_recording),
+            Feature::Media => ("ListenEvent", &dialog.input_monitoring),
+            _ => ("Accessibility", &dialog.accessibility),
         };
         let reason = match feature {
-            Feature::Selection => tr("划词浮标需要监听全局鼠标左键的按下和松开，并读取其他应用中的选中文本。关闭浮标后会停止监听。", "The selection icon watches global left-button presses and releases and reads selected text in other apps. Turning it off stops the listener."),
-            Feature::Shortcut => tr("划词快捷键需要读取其他应用中的选中文本。", "The translation shortcut reads selected text in other apps."),
-            Feature::Quick => tr("快速翻译需要读取选区、焦点控件、鼠标下的文字和窗口上下文。", "Quick Translator reads selected, focused and hovered text and surrounding window context."),
-            Feature::Writing => tr("写作翻译需要读取并替换输入框文字，必要时会使用剪贴板。", "Writing translation reads and replaces input text and may use the clipboard."),
-            Feature::Insert => tr("插入译文需要在之前的应用中模拟键盘输入。", "Inserting a translation simulates typing in the previous app."),
-            Feature::Ocr => tr("截图识字需要截取当前屏幕，再识别你框选的区域，不会录音。", "OCR captures the screen to recognize the region you select. It does not record audio."),
-            Feature::Media => tr("媒体键快捷键需要监听系统媒体键事件。普通组合键无需此权限。", "Media shortcuts need access to system media key events. Ordinary shortcuts do not."),
+            Feature::Selection => &dialog.selection,
+            Feature::Shortcut => &dialog.shortcut,
+            Feature::Quick => &dialog.quick,
+            Feature::Writing => &dialog.writing,
+            Feature::Insert => &dialog.insert,
+            Feature::Ocr => &dialog.ocr,
+            Feature::Media => &dialog.media,
         };
-        let message = if zh {
-            format!("{reason}\n\n请在“系统设置 → 隐私与安全性 → {title}”中开启 NextAI Translator。授权后返回应用重试，必要时重启。取消不会影响手动翻译。")
-        } else {
-            format!("{reason}\n\nEnable NextAI Translator in System Settings → Privacy & Security → {title}. Return and retry, restarting if needed. You can cancel and still translate manually.")
-        };
+        let instructions = dialog.instructions.replace("{{permission}}", title);
+        let message = format!("{reason}\n\n{instructions}");
         // NSAlert is modal and must run on AppKit's main thread.
         let confirmed = unsafe {
             let string =
@@ -102,8 +169,8 @@ mod mac {
             let alert: id = msg_send![class!(NSAlert), new];
             let _: () = msg_send![alert, setMessageText: string(title)];
             let _: () = msg_send![alert, setInformativeText: string(&message)];
-            let _: id = msg_send![alert, addButtonWithTitle: string(tr("打开系统设置", "Open System Settings"))];
-            let _: id = msg_send![alert, addButtonWithTitle: string(tr("取消", "Cancel"))];
+            let _: id = msg_send![alert, addButtonWithTitle: string(&dialog.open_settings)];
+            let _: id = msg_send![alert, addButtonWithTitle: string(&t.cancel)];
             let _: () = msg_send![NSApp(), activateIgnoringOtherApps: YES];
             let response: isize = msg_send![alert, runModal];
             let _: () = msg_send![alert, release];
