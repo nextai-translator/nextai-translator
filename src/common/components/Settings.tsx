@@ -3703,7 +3703,7 @@ export function InnerSettings({
                                     required={values.provider === 'AtlasCloud'}
                                     name='atlasCloudAPIKey'
                                     label='Atlas Cloud API Key'
-                                    caption='Create one at https://atlascloud.ai/docs/api-keys'
+                                    caption='Create one at https://atlascloud.ai/docs/api-keys?utm_source=github&utm_medium=link&utm_campaign=nextai-translator'
                                 >
                                     <Input autoFocus type='password' size='compact' onBlur={onBlur} />
                                 </FormItem>
