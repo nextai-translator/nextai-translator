@@ -1,12 +1,35 @@
 use std::thread;
 use std::time::Duration;
 
-use active_win_pos_rs::{get_active_window, ActiveWindow};
+#[cfg(not(target_os = "macos"))]
+use active_win_pos_rs::get_active_window;
+use active_win_pos_rs::ActiveWindow;
+
 use debug_print::debug_println;
 use enigo::{Enigo, Keyboard, Settings};
 use parking_lot::Mutex;
 
 use crate::utils::INPUT_LOCK;
+
+// Restoring focus only requires the PID. Do not enumerate other windows,
+// read their titles or request screen capture permission to remember it.
+#[cfg(target_os = "macos")]
+fn get_active_window() -> Result<ActiveWindow, ()> {
+    use cocoa::base::{id, nil};
+    use objc::{class, msg_send, sel, sel_impl};
+    unsafe {
+        let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let app: id = msg_send![workspace, frontmostApplication];
+        if app == nil {
+            return Err(());
+        }
+        let pid: i32 = msg_send![app, processIdentifier];
+        Ok(ActiveWindow {
+            process_id: pid as u64,
+            ..Default::default()
+        })
+    }
+}
 
 static PREVIOUS_ACTIVE_WINDOW: Mutex<Option<ActiveWindow>> = Mutex::new(None);
 
@@ -31,10 +54,7 @@ pub fn remember_active_window() {
 }
 
 fn describe_window(window: &ActiveWindow) -> String {
-    format!(
-        "title='{}', app='{}', pid={}, id={}",
-        window.title, window.app_name, window.process_id, window.window_id
-    )
+    format!("pid={}, id={}", window.process_id, window.window_id)
 }
 
 #[cfg(target_os = "macos")]
@@ -67,45 +87,24 @@ fn focus_window(window: &ActiveWindow) -> Result<(), String> {
             if activated {
                 debug_println!(
                     "[insertion] activated app via NSRunningApplication: {}",
-                    window.app_name
+                    window.process_id
                 );
                 return Ok(());
             } else {
                 debug_println!(
                     "[insertion] NSRunningApplication activation returned false for {}",
-                    window.app_name
+                    window.process_id
                 );
             }
         } else {
             debug_println!(
-                "[insertion] NSRunningApplication not found for pid {} ({})",
-                window.process_id,
-                window.app_name
+                "[insertion] NSRunningApplication not found for pid {}",
+                window.process_id
             );
         }
     }
 
-    if window.app_name.is_empty() {
-        return Err("previous window app name is empty".to_string());
-    }
-    let script = format!(
-        r#"tell application "{}" to activate"#,
-        window.app_name.replace('"', "\\\"")
-    );
-    let status = std::process::Command::new("osascript")
-        .arg("-e")
-        .arg(&script)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if status.success() {
-        debug_println!(
-            "[insertion] activated app via AppleScript: {}",
-            window.app_name
-        );
-        Ok(())
-    } else {
-        Err(format!("failed to focus app {}", window.app_name))
-    }
+    Err("Could not activate the previous application".into())
 }
 
 #[cfg(target_os = "windows")]
@@ -247,6 +246,12 @@ fn replace_input_with_text(text: &str) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn insert_translation_into_previous_input(text: String) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    if !crate::permissions::Feature::Insert.require() {
+        return Err("Accessibility permission required".into());
+    }
     focus_previous_window()?;
     thread::sleep(Duration::from_millis(200));
     replace_input_with_text(&text)?;

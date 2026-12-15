@@ -22,17 +22,14 @@ once_cell = "1.17.1"
 clipboard = "0.5.0"
 enigo = { version = "0.2.0", features = [ "xdo" ] }
 mouse_position = "0.1.3"
-rdev = "0.5.2"
 tauri-utils = { version = "2.10.0", features = [] }
 tauri-plugin-single-instance = "2.3.4"
 tauri-plugin-autostart = "2.5.0"
 cpuid = "0.1.1"
 sysinfo = "0.28.3"
 parking_lot = "0.12.1"
-mouce = "0.2.41"
-tauri-plugin-notification = "2.3.1"
 tauri-plugin-http = "2.5.2"
-tauri-plugin-global-shortcut = "2.3.0"
+global-hotkey = "0.7"
 tauri-plugin-updater = "2.9.0"
 tauri-plugin-process = "2.3.0"
 tauri-plugin-fs = "2.4.2"
@@ -56,10 +53,12 @@ tar = "0.4.44"
 tauri-plugin-aptabase = "1.0.0"
 screenshots = "0.7.2"
 image = "0.24.7"
-get-selected-text = "0.1.6"
 specta = { version = "=2.0.0-rc.22", features = ["derive", "export"] }
 specta-typescript = "0.0.9"
 tauri-specta = { version = "2.0.0-rc.21", features = ["derive", "javascript", "typescript"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+get-selected-text = "0.1.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 cocoa = "0.24"

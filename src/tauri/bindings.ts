@@ -6,6 +6,12 @@ export const commands = {
     async getConfigContent(): Promise<string> {
         return await TAURI_INVOKE('get_config_content')
     },
+    async missingInputPermissions(): Promise<string[]> {
+        return await TAURI_INVOKE('missing_input_permissions')
+    },
+    async explainInputPermission(setting: string): Promise<void> {
+        await TAURI_INVOKE('explain_input_permission', { setting })
+    },
     async getUpdateResult(): Promise<[boolean, UpdateResult | null]> {
         return await TAURI_INVOKE('get_update_result')
     },

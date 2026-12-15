@@ -4,12 +4,9 @@ use crate::utils;
 use crate::UpdateResult;
 use crate::ALWAYS_ON_TOP;
 use crate::APP_HANDLE;
-use active_win_pos_rs::get_active_window;
 #[cfg(target_os = "macos")]
 use cocoa::appkit::NSWindow;
 use debug_print::debug_println;
-use enigo::*;
-use get_selected_text::get_selected_text;
 use mouse_position::mouse_position::Mouse;
 use serde_json::json;
 use std::sync::atomic::Ordering;
@@ -17,7 +14,6 @@ use std::time::Duration;
 use tauri::{Emitter, Listener, LogicalPosition, Manager, PhysicalPosition, PhysicalSize};
 use tauri_plugin_updater::UpdaterExt;
 use tauri_specta::Event;
-use tokio::time::sleep;
 
 pub const TRANSLATOR_WIN_NAME: &str = "translator";
 pub const SETTINGS_WIN_NAME: &str = "settings";
@@ -54,7 +50,10 @@ fn get_dummy_window() -> tauri::WebviewWindow {
 }
 
 pub fn get_current_monitor() -> tauri::Monitor {
-    let window = get_dummy_window();
+    let window = APP_HANDLE
+        .get()
+        .and_then(|a| a.get_webview_window(TRANSLATOR_WIN_NAME))
+        .unwrap_or_else(get_dummy_window);
     let (mouse_logical_x, mouse_logical_y): (i32, i32) = get_mouse_location().unwrap();
     let scale_factor = window.scale_factor().unwrap_or(1.0);
     let mut mouse_physical_position = PhysicalPosition::new(mouse_logical_x, mouse_logical_y);
@@ -124,24 +123,16 @@ pub fn get_translator_window_always_on_top() -> bool {
 #[tauri::command]
 #[specta::specta]
 pub async fn show_translator_window_with_selected_text_command() {
+    if !crate::permissions::Feature::Shortcut.require() {
+        return;
+    }
     remember_active_window();
     let config = config::get_config().ok();
     let restore_previous_position = config
         .as_ref()
         .and_then(|conf| conf.restore_previous_position)
         .unwrap_or(false);
-    let read_selected_text = || -> String {
-        match get_selected_text() {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("Error getting selected text natively: {}", e);
-                String::new()
-            }
-        }
-    };
-
-    let selected_text = read_selected_text();
-
+    let selected_text = utils::selected_text();
     // Show the translator window only after we've captured the current selection.
     let window = show_translator_window(false, true, true);
 
@@ -154,13 +145,6 @@ pub async fn show_translator_window_with_selected_text_command() {
     }
     focus_translator_window(&window);
     utils::show();
-}
-
-fn is_translator_foreground() -> bool {
-    match get_active_window() {
-        Ok(window) => window.process_id == std::process::id() as u64,
-        Err(_) => false,
-    }
 }
 
 pub fn do_hide_translator_window() {
@@ -189,31 +173,13 @@ pub async fn hide_translator_window() {
     do_hide_translator_window();
 }
 
-pub fn delete_thumb() {
-    match APP_HANDLE.get() {
-        Some(handle) => match handle.get_webview_window(THUMB_WIN_NAME) {
-            Some(window) => {
-                window.close().unwrap();
-            }
-            None => {}
-        },
-        None => {}
-    }
-}
-
 pub fn close_thumb() {
-    match APP_HANDLE.get() {
-        Some(handle) => match handle.get_webview_window(THUMB_WIN_NAME) {
-            Some(window) => {
-                window
-                    .set_position(LogicalPosition::new(-100.0, -100.0))
-                    .unwrap();
-                window.set_always_on_top(false).unwrap();
-                window.hide().unwrap();
-            }
-            None => {}
-        },
-        None => {}
+    if let Some(window) = APP_HANDLE
+        .get()
+        .and_then(|a| a.get_webview_window(THUMB_WIN_NAME))
+    {
+        let _ = window.hide();
+        let _ = window.set_always_on_top(false);
     }
 }
 
@@ -792,7 +758,6 @@ pub fn get_translator_window(
     to_mouse_position: bool,
     set_focus: bool,
 ) -> tauri::WebviewWindow {
-    let current_monitor = get_current_monitor();
     let handle = APP_HANDLE.get().unwrap();
     let restore_previous_position = match config::get_config() {
         Ok(config) => config.restore_previous_position.unwrap_or(false),
@@ -845,6 +810,7 @@ pub fn get_translator_window(
             window.unminimize().unwrap();
         }
     } else if to_mouse_position {
+        let current_monitor = get_current_monitor();
         debug_println!("Setting position to mouse position");
         let (mouse_logical_x, mouse_logical_y): (i32, i32) = get_mouse_location().unwrap();
         let window_physical_size = window.outer_size().unwrap();
@@ -1408,6 +1374,9 @@ pub fn show_quick_translator_window() -> tauri::WebviewWindow {
 #[tauri::command]
 #[specta::specta]
 pub async fn show_quick_translator_window_command() {
+    if !crate::permissions::Feature::Quick.require() {
+        return;
+    }
     remember_active_window();
     show_quick_translator_window();
 }

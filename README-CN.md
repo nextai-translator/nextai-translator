@@ -116,12 +116,20 @@
         sudo xattr -d com.apple.quarantine /Applications/NextAI\ Translator.app
         ```
 
--   如果您每次打开它都遇到权限提示，或者无法执行快捷键划词翻译，请前往 `设置` -> `隐私与安全性` -> `辅助功能` 中删除 NextAI Translator，然后重新添加 NextAI Translator:
+### macOS 权限
 
-    <p align="center">
-      <img width="500" src="https://user-images.githubusercontent.com/1206493/224536148-eec559bf-4d99-48c1-bbd3-2cc105aff084.png" />
-      <img width="600" src="https://user-images.githubusercontent.com/1206493/224536277-4200f58e-8dc0-4c01-a27a-a30d7d8dc69e.gif" />
-    </p>
+手动输入、粘贴翻译和普通的显示窗口快捷键无需辅助功能、输入监控或录屏权限。首次启用或使用需要权限的功能时，应用会说明用途。可以取消，也可以按提示前往“系统设置 → 隐私与安全性”授权，返回应用后重试。
+
+-   **辅助功能**用于跨应用取词、快速翻译、写作翻译和插入译文。只有开启“选中文字时显示图标”并获得授权后，才会持续监听鼠标左键。关闭该选项即可停止监听。部分应用不提供选区文字，可以手动复制粘贴。
+-   **输入监控**仅用于播放、切歌等特殊媒体键。普通快捷键只向系统注册指定组合键，清空所有全局快捷键即可停止注册。写作换行键不属于全局快捷键。
+-   **屏幕与系统音频录制**用于 OCR 截屏识字。仅触发 OCR 时截屏，不录音。
+
+关闭功能后，macOS 仍然保留已授予的权限。如需撤销，请在对应的隐私设置中关闭 NextAI Translator。若辅助功能已授权但仍无法取词，可以移除应用后重新添加。
+
+<p align="center">
+  <img width="500" src="https://user-images.githubusercontent.com/1206493/224536148-eec559bf-4d99-48c1-bbd3-2cc105aff084.png" />
+  <img width="600" src="https://user-images.githubusercontent.com/1206493/224536277-4200f58e-8dc0-4c01-a27a-a30d7d8dc69e.gif" />
+</p>
 
 ## 安装桌面端划词扩展
 
