@@ -36,7 +36,9 @@ pub fn cut_image(left: u32, top: u32, width: u32, height: u32) {
         eprintln!("fullscreen.png does not exist, cannot cut image");
         return;
     }
-    let mut img = match image::open(&image_file_path) {
+    let image = image::open(&image_file_path);
+    let _ = std::fs::remove_file(&image_file_path);
+    let mut img = match image {
         Ok(v) => v,
         Err(e) => {
             eprintln!("error: {}", e);
@@ -71,6 +73,9 @@ pub fn cut_image(left: u32, top: u32, width: u32, height: u32) {
 #[tauri::command]
 #[specta::specta]
 pub fn screenshot(x: i32, y: i32) {
+    if !crate::permissions::Feature::Ocr.granted() {
+        return;
+    }
     use screenshots::{Compression, Screen};
     use std::fs;
 
@@ -493,7 +498,23 @@ pub fn start_ocr() {
     ocr();
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub fn clear_capture() {
+    if let Some(app) = crate::APP_HANDLE.get() {
+        if let Ok(dir) = app.path().resolve("ocr_images", BaseDirectory::AppCache) {
+            for file in ["fullscreen.png", "cut.png"] {
+                let _ = std::fs::remove_file(dir.join(file));
+            }
+        }
+    }
+}
+
 pub fn ocr() {
+    if !crate::permissions::Feature::Ocr.require() {
+        return;
+    }
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    clear_capture();
     if let Err(e) = do_ocr() {
         eprintln!("OCR failed: {:?}", e);
     }
@@ -526,6 +547,7 @@ fn do_finish_ocr() {
     };
     let image_file_path = image_dir.join("cut.png");
     do_ocr_with_cut_file_path(&image_file_path);
+    let _ = std::fs::remove_file(image_file_path);
 }
 
 #[cfg(target_os = "linux")]

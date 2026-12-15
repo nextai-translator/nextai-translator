@@ -2,14 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Translator } from '../../common/components/Translator'
 import { Client as Styletron } from 'styletron-engine-atomic'
 import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event'
-import {
-    bindDisplayWindowHotkey,
-    bindHotkey,
-    bindOCRHotkey,
-    bindQuickTranslatorHotkey,
-    bindWritingHotkey,
-    onSettingsSave,
-} from '../utils'
+import { onSettingsSave } from '../utils'
 import { v4 as uuidv4 } from 'uuid'
 import { PREFIX } from '../../common/constants'
 import { translate } from '../../common/translate'
@@ -251,14 +244,6 @@ export function TranslatorWindow() {
             unlisten?.()
         }
     }, [pinned, settings.autoHideWindowWhenOutOfFocus])
-
-    useEffect(() => {
-        bindHotkey()
-        bindDisplayWindowHotkey()
-        bindOCRHotkey()
-        bindQuickTranslatorHotkey()
-        bindWritingHotkey()
-    }, [])
 
     const [isSettingsOpen, setIsSettingsOpen] = useState(false)
 
