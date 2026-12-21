@@ -4,6 +4,7 @@ import { SettingsGroup, SettingsRow } from './SettingsRow'
 import settingsRowStyles from './SettingsRow.module.css'
 import { Input } from 'baseui-sd/input'
 import { SegmentedControl } from './SegmentedControl'
+import { useTheme } from '../hooks/useTheme'
 import { useTranslation } from 'react-i18next'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getBrowser, isTauri } from '../utils'
@@ -38,6 +39,7 @@ interface Props {
 
 export function WebDAVSettings({ disabled, applySettings }: Props) {
     const { t } = useTranslation()
+    const { theme } = useTheme()
     const saved = useLiveQuery(async () => (await getWebDAVState()) ?? readLegacyWebDAVState() ?? null)
     const [draft, setDraft] = useState<Partial<WebDAVConnection>>({})
     const [loading, setLoading] = useState(false)
@@ -297,7 +299,9 @@ export function WebDAVSettings({ disabled, applySettings }: Props) {
                     {t('Sync now')}
                 </Button>
             </div>
-            {disabled && <p>{t('Save your settings before syncing.')}</p>}
+            {disabled && (
+                <p style={{ color: theme.colors.contentSecondary }}>{t('Save your settings before syncing.')}</p>
+            )}
             <p role='status'>
                 {conflict
                     ? messages.conflict

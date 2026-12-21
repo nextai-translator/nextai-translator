@@ -16,7 +16,7 @@ const useStyles = createUseStyles({
         borderRadius: '9px',
         background: theme.colors.backgroundTertiary,
     }),
-    segment: ({ theme }: IThemedStyleProps) => ({
+    segment: ({ theme, themeType }: IThemedStyleProps) => ({
         'position': 'relative',
         'flex': '1 0 auto',
         'minWidth': 0,
@@ -46,7 +46,8 @@ const useStyles = createUseStyles({
             color: theme.colors.contentPrimary,
         },
         '& input:checked + span': {
-            background: theme.colors.backgroundPrimary,
+            // Lighter than the track in dark mode, as in light mode.
+            background: themeType === 'dark' ? 'rgba(255, 255, 255, 0.16)' : theme.colors.backgroundPrimary,
             color: theme.colors.contentPrimary,
             boxShadow: '0 1px 3px rgba(0, 0, 0, 0.22)',
         },
