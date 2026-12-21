@@ -36,8 +36,24 @@ const (
 	ctlSize = 30
 )
 
-// surface is the card's backgroundPrimary.
-func surface(p palette) ui.Color { return p.bg }
+// surface is the card's --settings-surface: backgroundPrimary, or the
+// page's own colour in dark mode, where with blur the page is the lighter
+// window material.
+func surface(p palette) ui.Color {
+	if p.dark {
+		return ui.RGBA(0, 0, 0, 0)
+	}
+	return p.bg
+}
+
+// segSelected is the selected segment's fill: lighter than its track in
+// both themes.
+func segSelected(p palette) ui.Color {
+	if p.dark {
+		return ui.RGBA(255, 255, 255, .16)
+	}
+	return p.bg
+}
 
 // negative is Base Web's contentNegative, the color of a row's error.
 func negative(p palette) ui.Color {
@@ -268,7 +284,7 @@ func segmentedD(c *ui.Context, p palette, key string, value *string, opts []segO
 				s.Opacity(.65).Cursor(ui.CursorDefault)
 			}
 			if on {
-				s.Background(surface(p)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .22))
+				s.Background(segSelected(p)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .22))
 			}
 			if o.title != "" {
 				titleTip(c, s, o.title)

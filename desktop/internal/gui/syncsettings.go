@@ -335,7 +335,7 @@ func (a *App) syncFooter(c *ui.Context, p palette, schedule *webdav.Schedule, fo
 		return plainText(ui.Text(c.Key(key), text)).Margin(14, 0, 0, 0).FontSize(14).LineHeight(1.6).TextColor(p.text).Wrap()
 	}
 	if formDirty {
-		para("webdav-dirty", T("Save your settings before syncing."))
+		para("webdav-dirty", T("Save your settings before syncing.")).TextColor(p.secondary)
 	}
 	if status != "" {
 		para("webdav-status", status).Role(ui.RoleStatus)

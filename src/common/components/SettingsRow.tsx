@@ -11,10 +11,13 @@ export function SettingsGroup({
     hidden?: boolean
     children: ReactNode
 }) {
-    const { theme } = useTheme()
+    const { theme, themeType } = useTheme()
     const id = useId()
     const palette = {
-        '--settings-surface': theme.colors.backgroundPrimary,
+        // In dark mode the card is the page's own colour: with background
+        // blur the page is the lighter window material, and an opaque
+        // backgroundPrimary card sank into it.
+        '--settings-surface': themeType === 'dark' ? 'transparent' : theme.colors.backgroundPrimary,
         '--settings-control-hover': theme.colors.backgroundTertiary,
         '--settings-border': theme.colors.borderOpaque,
         '--settings-text': theme.colors.contentPrimary,

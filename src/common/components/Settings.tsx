@@ -2415,6 +2415,7 @@ export function InnerSettings({
                 paddingTop: utils.isBrowserExtensionOptions() || isDesktopApp ? undefined : headerOffset + 9,
                 paddingBottom: utils.isBrowserExtensionOptions() || isDesktopApp ? undefined : '32px',
                 background: isDesktopApp ? 'transparent' : theme.colors.backgroundPrimary,
+                color: theme.colors.contentPrimary,
                 minWidth: isDesktopApp ? 450 : 400,
                 maxHeight: utils.isUserscript() ? 'calc(100vh - 32px)' : undefined,
                 overflow: utils.isUserscript() ? 'auto' : undefined,
