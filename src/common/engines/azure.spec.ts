@@ -54,6 +54,37 @@ describe('Azure token limit parameter', () => {
         })
     })
 
+    it('sends the per-action model and its token limit parameter', async () => {
+        // An action's model arrives as modelOverride. Azure's request body
+        // used to ignore it and keep settings.azureAPIModel.
+        vi.mocked(getSettings).mockResolvedValue({
+            azureAPIModel: 'gpt-4',
+            azureAPIURL: 'https://example.openai.azure.com',
+            azureAPIURLPath: '/openai/deployments/gpt-5-mini/chat/completions?api-version=2025-04-01-preview',
+            azureAPIKeys: 'test-key',
+            azMaxWords: 1024,
+        } as never)
+        let body = ''
+        vi.mocked(fetchSSE).mockImplementationOnce(async (_input, options) => {
+            body = (options as { body: string }).body
+        })
+
+        await new Azure().sendMessage({
+            rolePrompt: 'You are a translator',
+            commandPrompt: 'Translate hello to Chinese',
+            modelOverride: 'gpt-5-mini',
+            onMessage: vi.fn(),
+            onError: vi.fn(),
+            onFinished: vi.fn(),
+            signal: new AbortController().signal,
+        })
+
+        const sent = JSON.parse(body)
+        expect(sent.model).toBe('gpt-5-mini')
+        expect(sent.max_completion_tokens).toBe(1024)
+        expect(sent.max_tokens).toBeUndefined()
+    })
+
     it('sends max_output_tokens, not max_completion_tokens, to the Responses API', async () => {
         vi.mocked(getSettings).mockResolvedValue({
             azureAPIModel: 'gpt-5-mini',
