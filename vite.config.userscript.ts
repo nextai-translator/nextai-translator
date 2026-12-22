@@ -21,6 +21,7 @@ export default defineConfig({
                 icon: 'https://cdn.jsdelivr.net/gh/nextai-translator/nextai-translator/public/icon.png',
                 namespace: 'https://github.com/nextai-translator/nextai-translator',
                 match: ['*://*/*'],
+                connect: ['api.deepl.com', 'api-free.deepl.com'],
                 author: 'https://github.com/nextai-translator',
                 license,
                 description: {

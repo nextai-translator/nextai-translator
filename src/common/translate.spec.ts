@@ -41,6 +41,13 @@ describe('translate custom action prompts', () => {
         expect(req.rolePrompt).toBe(`Role: ${text}`)
         expect(req.commandPrompt).toBe(`Command: ${text}`)
     })
+
+    it('passes the raw text and target language to translation engines', async () => {
+        await translate(createQuery('Hello, world!', { mode: 'translate' }))
+
+        const req = sendMessage.mock.calls[0][0]
+        expect(req).toMatchObject({ text: 'Hello, world!', targetLang: 'fr', isTranslation: true })
+    })
 })
 
 describe('translate abort', () => {

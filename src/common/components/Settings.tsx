@@ -1463,6 +1463,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: `Kimi (${t('Free')})`, id: 'Kimi' },
               { label: `${t('ChatGLM')} (${t('Free')})`, id: 'ChatGLM' },
               { label: 'Cohere', id: 'Cohere' },
+              { label: 'DeepL', id: 'DeepL' },
               { label: `Ollama (${t('Local Model')})`, id: 'Ollama' },
               { label: 'Gemini', id: 'Gemini' },
               // { label: 'ChatGPT (Web)', id: 'ChatGPT' },
@@ -1486,6 +1487,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: `${t('ChatGLM')} (${t('Free')})`, id: 'ChatGLM' },
               { label: 'ChatGPT (Web)', id: 'ChatGPT' },
               { label: 'Cohere', id: 'Cohere' },
+              { label: 'DeepL', id: 'DeepL' },
               { label: 'Gemini', id: 'Gemini' },
               { label: 'Azure', id: 'Azure' },
               { label: 'MiniMax', id: 'MiniMax' },
@@ -3193,6 +3195,41 @@ export function InnerSettings({
                                         apiKey={values.cohereAPIKey}
                                         onBlur={onBlur}
                                     />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'DeepL' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'DeepL'}
+                                    name='deeplAPIKey'
+                                    label='DeepL API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://www.deepl.com/pro-api'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                DeepL API
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    name='deeplAPIURL'
+                                    label={t('API URL')}
+                                    required={values.provider === 'DeepL'}
+                                    caption='Pro endpoint: https://api.deepl.com'
+                                >
+                                    <Input size='compact' onBlur={onBlur} />
                                 </FormItem>
                             </div>
                             <div
