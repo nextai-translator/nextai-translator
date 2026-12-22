@@ -30,6 +30,7 @@ export const defaultAPIModel = OPENAI_PREFERRED_DEFAULT_MODEL
 export const defaultChatGPTAPIAuthSessionAPIURL = 'https://chat.openai.com/api/auth/session'
 export const defaultChatGPTWebAPI = 'https://chat.openai.com/backend-api'
 export const defaultGeminiAPIURL = 'https://generativelanguage.googleapis.com'
+export const defaultDeepLAPIURL = 'https://api-free.deepl.com'
 // MiniMax serves the same API from two hosts; API keys only work on the host of the platform that issued them.
 export const miniMaxGlobalAPIURL = 'https://api.minimax.io'
 export const miniMaxChinaAPIURL = 'https://api.minimaxi.com'
@@ -201,6 +202,9 @@ export async function getSettings(): Promise<ISettings> {
     }
     if (settings.geminiAPIURL === undefined || settings.geminiAPIURL === null) {
         settings.geminiAPIURL = defaultGeminiAPIURL
+    }
+    if (!settings.deeplAPIURL) {
+        settings.deeplAPIURL = defaultDeepLAPIURL
     }
     if (settings.fontSize === undefined || settings.fontSize === null) {
         settings.fontSize = 15
@@ -676,6 +680,8 @@ export function getAPIKeyForProvider(provider: string, settings: ISettings): str
             return settings.miniMaxAPIKey
         case 'Cohere':
             return settings.cohereAPIKey
+        case 'DeepL':
+            return settings.deeplAPIKey
         case 'Kimi':
             return settings.kimiAccessToken
         case 'ChatGLM':

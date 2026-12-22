@@ -1,3 +1,5 @@
+import type { LangCode } from '../lang'
+
 export interface IModel {
     id: string
     name: string
@@ -14,6 +16,9 @@ export interface IMessageRequest {
     commandPrompt: string
     modelOverride?: string
     thinkingBudget?: number
+    targetLang?: LangCode
+    text?: string
+    isTranslation?: boolean
     onMessage: (message: { content: string; role: string; isFullText?: boolean }) => Promise<void>
     onError: (error: string) => void
     onFinished: (reason: string) => void
