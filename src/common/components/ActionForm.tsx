@@ -220,7 +220,7 @@ export function ActionForm(props: IActionFormProps) {
             </FormItem>
             {values?.provider && (
                 <FormItem name='apiModel' label={`${t('Action Model')} (Optional)`}>
-                    <Input size='compact' placeholder='e.g. claude-sonnet-4-20250514' />
+                    <Input size='compact' placeholder='e.g. claude-sonnet-5-5' />
                 </FormItem>
             )}
             {values?.provider === 'Claude' && (
