@@ -75,10 +75,17 @@ export const userscriptBrowser = new Browser()
 
 async function getStreamText(stream: ReadableStream) {
     const reader = stream.getReader()
-    const { value } = await reader.read()
-    const str = new TextDecoder().decode(value)
+    const decoder = new TextDecoder()
+    let str = ''
+    for (;;) {
+        const { value, done } = await reader.read()
+        if (done) {
+            break
+        }
+        str += decoder.decode(value, { stream: true })
+    }
     reader.releaseLock()
-    return str
+    return str + decoder.decode()
 }
 
 export async function userscriptFetch(url: string, { body, headers, method, signal }: RequestInit): Promise<Response> {
@@ -94,10 +101,12 @@ export async function userscriptFetch(url: string, { body, headers, method, sign
             responseType: (isSupportStreaming ? 'stream' : 'text') as any,
             onreadystatechange: async (r) => {
                 Object.assign(r, { status: r.status })
+                const ok = r.status >= 200 && r.status < 300
                 if (isSupportStreaming) {
                     if (r.readyState === XMLHttpRequest.HEADERS_RECEIVED) {
                         resolve({
                             ...r,
+                            ok,
                             body: r.response,
                             json: async () => JSON.parse(await getStreamText(r.response)),
                             text: async () => await getStreamText(r.response),
@@ -107,14 +116,15 @@ export async function userscriptFetch(url: string, { body, headers, method, sign
                     if (r.readyState === XMLHttpRequest.DONE) {
                         resolve({
                             ...r,
+                            ok,
                             body: new ReadableStream({
                                 start(controller) {
                                     const str = new TextEncoder().encode(r.response)
                                     controller.enqueue(str)
                                 },
                             }),
-                            text: () => r.response,
-                            json: () => JSON.parse(r.response),
+                            text: async () => r.response,
+                            json: async () => JSON.parse(r.response),
                         } as any as Response)
                     }
                 }
