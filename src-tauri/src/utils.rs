@@ -7,54 +7,33 @@ use parking_lot::Mutex;
 #[cfg(target_os = "macos")]
 use std::mem::MaybeUninit;
 use std::{thread, time::Duration};
-#[cfg(target_os = "macos")]
-use tauri::path::BaseDirectory;
 use tauri::Emitter;
-#[cfg(target_os = "macos")]
-use tauri::Manager;
 
 use crate::APP_HANDLE;
 
 static SELECT_ALL: Mutex<()> = Mutex::new(());
 
 #[allow(dead_code)]
-#[cfg(not(target_os = "macos"))]
 pub fn select_all(enigo: &mut Enigo) {
     let _guard = SELECT_ALL.lock();
 
     up_control_keys(enigo);
 
-    enigo.key(Key::Control, Direction::Press).unwrap();
+    let modifier = if cfg!(target_os = "macos") {
+        Key::Meta
+    } else {
+        Key::Control
+    };
+    enigo.key(modifier, Direction::Press).unwrap();
     #[cfg(target_os = "windows")]
     enigo.key(Key::A, Direction::Click).unwrap();
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "windows"))]
     enigo.key(Key::Unicode('a'), Direction::Click).unwrap();
-    enigo.key(Key::Control, Direction::Release).unwrap();
-}
-
-#[allow(dead_code)]
-#[cfg(target_os = "macos")]
-pub fn select_all(_enigo: &mut Enigo) {
-    let _guard = SELECT_ALL.lock();
-
-    let apple_script = APP_HANDLE
-        .get()
-        .unwrap()
-        .path()
-        .resolve("resources/select-all.applescript", BaseDirectory::Resource)
-        .expect("failed to resolve select-all.applescript");
-
-    std::process::Command::new("osascript")
-        .arg(apple_script)
-        .spawn()
-        .expect("failed to run applescript")
-        .wait()
-        .expect("failed to wait");
+    enigo.key(modifier, Direction::Release).unwrap();
 }
 
 pub static INPUT_LOCK: Mutex<()> = Mutex::new(());
 
-#[cfg(not(target_os = "macos"))]
 pub fn left_arrow_click(enigo: &mut Enigo, n: usize) {
     let _guard = INPUT_LOCK.lock();
 
@@ -63,27 +42,6 @@ pub fn left_arrow_click(enigo: &mut Enigo, n: usize) {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub fn left_arrow_click(_enigo: &mut Enigo, n: usize) {
-    let _guard = INPUT_LOCK.lock();
-
-    let apple_script = APP_HANDLE
-        .get()
-        .unwrap()
-        .path()
-        .resolve("resources/left.applescript", BaseDirectory::Resource)
-        .expect("failed to resolve left.applescript");
-
-    std::process::Command::new("osascript")
-        .arg(apple_script)
-        .arg(n.to_string())
-        .spawn()
-        .expect("failed to run applescript")
-        .wait()
-        .expect("failed to wait");
-}
-
-#[cfg(not(target_os = "macos"))]
 pub fn right_arrow_click(enigo: &mut Enigo, n: usize) {
     let _guard = INPUT_LOCK.lock();
 
@@ -92,53 +50,12 @@ pub fn right_arrow_click(enigo: &mut Enigo, n: usize) {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub fn right_arrow_click(_enigo: &mut Enigo, n: usize) {
-    let _guard = INPUT_LOCK.lock();
-
-    let apple_script = APP_HANDLE
-        .get()
-        .unwrap()
-        .path()
-        .resolve("resources/right.applescript", BaseDirectory::Resource)
-        .expect("failed to resolve right.applescript");
-
-    std::process::Command::new("osascript")
-        .arg(apple_script)
-        .arg(n.to_string())
-        .spawn()
-        .expect("failed to run applescript")
-        .wait()
-        .expect("failed to wait");
-}
-
-#[cfg(not(target_os = "macos"))]
 pub fn backspace_click(enigo: &mut Enigo, n: usize) {
     let _guard = INPUT_LOCK.lock();
 
     for _ in 0..n {
         enigo.key(Key::Backspace, Direction::Click).unwrap();
     }
-}
-
-#[cfg(target_os = "macos")]
-pub fn backspace_click(_enigo: &mut Enigo, n: usize) {
-    let _guard = INPUT_LOCK.lock();
-
-    let apple_script = APP_HANDLE
-        .get()
-        .unwrap()
-        .path()
-        .resolve("resources/backspace.applescript", BaseDirectory::Resource)
-        .expect("failed to resolve backspace.applescript");
-
-    std::process::Command::new("osascript")
-        .arg(apple_script)
-        .arg(n.to_string())
-        .spawn()
-        .expect("failed to run applescript")
-        .wait()
-        .expect("failed to wait");
 }
 
 #[allow(dead_code)]
@@ -166,73 +83,50 @@ pub fn up_control_keys(enigo: &mut Enigo) {
 static COPY_PASTE: Mutex<()> = Mutex::new(());
 
 #[allow(dead_code)]
-#[cfg(not(target_os = "macos"))]
 pub fn copy(enigo: &mut Enigo) {
     let _guard = COPY_PASTE.lock();
 
     up_control_keys(enigo);
 
-    enigo.key(Key::Control, Direction::Press).unwrap();
+    let modifier = if cfg!(target_os = "macos") {
+        Key::Meta
+    } else {
+        Key::Control
+    };
+    enigo.key(modifier, Direction::Press).unwrap();
     #[cfg(target_os = "windows")]
     enigo.key(Key::C, Direction::Click).unwrap();
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "windows"))]
     enigo.key(Key::Unicode('c'), Direction::Click).unwrap();
-    enigo.key(Key::Control, Direction::Release).unwrap();
+    enigo.key(modifier, Direction::Release).unwrap();
 }
 
 #[allow(dead_code)]
-#[cfg(target_os = "macos")]
-pub fn copy(_enigo: &mut Enigo) {
-    let _guard = COPY_PASTE.lock();
-
-    let apple_script = APP_HANDLE
-        .get()
-        .unwrap()
-        .path()
-        .resolve("resources/copy.applescript", BaseDirectory::Resource)
-        .expect("failed to resolve copy.applescript");
-
-    std::process::Command::new("osascript")
-        .arg(apple_script)
-        .spawn()
-        .expect("failed to run applescript")
-        .wait()
-        .expect("failed to wait");
-}
-
-#[allow(dead_code)]
-#[cfg(not(target_os = "macos"))]
 pub fn paste(enigo: &mut Enigo) {
     let _guard = COPY_PASTE.lock();
 
     up_control_keys(enigo);
 
-    enigo.key(Key::Control, Direction::Press).unwrap();
+    let modifier = if cfg!(target_os = "macos") {
+        Key::Meta
+    } else {
+        Key::Control
+    };
+    enigo.key(modifier, Direction::Press).unwrap();
     #[cfg(target_os = "windows")]
     enigo.key(Key::V, Direction::Click).unwrap();
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "windows"))]
     enigo.key(Key::Unicode('v'), Direction::Click).unwrap();
-    enigo.key(Key::Control, Direction::Release).unwrap();
+    enigo.key(modifier, Direction::Release).unwrap();
 }
 
-#[allow(dead_code)]
-#[cfg(target_os = "macos")]
-pub fn paste(_enigo: &mut Enigo) {
-    let _guard = COPY_PASTE.lock();
-
-    let apple_script = APP_HANDLE
-        .get()
-        .unwrap()
-        .path()
-        .resolve("resources/paste.applescript", BaseDirectory::Resource)
-        .expect("failed to resolve paste.applescript");
-
-    std::process::Command::new("osascript")
-        .arg(apple_script)
-        .spawn()
-        .expect("failed to run applescript")
-        .wait()
-        .expect("failed to wait");
+// Never let a passive selection trigger the macOS library's AppleScript
+// fallback (System Events, clipboard and volume changes).
+pub fn selected_text() -> String {
+    #[cfg(target_os = "macos")]
+    return get_selected_text_via_ax().unwrap_or_default();
+    #[cfg(not(target_os = "macos"))]
+    get_selected_text::get_selected_text().unwrap_or_default()
 }
 
 pub fn get_selected_text_by_clipboard(

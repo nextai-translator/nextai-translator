@@ -1332,6 +1332,7 @@ function HotkeyRecorder({ value, onChange, onBlur, testId }: IHotkeyRecorderProp
     function clearHotkey() {
         onChange?.('')
         setHotKeys([])
+        onBlur?.()
     }
 
     return (
@@ -1344,6 +1345,7 @@ function HotkeyRecorder({ value, onChange, onBlur, testId }: IHotkeyRecorderProp
                         start()
                     } else {
                         stop()
+                        onBlur?.()
                     }
                 }}
                 data-testid={testId}
@@ -1812,6 +1814,23 @@ export function InnerSettings({
         },
         [isTauri]
     )
+    const { data: missingPermissions = [], mutate: refreshPermissions } = useSWR(
+        isTauri && isMacOS ? 'missing-input-permissions' : null,
+        async () => (await import('@/tauri/bindings')).commands.missingInputPermissions(),
+        { revalidateOnFocus: false }
+    )
+
+    useEffect(() => {
+        if (!isTauri || !isMacOS) return
+        const refresh = () => void refreshPermissions()
+        const focus = registerFocusListener(refresh)
+        const changes = import('@/tauri/bindings').then(({ events }) => events.configUpdatedEvent.listen(refresh))
+        return () => {
+            void focus.then((unlisten) => unlisten?.())
+            void changes.then((unlisten) => unlisten())
+        }
+    }, [isTauri, refreshPermissions, registerFocusListener])
+
     const trackTauriEvent = useCallback(
         async (eventName: string, payload?: Record<string, string | number>) => {
             if (!isTauri) {
@@ -1959,6 +1978,7 @@ export function InnerSettings({
                 }
             }
 
+            valuesRef.current = nextValues
             setValues(nextValues)
         },
         [form]
@@ -2016,9 +2036,10 @@ export function InnerSettings({
                         disable: autostartDisable,
                         isEnabled: autostartIsEnabled,
                     } = await import('@tauri-apps/plugin-autostart')
-                    if (data.runAtStartup) {
+                    const enabled = await autostartIsEnabled()
+                    if (data.runAtStartup && !enabled) {
                         await autostartEnable()
-                    } else {
+                    } else if (data.runAtStartup === false && enabled) {
                         await autostartDisable()
                     }
                     data.runAtStartup = await autostartIsEnabled()
@@ -2072,8 +2093,46 @@ export function InnerSettings({
         if (!_.isEqual(values, prevValues)) {
             const saved = await saveFormSettings(values, values)
             if (!showWebDAV) setPrevValues(saved)
+            if (isTauri) onSave?.(prevValues)
         }
-    }, [prevValues, saveFormSettings, showWebDAV, values])
+    }, [isTauri, onSave, prevValues, saveFormSettings, showWebDAV, values])
+
+    // Checkbox and recorder callbacks run before React renders the new value.
+    // Persist only the changed input setting, including for keyless providers.
+    const saveInputSetting = (key: keyof ISettings) => async () => {
+        if (!isTauri) return onBlur()
+        const value = valuesRef.current[key]
+        if (value === undefined) return
+        await withWebDAVLock(async () => {
+            const previous = prevValuesRef.current
+            if (previous[key] === value) return
+            ;(await import('../polyfills/tauri')).invalidateTauriSettingsCache()
+            await utils.setSettings({ [key]: value })
+            prevValuesRef.current = { ...previous, [key]: value }
+            setPrevValues(prevValuesRef.current)
+            onSave?.(previous)
+        })
+    }
+
+    const permissionLabel = (key: keyof ISettings, label: string) => {
+        if (!values[key] || !missingPermissions.includes(key)) return label
+        return (
+            <span>
+                {label}{' '}
+                <button
+                    type='button'
+                    className={settingsRowStyles.permissionWarning}
+                    onClick={async () => {
+                        const { commands } = await import('@/tauri/bindings')
+                        await commands.explainInputPermission(key)
+                        await refreshPermissions()
+                    }}
+                >
+                    ⚠️{t('Permission not configured')}
+                </button>
+            </span>
+        )
+    }
 
     const isDesktopApp = utils.isDesktopApp()
 
@@ -3721,26 +3780,35 @@ export function InnerSettings({
                             <FormItem
                                 compact
                                 name='alwaysShowIcons'
-                                label={t('Show icon when text is selected')}
+                                label={permissionLabel('alwaysShowIcons', t('Show icon when text is selected'))}
                                 caption={
                                     isDesktopApp && (
-                                        <Trans
-                                            i18nKey='It is highly recommended to disable this feature and use the Clip Extension'
-                                            components={{
-                                                clipLink: (
-                                                    <a
-                                                        href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
-                                                        target='_blank'
-                                                        rel='noreferrer'
-                                                        style={linkStyle}
-                                                    />
-                                                ),
-                                            }}
-                                        />
+                                        <>
+                                            <Trans
+                                                i18nKey='It is highly recommended to disable this feature and use the Clip Extension'
+                                                components={{
+                                                    clipLink: (
+                                                        <a
+                                                            href='https://github.com/nextai-translator/nextai-translator/blob/main/CLIP-EXTENSIONS.md'
+                                                            target='_blank'
+                                                            rel='noreferrer'
+                                                            style={linkStyle}
+                                                        />
+                                                    ),
+                                                }}
+                                            />
+                                            {isTauri && isMacOS && values.alwaysShowIcons && (
+                                                <div>
+                                                    {t(
+                                                        'Accessibility lets the selection icon read selected text. Turning the icon off stops global left-click monitoring.'
+                                                    )}
+                                                </div>
+                                            )}
+                                        </>
                                     )
                                 }
                             >
-                                <MyCheckbox onBlur={onBlur} />
+                                <MyCheckbox onBlur={saveInputSetting('alwaysShowIcons')} />
                             </FormItem>
                             <FormItem compact name='autoTranslate' label={t('Auto Translate')}>
                                 <AutoTranslateCheckbox onBlur={onBlur} />
@@ -3883,12 +3951,21 @@ export function InnerSettings({
                                     display: isDesktopApp ? 'block' : 'none',
                                 }}
                                 name='writingHotkey'
-                                label={t('Writing Hotkey')}
-                                caption={t(
-                                    'Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language.'
-                                )}
+                                label={permissionLabel('writingHotkey', t('Writing Hotkey'))}
+                                caption={
+                                    isTauri && isMacOS
+                                        ? t(
+                                              'Writing translation uses Accessibility to read and replace input text. It may also use the clipboard.'
+                                          )
+                                        : t(
+                                              'Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language.'
+                                          )
+                                }
                             >
-                                <HotkeyRecorder onBlur={onBlur} testId='writing-hotkey-recorder' />
+                                <HotkeyRecorder
+                                    onBlur={saveInputSetting('writingHotkey')}
+                                    testId='writing-hotkey-recorder'
+                                />
                             </FormItem>
                             <FormItem
                                 style={{
@@ -3902,32 +3979,69 @@ export function InnerSettings({
                             </FormItem>
                         </SettingsGroup>
                         <SettingsGroup hidden={activeTab !== 'shortcuts'}>
-                            <FormItem name='hotkey' label={t('Hotkey')}>
-                                <HotkeyRecorder onBlur={onBlur} testId='hotkey-recorder' />
+                            <FormItem
+                                name='hotkey'
+                                label={permissionLabel('hotkey', t('Hotkey'))}
+                                caption={
+                                    isTauri && isMacOS
+                                        ? t('Reading selected text in another app requires Accessibility.')
+                                        : undefined
+                                }
+                            >
+                                <HotkeyRecorder onBlur={saveInputSetting('hotkey')} testId='hotkey-recorder' />
                             </FormItem>
-                            <FormItem name='displayWindowHotkey' label={t('Display window Hotkey')}>
-                                <HotkeyRecorder onBlur={onBlur} testId='display-window-hotkey-recorder' />
+                            <FormItem
+                                name='displayWindowHotkey'
+                                label={permissionLabel('displayWindowHotkey', t('Display window Hotkey'))}
+                                caption={
+                                    isTauri && isMacOS
+                                        ? t(
+                                              'Ordinary shortcuts need no Input Monitoring. Clear a shortcut to unregister it.'
+                                          )
+                                        : undefined
+                                }
+                            >
+                                <HotkeyRecorder
+                                    onBlur={saveInputSetting('displayWindowHotkey')}
+                                    testId='display-window-hotkey-recorder'
+                                />
                             </FormItem>
                             <FormItem
                                 style={{
                                     display: isDesktopApp ? 'block' : 'none',
                                 }}
                                 name='ocrHotkey'
-                                label={t('OCR Hotkey')}
+                                label={permissionLabel('ocrHotkey', t('OCR Hotkey'))}
+                                caption={
+                                    isTauri && isMacOS
+                                        ? t(
+                                              'OCR needs Screen Recording to capture the screen when triggered. It does not record audio.'
+                                          )
+                                        : undefined
+                                }
                             >
-                                <HotkeyRecorder onBlur={onBlur} testId='ocr-hotkey-recorder' />
+                                <HotkeyRecorder onBlur={saveInputSetting('ocrHotkey')} testId='ocr-hotkey-recorder' />
                             </FormItem>
                             <FormItem
                                 style={{
                                     display: isDesktopApp ? 'block' : 'none',
                                 }}
                                 name='quickTranslatorHotkey'
-                                label={t('Quick Translator Hotkey')}
-                                caption={t(
-                                    'Open a non-activating panel that auto-detects the word or sentence you are reading.'
-                                )}
+                                label={permissionLabel('quickTranslatorHotkey', t('Quick Translator Hotkey'))}
+                                caption={
+                                    isTauri && isMacOS
+                                        ? t(
+                                              'Quick Translator uses Accessibility to read the selection, focused field, text under the pointer and nearby text.'
+                                          )
+                                        : t(
+                                              'Open a non-activating panel that auto-detects the word or sentence you are reading.'
+                                          )
+                                }
                             >
-                                <HotkeyRecorder onBlur={onBlur} testId='quick-translator-hotkey-recorder' />
+                                <HotkeyRecorder
+                                    onBlur={saveInputSetting('quickTranslatorHotkey')}
+                                    testId='quick-translator-hotkey-recorder'
+                                />
                             </FormItem>
                         </SettingsGroup>
                     </div>
