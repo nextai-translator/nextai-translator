@@ -1698,7 +1698,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                                 <SettingsRow label={t('Custom Model Name')}>
                                     <Input
                                         size='compact'
-                                        placeholder='e.g. claude-sonnet-4-20250514'
+                                        placeholder='e.g. claude-sonnet-5-5'
                                         value={actionModel || ''}
                                         onChange={(e) => {
                                             const val = (e.target as HTMLInputElement).value
