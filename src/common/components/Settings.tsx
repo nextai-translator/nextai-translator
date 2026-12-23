@@ -1864,9 +1864,9 @@ export function InnerSettings({
     const isDarkTheme = themeType === 'dark'
     const beamsBackground = `url(${utils.getAssetUrl(beams)}) no-repeat center center`
     // The beams artwork is light; dim it in dark mode so the header matches the page.
-    const headerBackground = isDarkTheme
-        ? `linear-gradient(rgba(24, 24, 24, 0.88), rgba(24, 24, 24, 0.88)), ${beamsBackground}`
-        : beamsBackground
+    // In dark mode the header is the footer's neutral frosted bar: the
+    // dimmed beams read as a blue band over the neutral page.
+    const headerBackground = isDarkTheme ? 'rgba(31, 31, 31, 0.65)' : beamsBackground
 
     const { refreshThemeType } = useThemeType()
 
@@ -2433,6 +2433,8 @@ export function InnerSettings({
                     display: 'flex',
                     flexDirection: 'column',
                     background: headerBackground,
+                    backdropFilter: isDarkTheme ? 'blur(20px)' : undefined,
+                    WebkitBackdropFilter: isDarkTheme ? 'blur(20px)' : undefined,
                     boxSizing: 'border-box',
                     boxShadow: isScrolled ? theme.lighting.shadow600 : undefined,
                 }}

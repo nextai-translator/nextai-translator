@@ -435,11 +435,16 @@ func (a *App) settingsNav(c *ui.Context, p palette, w float32) {
 	if p.dark {
 		head, tabFg, hover, active = p.text, p.text, ui.RGBA(255, 255, 255, .08), ui.RGBA(255, 255, 255, .12)
 	}
-	ui.Column(c).Height(settingsNavHeight()).Clip().Children(func() {
-		bw, bh := ui.ImageSize(beams)
-		ui.Image(c, beams).Absolute().Top(0).Left((w-bw)/2).Size(bw, bh)
-		if p.dark {
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(24, 24, 24, .88))
+	// The beams in light mode; in dark mode the footer's neutral frosted
+	// bar, rgba(31,31,31,.65) with a 20px backdrop blur.
+	nav := ui.Column(c).Height(settingsNavHeight()).Clip()
+	if p.dark {
+		nav.Material(frosted{20, ui.RGBA(31, 31, 31, .65)})
+	}
+	nav.Children(func() {
+		if !p.dark {
+			bw, bh := ui.ImageSize(beams)
+			ui.Image(c, beams).Absolute().Top(0).Left((w-bw)/2).Size(bw, bh)
 		}
 		top := settingsTitleTop()
 		ui.Row(c).ZIndex(1).Height(top+settingsTitleHeight+12).Padding(top, 25, 12, 25).Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
