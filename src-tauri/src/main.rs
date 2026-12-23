@@ -654,6 +654,8 @@ fn main() {
         tauri::RunEvent::Ready => {
             let _ = app.track_event("app_started", None);
             bind_mouse_hook();
+            #[cfg(target_os = "windows")]
+            insertion::watch_foreground_window();
             let handle = app.clone();
             tauri::async_runtime::spawn(async move {
                 if !automatic_update_checks_enabled() {
