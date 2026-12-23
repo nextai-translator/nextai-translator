@@ -197,6 +197,8 @@
     "Font family": "Yazı tipi ailesi",
     "UI font size": "Arayüz yazı tipi boyutu",
     "UI font family": "Arayüz yazı tipi ailesi",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "Giriş kutusu ve çeviri metni için yüklü bir yazı tipinin adı. Varsayılanı kullanmak için boş bırakın.",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "Uygulama arayüzü için yüklü bir yazı tipinin adı. Varsayılanı kullanmak için boş bırakın.",
     "Icon size": "Simge boyutu",
     "Window background blur": "Pencere arka plan bulanıklığı",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "Yalnızca Windows 11 için. Pencere arka plan bulanıklık efekti etkinleştirilirse, lütfen 'Tema'yı 'Sistemi Takip Et' olarak ayarladığınızdan emin olun, çünkü pencere arka plan bulanıklığı etkinken açık ve koyu temalar arasında manuel olarak geçiş yapmak şu anda mümkün değildir.",
