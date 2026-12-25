@@ -1,7 +1,6 @@
-import { urlJoin } from 'url-join-ts'
 import { getUniversalFetch } from '../universal-fetch'
 import { getSettings } from '../utils'
-import { AbstractOpenAI } from './abstract-openai'
+import { AbstractOpenAI, joinAPIURL } from './abstract-openai'
 import { IModel } from './interfaces'
 
 // LiteLLM proxy exposes an OpenAI-compatible API, so we reuse AbstractOpenAI for
@@ -18,7 +17,7 @@ export class LiteLLM extends AbstractOpenAI {
         if (!apiURL) {
             return []
         }
-        const url = urlJoin(apiURL, '/v1/models')
+        const url = joinAPIURL(apiURL, '/v1/models')
         const fetcher = getUniversalFetch()
         const headers: Record<string, string> = {
             'Content-Type': 'application/json',

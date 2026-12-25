@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AbstractOpenAI } from './abstract-openai'
+import { AbstractOpenAI, joinAPIURL } from './abstract-openai'
 import { Ollama } from './ollama'
 import { IMessageRequest } from './interfaces'
 import { fetchSSE, getSettings } from '../utils'
@@ -95,6 +95,27 @@ describe('AbstractOpenAI', () => {
 
         expect(onMessage).toHaveBeenCalledWith({ content: '你好', role: 'assistant' })
         expect(onFinished).toHaveBeenCalledWith('stop')
+    })
+
+    it('does not duplicate /v1 when the API URL already ends with it', async () => {
+        expect(joinAPIURL('http://localhost:8000/v1', '/v1/models')).toBe('http://localhost:8000/v1/models')
+        expect(joinAPIURL('http://localhost:8000/v1/', '/v1/chat/completions')).toBe(
+            'http://localhost:8000/v1/chat/completions'
+        )
+        expect(joinAPIURL('http://localhost:8000', '/v1/chat/completions')).toBe(
+            'http://localhost:8000/v1/chat/completions'
+        )
+        expect(joinAPIURL('https://api.groq.com', '/openai/v1/chat/completions')).toBe(
+            'https://api.groq.com/openai/v1/chat/completions'
+        )
+
+        const engine = new TestOpenAIEngine('local-model', 'http://localhost:8000/v1')
+        const { req } = createMessageRequest()
+        vi.mocked(fetchSSE).mockImplementationOnce(async (input: string) => {
+            expect(input).toBe('http://localhost:8000/v1/chat/completions')
+        })
+        await engine.sendMessage(req)
+        expect(fetchSSE).toHaveBeenCalledTimes(1)
     })
 
     it('keeps chat completions behavior for GPT-4 models', async () => {
