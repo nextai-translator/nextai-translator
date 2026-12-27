@@ -977,11 +977,12 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings) {
 	if lang.Get(a.inputLang()).RTL {
 		dir = ui.RightToLeft
 	}
-	// It has the window's own colour and no outline, as the Tauri app
-	// has it. Its padding is 22 at the top, where the translation's box
-	// goes 14 up into it.
-	plainText(ui.Column(c.Key("answer"))).Basis(96).Grow(1).Shrink(0).MinHeight(96).Margin(0, 18, 12, 18).
-		Padding(8, 6, 6, 14).Direction(dir).Children(func() {
+	// It has the window's own colour, under a hairline, and what is in it
+	// starts and ends level with the input above, as the Tauri app has it.
+	// Its padding is 22 at the top, where the translation's box goes 14 up
+	// into it.
+	plainText(ui.Column(c.Key("answer"))).Basis(96).Grow(1).Shrink(0).MinHeight(96).Margin(0, 18).
+		Padding(8, 0, 14).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Direction(dir).Children(func() {
 		word, emoji := a.status()
 		pillBg, pillFg := p.pill, p.secondary
 		if a.tr.err != "" {
@@ -1022,18 +1023,17 @@ func (a *App) answer(c *ui.Context, p palette, s settings.Settings) {
 		body := ui.Column(c.Key("answer-body")).Grow(1)
 		body.Children(func() {
 			if a.tr.output != "" {
-				// desktopTranslatedScroll: 8 clear of its bar, whose
-				// gutter, the browser's standard one on Windows, it keeps
-				// whether or not the translation overflows.
-				gutter := float32(0)
+				// desktopTranslatedScroll: it goes on to the window's
+				// edge, where its bar is, clear of the text: the browser's
+				// standard one on Windows takes 15 of the 18 there.
+				standardBar := mygoGOOS == "windows"
 				sc := ui.Scroll(c.Key("answer-scroll")).Grow(1).TrackScroll(&a.tr.outScroll)
-				if mygoGOOS == "windows" {
-					gutter = browserBarWidth
+				if standardBar {
 					browserBars(sc, ui.Color{})
 				}
-				sc.Padding(0, 8+gutter, 0, 0).Children(func() { a.output(c, p, s) })
+				sc.MarginEnd(-18).PaddingEnd(18).Children(func() { a.output(c, p, s) })
 				a.outputButtons(c, p, s)
-				if gutter > 0 && a.tr.outScroll.MaxY >= .5 {
+				if standardBar && a.tr.outScroll.MaxY >= .5 {
 					r, b := sc.LayoutBounds(), body.LayoutBounds()
 					ui.Box(c).Absolute().Left(r.X-b.X).Top(r.Y-b.Y).Size(r.W, r.H).Children(func() {
 						browserBarArrows(c, true, false, ui.Color{})
@@ -1302,7 +1302,7 @@ func readingBackground(p palette) ui.Color {
 // outputButtons are the row under the answer: retry, speak, auto
 // collect, insert and copy.
 func (a *App) outputButtons(c *ui.Context, p palette, s settings.Settings) {
-	ui.Row(c.Key("output-buttons")).Margin(4, 0, 0, 0).Padding(0, 2, 0, 0).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("output-buttons")).Margin(4, 0, 0, 0).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() {
 		ui.Spacer(c)
 		if !a.tr.running {
 			if actionIconButton(c, p, "out-retry", riRxReload, 18, T("Retry")).Clicked() {
