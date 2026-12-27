@@ -363,7 +363,9 @@ const useStyles = createUseStyles({
     },
     'popupCardTranslatedContainer': (props: IThemedStyleProps) => ({
         'position': 'relative',
-        'padding': '30px 18px 18px 18px',
+        // Set here and not in desktopTranslatedPanel: JSS puts the rules that take props after the
+        // static ones, so this padding would win over that class's.
+        'padding': props.isDesktopApp ? '22px 0 14px' : '30px 18px 18px 18px',
         'border-top': `1px solid ${props.themeType === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'}`,
         '-ms-user-select': 'none',
         '-webkit-user-select': 'none',
@@ -595,10 +597,8 @@ const useStyles = createUseStyles({
         minHeight: '96px',
         display: 'flex',
         flexDirection: 'column',
-        margin: '0 18px 12px',
-        // The window's own colour, with no outline: a tinted fill read as a
-        // patch over the background, and a border boxed the translation in.
-        padding: '22px 6px 6px 14px',
+        // The translation starts and ends level with the input above it.
+        margin: '0 18px',
     },
     'desktopTranslatedBody': {
         flex: '1 1 auto',
@@ -607,14 +607,19 @@ const useStyles = createUseStyles({
         flexDirection: 'column',
     },
     'desktopTranslatedScroll': {
-        flex: '1 1 auto',
-        minHeight: 0,
-        paddingInlineEnd: '8px',
-        scrollbarGutter: 'stable',
+        'flex': '1 1 auto',
+        'minHeight': 0,
+        // The scrollbar runs along the window's edge, clear of the text.
+        'marginInlineEnd': '-18px',
+        'scrollbarGutter': 'stable',
+        // The window less the 18px on either side, however much of the end one the scrollbar takes:
+        // it is 15px on Windows and nothing on a Mac that only shows it while scrolling.
+        '& > div': {
+            flex: '0 1 calc(100vw - 36px)',
+        },
     },
     'desktopActionButtons': {
         flexShrink: 0,
-        paddingInlineEnd: '2px',
     },
 })
 
