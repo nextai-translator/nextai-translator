@@ -1601,7 +1601,7 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
 
     const handleSave = useCallback(
         async (provider?: Provider, model?: string, enabled?: boolean, thinking?: boolean, thinkingLevel?: string) => {
-            if (!selectedAction) return
+            if (!selectedAction || selectedAction.id === undefined) return
             const shouldEnable = enabled !== undefined ? enabled : useCustomModel
             if (shouldEnable) {
                 await actionService.update(selectedAction, {
@@ -1611,13 +1611,8 @@ function PerActionModelConfig({ settings, hidden }: IPerActionModelConfigProps) 
                     thinkingLevel: (thinkingLevel ?? actionThinkingLevel) as 'low' | 'medium' | 'high',
                 })
             } else {
-                // Explicitly clear per-action overrides
-                await actionService.update(selectedAction, {
-                    provider: undefined,
-                    apiModel: undefined,
-                    thinking: undefined,
-                    thinkingLevel: undefined,
-                })
+                // Chrome's JSON messaging drops undefined option values.
+                await actionService.clearModelOverrides(selectedAction.id)
             }
         },
         [selectedAction, useCustomModel, actionProvider, actionModel, actionThinking, actionThinkingLevel]
