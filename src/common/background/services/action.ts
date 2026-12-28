@@ -10,6 +10,9 @@ class BackgroundActionService implements IActionInternalService {
     update(action: Action, opt: IUpdateActionOption): Promise<Action> {
         return callMethod('actionService', 'update', [action, opt])
     }
+    clearModelOverrides(id: number): Promise<Action> {
+        return callMethod('actionService', 'clearModelOverrides', [id])
+    }
     bulkPut(actions: Action[]): Promise<void> {
         return callMethod('actionService', 'bulkPut', [actions])
     }

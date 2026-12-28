@@ -42,6 +42,7 @@ export interface IUpdateActionOption {
 export interface IActionInternalService {
     create(opt: ICreateActionOption): Promise<Action>
     update(action: Action, opt: IUpdateActionOption): Promise<Action>
+    clearModelOverrides(id: number): Promise<Action>
     bulkPut(actions: Action[]): Promise<void>
     applySyncedActions(changes: ActionSyncChanges): Promise<string | null | undefined>
     get(id: number): Promise<Action | undefined>
@@ -105,6 +106,25 @@ class ActionInternalService implements IActionInternalService {
             }
             // Use put() instead of update() so that undefined values properly
             // clear fields (Dexie's update() silently ignores undefined properties)
+            await this.db.action.put(newAction)
+            return newAction
+        })
+    }
+
+    async clearModelOverrides(id: number): Promise<Action> {
+        return this.db.transaction('rw', this.db.action, async () => {
+            const action = await this.db.action.get(id)
+            if (!action) {
+                throw new Error('action not found')
+            }
+            const newAction = {
+                ...action,
+                provider: undefined,
+                apiModel: undefined,
+                thinking: undefined,
+                thinkingLevel: undefined,
+                updatedAt: new Date().valueOf().toString(),
+            }
             await this.db.action.put(newAction)
             return newAction
         })
