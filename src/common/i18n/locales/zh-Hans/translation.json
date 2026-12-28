@@ -218,6 +218,8 @@
     "Controls the font size of the app interface (toolbar, menus, labels).": "控制应用界面（工具栏、菜单、标签）的字号。",
     "Font family": "字体",
     "UI font family": "UI 字体",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "输入框和译文使用的已安装字体名称。留空则使用默认字体。",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "应用界面使用的已安装字体名称。留空则使用默认字体。",
     "Icon size": "图标大小",
     "Window background blur": "窗口背景模糊",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "仅限 Windows 11。如果启用了窗口背景模糊效果，请确保将“主题”设置为“跟随系统”，因为目前无法在窗口背景模糊激活时手动切换浅色和暗色主题。",

@@ -67,6 +67,8 @@ export const webdavSettingKeys = [
     'openRouterAPIModel',
     'fontSize',
     'uiFontSize',
+    'fontFamily',
+    'uiFontFamily',
     'iconSize',
     'noModelsAPISupport',
     'claudeThinking',

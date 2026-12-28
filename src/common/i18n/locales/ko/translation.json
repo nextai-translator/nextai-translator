@@ -211,6 +211,8 @@
     "Font family": "글꼴",
     "UI font size": "UI 글꼴 크기",
     "UI font family": "UI 글꼴",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "입력창과 번역문에 사용할 설치된 글꼴의 이름입니다. 비워 두면 기본 글꼴을 사용합니다.",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "앱 인터페이스에 사용할 설치된 글꼴의 이름입니다. 비워 두면 기본 글꼴을 사용합니다.",
     "Icon size": "아이콘 크기",
     "Window background blur": "창 배경 흐림 효과",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "Windows 11 전용입니다. 창 배경 흐림 효과를 활성화하는 경우 '테마'를 '시스템 설정 따르기'로 설정해주세요. 창 배경 흐림 효과가 활성화된 상태에서는 라이트/다크 테마를 수동으로 전환할 수 없습니다.",

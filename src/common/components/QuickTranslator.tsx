@@ -3,6 +3,7 @@ import { createUseStyles } from 'react-jss'
 import { useTranslation } from 'react-i18next'
 import { RxCross2 } from 'react-icons/rx'
 import { IThemedStyleProps } from '../types'
+import { toCssFontFamily } from '../font-family'
 import { useTheme } from '../hooks/useTheme'
 import { useSettings } from '../hooks/useSettings'
 import { getEngine } from '../engines'
@@ -610,7 +611,10 @@ export function QuickTranslator({ fetchContext, onClose, onHide }: QuickTranslat
             {(candidates.length > 0 || translating || translation || translateError) && (
                 <div className={styles.divider} />
             )}
-            <div className={styles.translationArea} style={{ fontSize: settings.fontSize }}>
+            <div
+                className={styles.translationArea}
+                style={{ fontSize: settings.fontSize, fontFamily: toCssFontFamily(settings.fontFamily) }}
+            >
                 {translateError && <div className={styles.errorMsg}>{translateError}</div>}
                 {!translation && translating && (
                     <div className={styles.translationPlaceholder}>

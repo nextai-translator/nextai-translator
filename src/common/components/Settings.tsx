@@ -2733,6 +2733,34 @@ export function InnerSettings({
                                     overrides={{ Root: { style: { width: '104px' } } }}
                                 />
                             </FormItem>
+                            <FormItem
+                                compact
+                                name='fontFamily'
+                                label={t('Font family')}
+                                caption={t(
+                                    'Name of an installed font for the input box and the translation text. Leave empty to use the default.'
+                                )}
+                            >
+                                <Input
+                                    size='compact'
+                                    overrides={{ Root: { style: { width: '180px' } } }}
+                                    onBlur={onBlur}
+                                />
+                            </FormItem>
+                            <FormItem
+                                compact
+                                name='uiFontFamily'
+                                label={t('UI font family')}
+                                caption={t(
+                                    'Name of an installed font for the app interface. Leave empty to use the default.'
+                                )}
+                            >
+                                <Input
+                                    size='compact'
+                                    overrides={{ Root: { style: { width: '180px' } } }}
+                                    onBlur={onBlur}
+                                />
+                            </FormItem>
                         </SettingsGroup>
                         <SettingsGroup title={t('Translation provider')} hidden={activeTab !== 'general'}>
                             <FormItem

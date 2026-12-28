@@ -219,6 +219,8 @@
     "Controls the font size of the app interface (toolbar, menus, labels).": "Controls the font size of the app interface (toolbar, menus, labels).",
     "Font family": "Font family",
     "UI font family": "UI font family",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "Name of an installed font for the input box and the translation text. Leave empty to use the default.",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "Name of an installed font for the app interface. Leave empty to use the default.",
     "Icon size": "Icon size",
     "Window background blur": "Window background blur",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.",

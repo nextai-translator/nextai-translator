@@ -197,6 +197,8 @@
     "Font family": "フォントファミリー",
     "UI font size": "UIフォントサイズ",
     "UI font family": "UIフォントファミリー",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "入力欄と翻訳テキストに使うインストール済みフォントの名前です。空欄の場合は既定のフォントを使います。",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "アプリのインターフェースに使うインストール済みフォントの名前です。空欄の場合は既定のフォントを使います。",
     "Icon size": "アイコンサイズ",
     "Window background blur": "ウィンドウ背景のぼかし",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "Windows 11専用です。ウィンドウの背景ぼかし効果が有効になっている場合は、「テーマ」を「システムに従う」に設定してください。ウィンドウの背景ぼかしがアクティブな場合、手動でライトテーマとダークテーマを切り替えることはできません。",

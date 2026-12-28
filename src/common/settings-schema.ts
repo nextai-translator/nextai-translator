@@ -128,6 +128,8 @@ const fields = {
     liteLLMAPIModel: 'string',
     fontSize: 'number',
     uiFontSize: 'number',
+    fontFamily: 'string',
+    uiFontFamily: 'string',
     iconSize: 'number',
     noModelsAPISupport: 'boolean',
     claudeThinking: 'boolean',

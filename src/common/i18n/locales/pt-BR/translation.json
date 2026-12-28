@@ -219,6 +219,8 @@
     "Controls the font size of the app interface (toolbar, menus, labels).": "Controla o tamanho da fonte da interface do aplicativo (barra de ferramentas, menus, rótulos).",
     "Font family": "Família da fonte",
     "UI font family": "Família da fonte da interface",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "Nome de uma fonte instalada para a caixa de entrada e o texto traduzido. Deixe em branco para usar a padrão.",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "Nome de uma fonte instalada para a interface do aplicativo. Deixe em branco para usar a padrão.",
     "Icon size": "Tamanho dos ícones",
     "Window background blur": "Desfoque do fundo da janela",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "Somente Windows 11. Com o desfoque do fundo da janela ativado, defina o 'Tema' como 'Seguir o sistema', pois ainda não é possível alternar manualmente entre os temas claro e escuro enquanto o desfoque está ativo.",

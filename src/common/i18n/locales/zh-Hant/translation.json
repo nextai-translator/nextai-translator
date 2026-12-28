@@ -216,6 +216,8 @@
     "Font family": "字型",
     "UI font size": "使用者介面字型大小",
     "UI font family": "使用者介面字型",
+    "Name of an installed font for the input box and the translation text. Leave empty to use the default.": "輸入框和譯文使用的已安裝字型名稱。留空則使用預設字型。",
+    "Name of an installed font for the app interface. Leave empty to use the default.": "應用程式介面使用的已安裝字型名稱。留空則使用預設字型。",
     "Icon size": "圖示大小",
     "Window background blur": "視窗背景模糊",
     "For Windows 11 only. If the window background blur effect is enabled, please ensure to set the 'Theme' to 'Follow the System', as it is currently not possible to manually switch between light and dark themes when the window background blur is active.": "僅適用於 Windows 11。如果啟用了視窗背景模糊效果，請確認將「主題」設定為「跟隨系統」，因為目前無法在視窗背景模糊效果啟用時手動切換淺色和深色主題。",

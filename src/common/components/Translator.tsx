@@ -22,6 +22,8 @@ import {
     LangCode,
 } from '../lang'
 import { translate, TranslateMode } from '../translate'
+import { toCssFontFamily } from '../font-family'
+import { UIFontProvider } from './UIFontProvider'
 import { Select, Value, Option } from 'baseui-sd/select'
 import { RxCross2, RxEnter, RxReload, RxStop } from 'react-icons/rx'
 import { LuStar, LuStarOff } from 'react-icons/lu'
@@ -706,7 +708,9 @@ export function Translator(props: ITranslatorProps) {
                 <StyletronProvider value={props.engine}>
                     <BaseProvider theme={theme} zIndex={isBrowserExtensionContentScript() ? Number(zIndex) : undefined}>
                         <GlobalSuspense>
-                            <InnerTranslator {...props} />
+                            <UIFontProvider>
+                                <InnerTranslator {...props} />
+                            </UIFontProvider>
                         </GlobalSuspense>
                     </BaseProvider>
                 </StyletronProvider>
@@ -1127,6 +1131,10 @@ function InnerTranslator(props: IInnerTranslatorProps) {
             backgroundColor: themeType === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
         },
     }
+
+    // !important as for the font size: the highlight layer sets `font: inherit` on the textarea.
+    const userFontFamily = toCssFontFamily(settings.fontFamily)
+    const inputFontFamily = userFontFamily ? `${userFontFamily} !important` : 'inherit'
 
     const styles = useStyles({
         theme,
@@ -2469,6 +2477,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                 // On desktop the content container keeps the footer's room itself.
                 paddingBottom: showSettings || settings.enableBackgroundBlur || isDesktopApp() ? '0px' : '42px',
                 fontSize: settings.uiFontSize,
+                fontFamily: toCssFontFamily(settings.uiFontFamily),
             }}
         >
             {showSettings && (
@@ -2855,7 +2864,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                             fontFamily:
                                                                 currentTranslateMode === 'explain-code'
                                                                     ? 'monospace'
-                                                                    : 'inherit',
+                                                                    : inputFontFamily,
                                                             textalign: 'start',
                                                         },
                                                     },
@@ -3156,6 +3165,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                                                 )}
                                                 style={{
                                                     fontSize: settings.fontSize,
+                                                    fontFamily: toCssFontFamily(settings.fontFamily),
                                                 }}
                                             >
                                                 <div>
