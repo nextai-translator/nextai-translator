@@ -9,6 +9,17 @@ import { markPerf, setPerfMeta } from '../perf'
 import { throwIfAborted } from '../abort'
 import { readModelList } from './model-list'
 
+// OpenAI-compatible servers usually document their base URL with a trailing /v1
+// (e.g. http://localhost:8000/v1). Joining that with a /v1/... path would request
+// /v1/v1/..., so drop the duplicated segment.
+export function joinAPIURL(apiURL: string, apiURLPath: string): string {
+    const base = apiURL.replace(/\/+$/, '')
+    if (/\/v1$/.test(base) && /^\/?v1\//.test(apiURLPath)) {
+        return urlJoin(base.slice(0, -'/v1'.length), apiURLPath)
+    }
+    return urlJoin(base, apiURLPath)
+}
+
 export abstract class AbstractOpenAI extends AbstractEngine {
     private isResponsesAPIPath(apiURLPath: string): boolean {
         return /\/responses\b/.test(apiURLPath)
@@ -71,7 +82,7 @@ export abstract class AbstractOpenAI extends AbstractEngine {
         }
         const apiKey_ = apiKey.split(',')[0]
         const apiUrl = await this.getAPIURL()
-        const url = urlJoin(apiUrl, '/v1/models')
+        const url = joinAPIURL(apiUrl, '/v1/models')
         const headers = {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey_}`,
@@ -190,7 +201,7 @@ export abstract class AbstractOpenAI extends AbstractEngine {
         const model = req.modelOverride || (await this.getAPIModel())
         const useResponsesAPI = this.shouldUseResponsesAPI(apiURL, apiURLPath, model)
         const targetAPIURLPath = useResponsesAPI ? OPENAI_RESPONSES_API_PATH : apiURLPath
-        const url = urlJoin(apiURL, targetAPIURLPath)
+        const url = joinAPIURL(apiURL, targetAPIURLPath)
         const headers = await this.getHeaders()
         const isChatAPI = await this.isChatAPI()
         const body = await this.getBaseRequestBody(model)
