@@ -190,6 +190,9 @@ export async function getSettings(): Promise<ISettings> {
     if (!settings.groqAPIURLPath) {
         settings.groqAPIURLPath = '/openai/v1/chat/completions'
     }
+    if (!settings.rapidMLXAPIURL) {
+        settings.rapidMLXAPIURL = 'http://127.0.0.1:8000/v1'
+    }
     if (!settings.liteLLMAPIURL) {
         settings.liteLLMAPIURL = 'http://localhost:4000'
     }
@@ -668,6 +671,8 @@ export function getAPIKeyForProvider(provider: string, settings: ISettings): str
             return settings.teamoRouterAPIKey
         case 'OpenRouter':
             return settings.openRouterAPIKey
+        case 'RapidMLX':
+            return settings.rapidMLXAPIKey
         case 'LiteLLM':
             return settings.liteLLMAPIKey
         case 'Moonshot':
