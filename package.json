@@ -208,5 +208,8 @@
       "buildResources": "resources"
     },
     "publish": null
+  },
+  "optionalDependencies": {
+    "longmemory": "2.1.6"
   }
 }
