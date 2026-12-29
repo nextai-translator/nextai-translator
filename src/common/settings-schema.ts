@@ -115,6 +115,8 @@ const fields = {
     chatglmRefreshToken: 'string',
     cohereAPIKey: 'string',
     cohereAPIModel: 'string',
+    deeplAPIKey: 'string',
+    deeplAPIURL: 'string',
     deepSeekAPIKey: 'string',
     deepSeekAPIModel: 'string',
     cerebrasAPIKey: 'string',

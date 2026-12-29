@@ -16,6 +16,7 @@ export const providers = [
     'Kimi',
     'ChatGLM',
     'Cohere',
+    'DeepL',
     'DeepSeek',
     'Cerebras',
     'TeamoRouter',

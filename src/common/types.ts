@@ -146,6 +146,8 @@ export interface ISettings {
     chatglmRefreshToken: string
     cohereAPIKey: string
     cohereAPIModel: string
+    deeplAPIKey: string
+    deeplAPIURL: string
     cerebrasAPIKey: string
     cerebrasAPIModel: string
     teamoRouterAPIKey: string

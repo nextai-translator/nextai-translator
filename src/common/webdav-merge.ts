@@ -57,6 +57,8 @@ export const webdavSettingKeys = [
     'claudeCustomModelName',
     'cohereAPIKey',
     'cohereAPIModel',
+    'deeplAPIKey',
+    'deeplAPIURL',
     'deepSeekAPIKey',
     'deepSeekAPIModel',
     'cerebrasAPIKey',

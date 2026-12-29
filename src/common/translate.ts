@@ -449,6 +449,9 @@ If you understand, say "yes", and then we will begin.`
         commandPrompt,
         modelOverride: effectiveModel,
         thinkingBudget,
+        targetLang: query.mode === 'big-bang' ? undefined : query.detectTo,
+        text: query.text,
+        isTranslation: query.mode !== 'big-bang' && query.action.mode === 'translate',
         onMessage: async (message) => {
             await query.onMessage({ ...message, isWordMode })
         },

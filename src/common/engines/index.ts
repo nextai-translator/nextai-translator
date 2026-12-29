@@ -33,6 +33,8 @@ import { OpenRouterIcon } from '@/common/components/icons/OpenRouterIcon'
 import { OpenRouter } from './openrouter'
 import { LiteLLMIcon } from '@/common/components/icons/LiteLLMIcon'
 import { LiteLLM } from './litellm'
+import { MdOutlineGTranslate } from 'react-icons/md'
+import { DeepL } from './deepl'
 
 import type { providers } from '../constants'
 
@@ -51,6 +53,7 @@ export const engineIcons: Record<Provider, IconType> = {
     Kimi: KimiIcon,
     ChatGLM: ChatGLMIcon,
     Cohere: CohereIcon,
+    DeepL: MdOutlineGTranslate,
     DeepSeek: DeepSeekIcon,
     Cerebras: CerebrasIcon,
     TeamoRouter: TeamoRouterIcon,
@@ -71,6 +74,7 @@ export const providerToEngine: Record<Provider, { new (): IEngine }> = {
     Kimi: Kimi,
     ChatGLM: ChatGLM,
     Cohere: Cohere,
+    DeepL: DeepL,
     DeepSeek: DeepSeek,
     Cerebras: Cerebras,
     TeamoRouter: TeamoRouter,
