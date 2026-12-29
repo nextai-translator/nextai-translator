@@ -86,7 +86,7 @@ export class Claude extends AbstractEngine {
             body.max_tokens = 4096
         }
 
-        let hasError = false
+        let stopReason: string | undefined
         let finished = false
         // Before the perf mark, which goes to whichever trace is active.
         throwIfAborted(req.signal)
@@ -103,7 +103,6 @@ export class Claude extends AbstractEngine {
                 try {
                     resp = JSON.parse(msg)
                 } catch (e) {
-                    hasError = true
                     finished = true
                     req.onError(JSON.stringify(e))
                     return
@@ -126,18 +125,27 @@ export class Claude extends AbstractEngine {
                     await req.onMessage({ content: text, role: '' })
                     return
                 }
+                if (type === 'message_delta') {
+                    const reason = resp.delta?.stop_reason
+                    if (reason) {
+                        stopReason = reason === 'model_context_window_exceeded' ? 'length' : reason
+                    }
+                    return
+                }
                 if (type === 'message_stop') {
                     finished = true
-                    req.onFinished('stop')
+                    req.onFinished(stopReason ?? 'stop')
                     return
                 }
                 if (type === 'error') {
+                    finished = true
                     const { error } = resp
                     req.onError('Claude API response: ' + error.message)
                 }
             },
             onError: (err) => {
-                hasError = true
+                if (finished) return
+                finished = true
                 if (err instanceof Error) {
                     req.onError(err.message)
                     return
@@ -173,8 +181,12 @@ export class Claude extends AbstractEngine {
             },
         })
 
-        if (!finished && !hasError) {
-            req.onFinished('stop')
+        if (!finished) {
+            if (stopReason) {
+                req.onFinished(stopReason)
+            } else {
+                req.onError('Claude API response: stream ended before completion')
+            }
         }
     }
 }

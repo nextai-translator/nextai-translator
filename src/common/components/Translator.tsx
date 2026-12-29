@@ -1576,7 +1576,8 @@ function InnerTranslator(props: IInnerTranslatorProps) {
             }
             const afterTranslate = (reason: string) => {
                 stopLoading()
-                if (reason !== 'stop' && reason !== 'eos' && reason !== 'end_turn') {
+                const complete = reason === 'stop' || reason === 'eos' || reason === 'end_turn'
+                if (!complete) {
                     if (reason === 'length' || reason === 'max_tokens') {
                         toast(t('Chars Limited'), {
                             duration: 5000,
@@ -1600,6 +1601,7 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                     setActionStr(actionStr)
                     autoCollectRef.current()
                 }
+                return complete
             }
             beforeTranslate()
             const cachedKey = `translate:${translateDeps.provider ?? ''}:${translateDeps.engineModel ?? ''}:${
@@ -1672,11 +1674,13 @@ function InnerTranslator(props: IInnerTranslatorProps) {
                         }
                         const pending = streamBufferRef.current
                         resetStreamBuffer()
-                        afterTranslate(reason)
+                        const complete = afterTranslate(reason)
                         setTranslatedText((translatedText) => {
                             const result = translatedText + pending
-                            cache.set(cachedKey, result)
-                            void persistHistory(result)
+                            if (complete) {
+                                cache.set(cachedKey, result)
+                                void persistHistory(result)
+                            }
                             return result
                         })
                         finishTrace(reason)

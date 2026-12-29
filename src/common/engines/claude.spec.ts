@@ -169,6 +169,53 @@ describe('Claude', () => {
         expect(onFinished).toHaveBeenCalledWith('stop')
     })
 
+    it.each([
+        ['end_turn', 'end_turn'],
+        ['max_tokens', 'max_tokens'],
+        ['model_context_window_exceeded', 'length'],
+        ['refusal', 'refusal'],
+    ])('preserves the %s stop reason through message_stop', async (reason, expected) => {
+        const { onFinished, onError } = await send('claude-haiku-5-5', undefined, [
+            { type: 'message_delta', delta: { stop_reason: reason } },
+            { type: 'message_delta', usage: { output_tokens: 10 } },
+            { type: 'message_stop' },
+        ])
+
+        expect(onFinished.mock.calls).toEqual([[expected]])
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('does not finish or append text after a stream error', async () => {
+        const { onMessage, onError, onFinished } = await send('claude-haiku-5-5', undefined, [
+            { type: 'content_block_delta', delta: { type: 'text_delta', text: 'partial' } },
+            { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+            { type: 'content_block_delta', delta: { type: 'text_delta', text: 'late' } },
+            { type: 'message_stop' },
+        ])
+
+        expect(onError.mock.calls).toEqual([['Claude API response: Overloaded']])
+        expect(onMessage.mock.calls).toEqual([[{ content: 'partial', role: '' }]])
+        expect(onFinished).not.toHaveBeenCalled()
+    })
+
+    it('keeps a known stop reason when the stream ends without message_stop', async () => {
+        const { onFinished, onError } = await send('claude-haiku-5-5', undefined, [
+            { type: 'message_delta', delta: { stop_reason: 'max_tokens' } },
+        ])
+
+        expect(onFinished.mock.calls).toEqual([['max_tokens']])
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('does not report a stream cut off in the middle of a text block as complete', async () => {
+        const { onFinished, onError } = await send('claude-haiku-5-5', undefined, [
+            { type: 'content_block_delta', delta: { type: 'text_delta', text: 'partial' } },
+        ])
+
+        expect(onFinished).not.toHaveBeenCalled()
+        expect(onError).toHaveBeenCalledTimes(1)
+    })
+
     it('leaves the perf trace alone when aborted during the request setup', async () => {
         vi.mocked(getSettings).mockResolvedValue({
             claudeAPIModel: 'claude-haiku-5-5',
