@@ -25,10 +25,15 @@ const MODEL_LIST: [string, boolean][] = [
     ['claude-opus-4-6', false],
     ['claude-sonnet-4-6', false],
     ['claude-haiku-4-5-20251001', false],
-    ['claude-sonnet-4-20250514', false],
-    ['claude-3-7-sonnet-20250219', false],
-    ['claude-3-5-sonnet-20241022', false],
-    ['claude-3-5-haiku-20241022', false],
+]
+
+// Ids the model list used to offer. Anthropic has retired them, but one can still be saved in the
+// settings or typed for a gateway that serves it.
+const RETIRED_MODELS = [
+    'claude-sonnet-4-20250514',
+    'claude-3-7-sonnet-20250219',
+    'claude-3-5-sonnet-20241022',
+    'claude-3-5-haiku-20241022',
 ]
 
 const MESSAGES = [{ role: 'user', content: 'You are a translator\n\nTranslate hello to Chinese' }]
@@ -70,6 +75,10 @@ describe('isAdaptiveThinkingOnly', () => {
         expect(models.map((model) => model.id)).toEqual(MODEL_LIST.map(([id]) => id))
     })
 
+    it.each(RETIRED_MODELS)('%s: false', (id) => {
+        expect(isAdaptiveThinkingOnly(id)).toBe(false)
+    })
+
     it.each(MODEL_LIST)('%s: %s', (id, expected) => {
         expect(isAdaptiveThinkingOnly(id)).toBe(expected)
     })
@@ -109,8 +118,13 @@ describe('Claude', () => {
         vi.clearAllMocks()
     })
 
-    const older = MODEL_LIST.filter(([, adaptiveOnly]) => !adaptiveOnly).map(([id]) => id)
+    const older = [...MODEL_LIST.filter(([, adaptiveOnly]) => !adaptiveOnly).map(([id]) => id), ...RETIRED_MODELS]
     const newer = MODEL_LIST.filter(([, adaptiveOnly]) => adaptiveOnly).map(([id]) => id)
+
+    it.each(RETIRED_MODELS)('does not offer the retired %s', async (id) => {
+        const models = await new Claude().listModels(undefined)
+        expect(models.map((model) => model.id)).not.toContain(id)
+    })
 
     // The strings below are the bodies this engine sent before it told models apart.
     it.each([...older, 'my-claude-deployment'])('sends %s the request it has always sent', async (model) => {
