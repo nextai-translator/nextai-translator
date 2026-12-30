@@ -126,6 +126,8 @@ const fields = {
     liteLLMAPIURL: 'string',
     liteLLMAPIKey: 'string',
     liteLLMAPIModel: 'string',
+    brocodingAPIKey: 'string',
+    brocodingAPIModel: 'string',
     fontSize: 'number',
     uiFontSize: 'number',
     iconSize: 'number',
