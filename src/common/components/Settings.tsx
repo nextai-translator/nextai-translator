@@ -1472,6 +1472,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: 'Groq', id: 'Groq' },
               { label: 'DeepSeek', id: 'DeepSeek' },
               { label: 'Cerebras', id: 'Cerebras' },
+              { label: 'Xindu', id: 'Xindu' },
           ] as {
               label: string
               id: Provider
@@ -1493,6 +1494,7 @@ export function ProviderSelector({ value, onChange, hasPromotion }: IProviderSel
               { label: 'Groq', id: 'Groq' },
               { label: 'DeepSeek', id: 'DeepSeek' },
               { label: 'Cerebras', id: 'Cerebras' },
+              { label: 'Xindu', id: 'Xindu' },
           ] as {
               label: string
               id: Provider
@@ -3656,6 +3658,46 @@ export function InnerSettings({
                                         provider='OpenRouter'
                                         currentProvider={values.provider}
                                         apiKey={values.openRouterAPIKey}
+                                        onBlur={onBlur}
+                                    />
+                                </FormItem>
+                            </div>
+                            <div
+                                style={{
+                                    display: values.provider === 'Xindu' ? 'block' : 'none',
+                                }}
+                            >
+                                <FormItem
+                                    required={values.provider === 'Xindu'}
+                                    name='xinduAPIKey'
+                                    label='Xindu API Key'
+                                    caption={
+                                        <div>
+                                            {t('Go to the')}{' '}
+                                            <a
+                                                target='_blank'
+                                                href='https://xindu.xyz'
+                                                rel='noreferrer'
+                                                style={linkStyle}
+                                            >
+                                                Xindu Page
+                                            </a>{' '}
+                                            {t('to get your API Key.')}
+                                        </div>
+                                    }
+                                >
+                                    <Input type='password' size='compact' onBlur={onBlur} />
+                                </FormItem>
+                                <FormItem
+                                    inlineLabel
+                                    name='xinduAPIModel'
+                                    label={t('API Model')}
+                                    required={values.provider === 'Xindu'}
+                                >
+                                    <APIModelSelector
+                                        provider='Xindu'
+                                        currentProvider={values.provider}
+                                        apiKey={values.xinduAPIKey}
                                         onBlur={onBlur}
                                     />
                                 </FormItem>

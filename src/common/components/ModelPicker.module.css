@@ -31,6 +31,18 @@
     gap: 6px;
 }
 
+/* Keep room for the model ID when the filter and refresh button would squeeze the search field. */
+@container (max-width: 350px) {
+    .searchControls {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .searchControls > [role='radiogroup'] {
+        grid-column: 1 / -1;
+        width: 100%;
+    }
+}
+
 .options {
     display: flex;
     flex-wrap: wrap;

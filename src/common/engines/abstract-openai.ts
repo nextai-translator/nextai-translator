@@ -109,7 +109,7 @@ export abstract class AbstractOpenAI extends AbstractEngine {
     abstract getAPIModel(): Promise<string>
     abstract getAPIKey(): Promise<string>
     abstract getAPIURL(): Promise<string>
-    abstract getAPIURLPath(): Promise<string>
+    abstract getAPIURLPath(model: string): Promise<string>
 
     async getHeaders(): Promise<Record<string, string>> {
         const apiKey = await this.getAPIKey()
@@ -186,8 +186,8 @@ export abstract class AbstractOpenAI extends AbstractEngine {
 
     async sendMessage(req: IMessageRequest): Promise<void> {
         const apiURL = await this.getAPIURL()
-        const apiURLPath = await this.getAPIURLPath()
         const model = req.modelOverride || (await this.getAPIModel())
+        const apiURLPath = await this.getAPIURLPath(model)
         const useResponsesAPI = this.shouldUseResponsesAPI(apiURL, apiURLPath, model)
         const targetAPIURLPath = useResponsesAPI ? OPENAI_RESPONSES_API_PATH : apiURLPath
         const url = urlJoin(apiURL, targetAPIURLPath)
@@ -330,6 +330,16 @@ export abstract class AbstractOpenAI extends AbstractEngine {
                         finished = true
                         return
                     }
+                    return
+                }
+
+                // Gateways can report an error in a 200 stream with no choices.
+                // A trailing [DONE] must not turn that error into a successful stop.
+                if (resp.error) {
+                    const message = typeof resp.error === 'string' ? resp.error : resp.error.message
+                    req.onError(message || 'Unknown error')
+                    req.onFinished('error')
+                    finished = true
                     return
                 }
 

@@ -158,6 +158,26 @@ describe('AbstractOpenAI', () => {
         expect(onFinished).toHaveBeenCalledWith('stop')
     })
 
+    it.each(['Quota exhausted', { message: 'Quota exhausted' }])(
+        'reports a chat stream error once, even when followed by [DONE] (%j)',
+        async (error) => {
+            const engine = new TestOpenAIEngine('gpt-4')
+            const { req, onMessage, onError, onFinished } = createMessageRequest()
+            vi.mocked(fetchSSE).mockImplementationOnce(async (_, options) => {
+                await options.onMessage(JSON.stringify({ error }))
+                await options.onMessage('[DONE]')
+            })
+
+            await engine.sendMessage(req)
+
+            expect(onMessage).not.toHaveBeenCalled()
+            expect(onError).toHaveBeenCalledTimes(1)
+            expect(onError).toHaveBeenCalledWith('Quota exhausted')
+            expect(onFinished).toHaveBeenCalledTimes(1)
+            expect(onFinished).toHaveBeenCalledWith('error')
+        }
+    )
+
     it('does not send reasoning_effort for GPT-5 code models', async () => {
         const engine = new TestOpenAIEngine('gpt-5-code')
         const { req } = createMessageRequest()

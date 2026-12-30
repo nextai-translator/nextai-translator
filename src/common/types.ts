@@ -155,6 +155,8 @@ export interface ISettings {
     liteLLMAPIURL: string
     liteLLMAPIKey: string
     liteLLMAPIModel: string
+    xinduAPIKey: string
+    xinduAPIModel: string
     fontSize: number
     uiFontSize: number
     iconSize: number
