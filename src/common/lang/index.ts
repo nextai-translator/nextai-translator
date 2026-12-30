@@ -129,26 +129,12 @@ export function pickTranslateAutoTargetLang(
 }
 
 export async function googleDetectLang(text: string): Promise<LangCode | undefined> {
+    // Google uses the same codes as LANG_CONFIGS, except for these
     const langMap: Record<string, LangCode> = {
         'zh-CN': 'zh-Hans',
         'zh-TW': 'zh-Hant',
-        'ja': 'ja',
-        'en': 'en',
-        'ko': 'ko',
-        'fr': 'fr',
-        'es': 'es',
-        'ru': 'ru',
-        'de': 'de',
-        'it': 'it',
-        'tr': 'tr',
-        'pt': 'pt',
-        'vi': 'vi',
-        'id': 'id',
-        'th': 'th',
-        'ar': 'ar',
-        'hi': 'hi',
-        'mn': 'mn',
-        'fa': 'fa',
+        'iw': 'he',
+        'jv': 'jw',
     }
 
     const fetcher = getUniversalFetch()
@@ -175,8 +161,9 @@ export async function googleDetectLang(text: string): Promise<LangCode | undefin
     )
     if (resp.ok) {
         const result = await resp.json()
-        if (result[2] && result[2] in langMap) {
-            return langMap[result[2] as string]
+        const lang = langMap[result[2]] ?? result[2]
+        if (Object.prototype.hasOwnProperty.call(LANG_CONFIGS, lang)) {
+            return lang
         }
     }
     return undefined
