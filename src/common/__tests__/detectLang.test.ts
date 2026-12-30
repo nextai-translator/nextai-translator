@@ -13,7 +13,7 @@ vi.mock('../utils', () => ({
     getSettings: mocks.getSettings,
 }))
 
-import { detectLang, localDetectLang } from '../lang'
+import { detectLang, localDetectLang, pickTranslateAutoTargetLang } from '../lang'
 
 const jsonResponse = (body: unknown, ok = true) => ({
     ok,
@@ -61,6 +61,44 @@ describe('detectLang', () => {
         mocks.getSettings.mockResolvedValue({ languageDetectionEngine: 'local' })
         expect(await detectLang('要求')).toBe('zh-Hans')
         expect(mocks.fetch).not.toHaveBeenCalled()
+    })
+})
+
+describe('detectLang with the Google engine', () => {
+    const googleResponse = (code: string) => jsonResponse([[['', '', null, null, 0]], null, code])
+
+    beforeEach(() => {
+        mocks.fetch.mockReset()
+        mocks.getSettings.mockReset()
+        mocks.getSettings.mockResolvedValue({ languageDetectionEngine: 'google' })
+    })
+
+    it.each([
+        ['en', 'en'],
+        ['zh-CN', 'zh-Hans'],
+        ['zh-TW', 'zh-Hant'],
+        ['uk', 'uk'],
+        ['bg', 'bg'],
+        ['pl', 'pl'],
+        ['nl', 'nl'],
+        ['iw', 'he'],
+        ['jv', 'jw'],
+    ])('understands the code %s', async (code, expected) => {
+        mocks.fetch.mockResolvedValue(googleResponse(code))
+        expect(await detectLang('...')).toBe(expected)
+    })
+
+    // The local detector takes any Cyrillic text for Russian, so Ukrainian
+    // input was translated into Ukrainian.
+    it('does not pick Ukrainian as the target for Ukrainian input', async () => {
+        mocks.fetch.mockResolvedValue(googleResponse('uk'))
+        const sourceLang = await detectLang('Доброго ранку, як справи?')
+        expect(pickTranslateAutoTargetLang(sourceLang, 'uk', 'en')).toBe('en')
+    })
+
+    it('falls back to local detection for a language the app does not offer', async () => {
+        mocks.fetch.mockResolvedValue(googleResponse('ro'))
+        expect(await detectLang('要求')).toBe('zh-Hans')
     })
 })
 
