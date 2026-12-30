@@ -1,6 +1,9 @@
 import { detectLang, intoLangCode } from '../common/lang'
+import { invalidateTauriSettingsCache } from '../common/polyfills/tauri'
+import { actionService } from '../common/services/action'
 import { translate } from '../common/translate'
 import { defaulti18n, getSettings } from '../common/utils'
+import { withWebDAVLock } from '../common/webdav-schedule'
 import { commands } from './bindings'
 
 export async function writeText(text: string, controller: AbortController) {
@@ -22,7 +25,15 @@ export async function writeText(text: string, controller: AbortController) {
     signal.addEventListener('abort', cancel, { once: true })
     try {
         if (signal.aborted || !text.trim()) return
-        const { writingAction, writingTargetLanguage, i18n = defaulti18n } = await getSettings()
+        // Read after any pending settings-window save, even if its broadcast has not arrived.
+        const {
+            writingAction,
+            writingTargetLanguage,
+            i18n = defaulti18n,
+        } = await withWebDAVLock(() => {
+            invalidateTauriSettingsCache()
+            return getSettings()
+        })
         if (signal.aborted || (writingAction === 'translate' && !writingTargetLanguage)) return
 
         pending = commands
@@ -33,12 +44,21 @@ export async function writeText(text: string, controller: AbortController) {
             )
             .catch(console.error)
 
-        const sourceLang = await detectLang(text)
+        const [sourceLang, polishingAction] = await Promise.all([
+            detectLang(text),
+            writingAction === 'polishing' ? actionService.getByMode('polishing') : undefined,
+        ])
         if (signal.aborted) return
         const timestamp = String(Date.now())
         await translate({
             writing: true,
-            action: { idx: 0, name: 'writing', mode: writingAction, createdAt: timestamp, updatedAt: timestamp },
+            action: polishingAction ?? {
+                idx: 0,
+                name: 'writing',
+                mode: writingAction,
+                createdAt: timestamp,
+                updatedAt: timestamp,
+            },
             signal,
             text,
             detectFrom: sourceLang,

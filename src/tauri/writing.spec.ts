@@ -1,16 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getEngine } from '../common/engines'
 import type { IMessageRequest } from '../common/engines/interfaces'
 import { getLangName } from '../common/lang'
+import { invalidateTauriSettingsCache } from '../common/polyfills/tauri'
+import { actionService } from '../common/services/action'
 import * as translation from '../common/translate'
+import { withWebDAVLock } from '../common/webdav-schedule'
 import { commands } from './bindings'
 import { writeText } from './writing'
 
-const settings = { writingAction: 'translate', writingTargetLanguage: 'fr', languageDetectionEngine: 'local' }
+const settings = {
+    writingAction: 'translate',
+    writingTargetLanguage: 'fr',
+    languageDetectionEngine: 'local',
+    provider: 'OpenAI',
+}
 const sendMessage = vi.fn<[IMessageRequest], Promise<void>>()
 
 vi.mock('../common/utils', () => ({ getSettings: () => settings, defaulti18n: 'en' }))
+vi.mock('../common/polyfills/tauri', () => ({ invalidateTauriSettingsCache: vi.fn() }))
+vi.mock('../common/webdav-schedule', () => ({ withWebDAVLock: vi.fn((run: () => Promise<unknown>) => run()) }))
 vi.mock('../common/universal-fetch', () => ({ getUniversalFetch: vi.fn() }))
-vi.mock('../common/engines', () => ({ getEngine: () => ({ sendMessage }) }))
+vi.mock('../common/engines', () => ({ getEngine: vi.fn(() => ({ sendMessage })) }))
+vi.mock('../common/services/action', () => ({ actionService: { getByMode: vi.fn() } }))
 vi.mock('./bindings', () => ({
     commands: {
         showWritingIndicator: vi.fn().mockResolvedValue(undefined),
@@ -50,6 +62,49 @@ describe('desktop writing', () => {
             targetLanguage: 'fr',
             language: 'en',
         })
+    })
+
+    it('reads the action saved by another window before starting the first shortcut', async () => {
+        let saved!: () => void
+        const saving = new Promise<void>((resolve) => (saved = resolve))
+        vi.mocked(withWebDAVLock).mockImplementationOnce(async (read) => {
+            await saving
+            return read()
+        })
+        const writing = run('an unfinished sentence')
+        expect(invalidateTauriSettingsCache).not.toHaveBeenCalled()
+        expect(commands.showWritingIndicator).not.toHaveBeenCalled()
+        settings.writingAction = 'polishing'
+        saved()
+        await writing
+        expect(invalidateTauriSettingsCache).toHaveBeenCalledTimes(1)
+        expect(translate).toHaveBeenCalledWith(
+            expect.objectContaining({ action: expect.objectContaining({ mode: 'polishing' }) })
+        )
+    })
+
+    it('uses the saved polishing provider, model and thinking settings only for polishing', async () => {
+        vi.mocked(actionService.getByMode).mockResolvedValueOnce({
+            idx: 1,
+            name: 'Polishing',
+            mode: 'polishing',
+            createdAt: '1',
+            updatedAt: '1',
+            provider: 'Claude',
+            apiModel: 'test-model',
+            thinking: true,
+            thinkingLevel: 'low',
+        })
+        await run('translate this')
+        expect(actionService.getByMode).not.toHaveBeenCalled()
+        expect(getEngine).toHaveBeenLastCalledWith('OpenAI')
+        settings.writingAction = 'polishing'
+        await run('polish this')
+        expect(actionService.getByMode).toHaveBeenCalledWith('polishing')
+        expect(getEngine).toHaveBeenLastCalledWith('Claude')
+        expect(sendMessage).toHaveBeenLastCalledWith(
+            expect.objectContaining({ modelOverride: 'test-model', thinkingBudget: 5000 })
+        )
     })
 
     it.each([

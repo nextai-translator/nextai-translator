@@ -30,11 +30,12 @@ use crate::utils::{
     get_focused_text_via_ax, get_selected_text_by_clipboard, get_selected_text_via_ax,
     get_writing_anchor_rect, select_all, INPUT_LOCK,
 };
+use crate::windows::WRITING_INDICATOR_GENERATION;
 use crate::APP_HANDLE;
 use debug_print::debug_println;
 use enigo::*;
 use parking_lot::Mutex;
-use std::{thread, time::Duration};
+use std::{sync::atomic::Ordering, thread, time::Duration};
 use tauri::{Emitter, Manager};
 use tauri_plugin_aptabase::EventTracker;
 
@@ -280,6 +281,7 @@ pub fn write_to_input(text: String) {
 #[specta::specta]
 pub fn finish_writing() {
     debug_println!("[writing] finish_writing called");
+    let generation = WRITING_INDICATOR_GENERATION.load(Ordering::Relaxed);
     *crate::windows::WRITING_INDICATOR_PENDING_STATE.lock() = None;
     *IS_FIRST_CHUNK.lock() = true;
     // Tell the indicator panel to flash "done", THEN hide the window from Rust
@@ -313,7 +315,7 @@ pub fn finish_writing() {
             {
                 let _ = handle_clone.run_on_main_thread(move || {
                     // A new shortcut may already have shown its panel during the Done animation.
-                    if crate::windows::WRITING_INDICATOR_PENDING_STATE.lock().is_some() {
+                    if WRITING_INDICATOR_GENERATION.load(Ordering::Relaxed) != generation {
                         return;
                     }
                     let _ = window.set_always_on_top(false);

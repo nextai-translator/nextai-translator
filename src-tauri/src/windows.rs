@@ -12,7 +12,7 @@ use enigo::*;
 use get_selected_text::get_selected_text;
 use mouse_position::mouse_position::Mouse;
 use serde_json::json;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tauri::{Emitter, Listener, LogicalPosition, Manager, PhysicalPosition, PhysicalSize};
 use tauri_plugin_updater::UpdaterExt;
@@ -1591,6 +1591,9 @@ pub enum WritingIndicatorState {
     },
 }
 
+// Each show invalidates pending hide timers from previous writing sessions.
+pub static WRITING_INDICATOR_GENERATION: AtomicUsize = AtomicUsize::new(0);
+
 // The panel can mount after the start event. Keep the same payload for recovery.
 pub static WRITING_INDICATOR_PENDING_STATE: parking_lot::Mutex<Option<WritingIndicatorState>> =
     parking_lot::Mutex::new(None);
@@ -1618,6 +1621,7 @@ pub async fn show_writing_indicator(state: WritingIndicatorState) {
     }
 
     // Mirror state for the React mount-time poll.
+    WRITING_INDICATOR_GENERATION.fetch_add(1, Ordering::Relaxed);
     *WRITING_INDICATOR_PENDING_STATE.lock() = Some(state.clone());
 
     set_webview_visibility(&window, true);
