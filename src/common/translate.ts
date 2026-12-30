@@ -292,6 +292,9 @@ export async function translate(query: TranslateQuery) {
                 }
                 if (!query.writing && isAWord(sourceLangCode, query.text.trim())) {
                     isWordMode = true
+                    // The dictionary instructions are in rolePrompt. Send only the lookup word as input.
+                    commandPrompt = query.text.trim()
+                    contentPrompt = ''
                     if (toChinese) {
                         // 单词模式，可以更详细的翻译结果，包括：音标、词性、含义、双语示例。
                         rolePrompt = codeBlock`
@@ -314,8 +317,6 @@ export async function translate(query: TranslateQuery) {
                             词源：
                             <词源>
                         `
-                        commandPrompt = '好的，我明白了，请给我这个单词。'
-                        contentPrompt = `单词是：${query.text}`
                     } else {
                         const isSameLanguage = sourceLangCode === targetLangCode
                         rolePrompt = codeBlock`${oneLine`
@@ -351,8 +352,6 @@ Examples:
 <index>. <sentence>(<sentence translation>)
 Etymology:
 <etymology>`
-                        commandPrompt = 'I understand. Please give me the word.'
-                        contentPrompt = `The word is: ${query.text}`
                     }
                 }
                 if (!query.writing && query.selectedWord) {
