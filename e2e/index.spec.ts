@@ -201,7 +201,7 @@ test('short settings choices work as keyboard-accessible segments and persist', 
     const modelLabel = page.locator(`[id="${modelLabelId}"]`)
     const selectedModelName = modelLabel.locator('xpath=following-sibling::span')
     await expect(selectedModelName).toHaveText('gpt-6-luna (recommended)')
-    for (const width of [440, 820]) {
+    for (const width of [390, 440, 820]) {
         await page.setViewportSize({ width, height: 850 })
         const label = (await modelLabel.boundingBox())!
         const selection = (await selectedModelName.boundingBox())!
@@ -212,8 +212,13 @@ test('short settings choices work as keyboard-accessible segments and persist', 
         expect(label.x + label.width).toBeLessThan(selection.x)
         expect(Math.abs(selection.x + selection.width - refresh.x - refresh.width)).toBeLessThan(1)
         expect(label.y + label.height).toBeLessThan(search.y)
-        expect(filter.x + filter.width).toBeLessThan(search.x)
-        expect(Math.abs(filter.y + filter.height / 2 - search.y - search.height / 2)).toBeLessThan(1)
+        if (width === 390) {
+            expect(filter.y + filter.height).toBeLessThan(search.y)
+            expect(search.width).toBeGreaterThan(200)
+        } else {
+            expect(filter.x + filter.width).toBeLessThan(search.x)
+            expect(Math.abs(filter.y + filter.height / 2 - search.y - search.height / 2)).toBeLessThan(1)
+        }
         expect(search.x + search.width).toBeLessThan(refresh.x)
         expect(Math.abs(search.y + search.height / 2 - refresh.y - refresh.height / 2)).toBeLessThan(1)
         expect(chips.y).toBeGreaterThan(refresh.y + refresh.height)
