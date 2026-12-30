@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Translator } from '../../common/components/Translator'
 import { Client as Styletron } from 'styletron-engine-atomic'
 import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event'
@@ -12,8 +12,7 @@ import {
 } from '../utils'
 import { v4 as uuidv4 } from 'uuid'
 import { PREFIX } from '../../common/constants'
-import { translate } from '../../common/translate'
-import { detectLang, intoLangCode } from '../../common/lang'
+import { writeText } from '../writing'
 import { useSettings } from '../../common/hooks/useSettings'
 import { setupAnalysis } from '../../common/analysis'
 import { Window } from '../components/Window'
@@ -31,49 +30,6 @@ const engine = new Styletron({
 export function TranslatorWindow() {
     const [uuid, setUUID] = useState('')
     const [showSettings, setShowSettings] = useState(false)
-    const writingQueue = useRef<Array<string | number>>([])
-    const isWriting = useRef(false)
-
-    const [writingFlag, writing] = useReducer((x: number) => x + 1, 0)
-
-    useEffect(() => {
-        if (isWriting.current) {
-            return
-        }
-        if (writingQueue.current.length > 0) {
-            isWriting.current = true
-            const buffer = []
-            let isFinished = false
-            while (writingQueue.current.length > 0) {
-                const text = writingQueue.current.shift()
-                if (typeof text === 'string') {
-                    buffer.push(text)
-                } else {
-                    isFinished = true
-                    break
-                }
-            }
-            if (buffer.length > 0) {
-                commands.writeToInput(buffer.join('')).finally(() => {
-                    if (isFinished) {
-                        commands.finishWriting().finally(() => {
-                            isWriting.current = false
-                            writing()
-                        })
-                    } else {
-                        isWriting.current = false
-                        writing()
-                    }
-                })
-            } else if (isFinished) {
-                commands.finishWriting().finally(() => {
-                    isWriting.current = false
-                    writing()
-                })
-            }
-        }
-    }, [writingFlag])
-
     const { settings } = useSettings()
 
     useMemoWindow({ size: true, position: false, show: !settings.runAtStartup })
@@ -114,98 +70,19 @@ export function TranslatorWindow() {
     }, [])
 
     useEffect(() => {
-        let unlisten: UnlistenFn | undefined
-        ;(async () => {
-            unlisten = await listen('writing-text', async (event: Event<string>) => {
-                // eslint-disable-next-line no-console
-                console.log('[writing] received writing-text event', {
-                    payloadLen: event.payload?.length ?? 0,
-                    writingTargetLanguage: settings?.writingTargetLanguage,
-                })
-                const ensureFinish = () => {
-                    writingQueue.current.push(0)
-                    writing()
-                }
-                if (!settings?.writingTargetLanguage) {
-                    // eslint-disable-next-line no-console
-                    console.warn(
-                        '[writing] bailing: settings.writingTargetLanguage is not set — ' +
-                            'open Settings → Writing → Target language and pick one'
-                    )
-                    commands.finishWriting().catch(console.error)
-                    return
-                }
-                const inputText = event.payload
-                if (!inputText) {
-                    // eslint-disable-next-line no-console
-                    console.warn('[writing] bailing: empty input text')
-                    commands.finishWriting().catch(console.error)
-                    return
-                }
-
-                // Show the floating writing-indicator HUD anchored below the
-                // user's input. Rust's `finish_writing` will emit the matching
-                // "writing-indicator-finish" event to tear it down — so error
-                // and success paths both go through `enqueueFinish`.
-                // eslint-disable-next-line no-console
-                console.log('[writing] calling showWritingIndicator(', settings.writingTargetLanguage, ')')
-                commands.showWritingIndicator(settings.writingTargetLanguage).catch((err) => {
-                    // eslint-disable-next-line no-console
-                    console.error('[writing] showWritingIndicator failed', err)
-                })
-
-                const controller = new AbortController()
-                const { signal } = controller
-                let hasEnqueuedFinish = false
-                const enqueueFinish = () => {
-                    if (hasEnqueuedFinish) {
-                        return
-                    }
-                    hasEnqueuedFinish = true
-                    ensureFinish()
-                }
-
-                try {
-                    const sourceLang = await detectLang(inputText)
-                    const targetLang = intoLangCode(settings.writingTargetLanguage)
-                    await translate({
-                        writing: true,
-                        action: {
-                            idx: 0,
-                            name: 'writing',
-                            mode: 'translate',
-                            updatedAt: Date.now() + '',
-                            createdAt: Date.now() + '',
-                        },
-                        signal,
-                        text: inputText,
-                        detectFrom: sourceLang,
-                        detectTo: targetLang,
-                        onMessage: async (message) => {
-                            if (!message.content) {
-                                return
-                            }
-                            writingQueue.current.push(message.content)
-                            writing()
-                        },
-                        onFinish: () => {
-                            enqueueFinish()
-                        },
-                        onError: () => {
-                            enqueueFinish()
-                        },
-                    })
-                    enqueueFinish()
-                } catch (error) {
-                    console.error(error)
-                    enqueueFinish()
-                }
-            })
-        })()
+        let controller: AbortController | undefined
+        let disposed = false
+        const unlisten = listen<string>('writing-text', ({ payload }) => {
+            if (disposed) return
+            controller = new AbortController()
+            return writeText(payload, controller)
+        })
         return () => {
-            unlisten?.()
+            disposed = true
+            controller?.abort()
+            unlisten.then((off) => off()).catch(console.error)
         }
-    }, [settings?.writingTargetLanguage])
+    }, [])
 
     useEffect(() => {
         let unlisten: UnlistenFn | undefined

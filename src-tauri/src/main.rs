@@ -41,7 +41,7 @@ use crate::lang::detect_lang;
 use crate::ocr::{cut_image, finish_ocr, screenshot, start_ocr};
 use crate::tts::synthesize_local_tts;
 use crate::windows::{
-    get_translator_window_always_on_top, get_writing_indicator_pending_lang,
+    get_translator_window_always_on_top, get_writing_indicator_pending_state,
     hide_inline_lookup_window, hide_quick_translator_window, hide_translator_window,
     hide_writing_indicator, recover_webview_visibility, show_action_manager_window,
     show_history_window, show_inline_lookup_window_command, show_quick_translator_window_command,
@@ -444,7 +444,7 @@ fn main() {
             finish_writing,
             show_writing_indicator,
             hide_writing_indicator,
-            get_writing_indicator_pending_lang,
+            get_writing_indicator_pending_state,
             insert_translation_into_previous_input,
             remember_active_window_command,
             detect_lang,

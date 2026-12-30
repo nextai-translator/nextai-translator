@@ -140,6 +140,8 @@ describe('WebDAV settings sync', () => {
         const settings = {
             apiKeys: 'test-api-key-汉字',
             automaticCheckForUpdates: false,
+            writingAction: 'polishing',
+            writingTargetLanguage: 'ja',
             uiFontSize: 0,
             geminiAPIURL: '',
             actionSettings: {
@@ -202,6 +204,7 @@ describe('WebDAV settings sync', () => {
         const future = {
             provider: 'FutureProvider',
             futureField: { keep: true },
+            writingAction: 'future-action',
             actionSettings: {
                 actions: [{ syncId: 'mode:new-action', name: 'Future action' }],
                 defaultAction: 'mode:new-action',

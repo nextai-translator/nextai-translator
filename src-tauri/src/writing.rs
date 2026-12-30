@@ -280,7 +280,7 @@ pub fn write_to_input(text: String) {
 #[specta::specta]
 pub fn finish_writing() {
     debug_println!("[writing] finish_writing called");
-    *IS_WRITING.lock() = false;
+    *crate::windows::WRITING_INDICATOR_PENDING_STATE.lock() = None;
     *IS_FIRST_CHUNK.lock() = true;
     // Tell the indicator panel to flash "done", THEN hide the window from Rust
     // ourselves. Previously we relied on React to chain setTimeout → call
@@ -308,15 +308,21 @@ pub fn finish_writing() {
         let handle_clone = handle.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(700));
-            *crate::windows::WRITING_INDICATOR_PENDING_LANG.lock() = None;
             if let Some(window) =
                 handle_clone.get_webview_window(crate::windows::WRITING_INDICATOR_WIN_NAME)
             {
-                let _ = window.set_always_on_top(false);
-                let _ = window.hide();
-                crate::windows::set_webview_visibility(&window, false);
-                debug_println!("[writing] indicator window hidden by Rust authoritative path");
+                let _ = handle_clone.run_on_main_thread(move || {
+                    // A new shortcut may already have shown its panel during the Done animation.
+                    if crate::windows::WRITING_INDICATOR_PENDING_STATE.lock().is_some() {
+                        return;
+                    }
+                    let _ = window.set_always_on_top(false);
+                    let _ = window.hide();
+                    crate::windows::set_webview_visibility(&window, false);
+                    debug_println!("[writing] indicator window hidden by Rust authoritative path");
+                });
             }
         });
     }
+    *IS_WRITING.lock() = false;
 }

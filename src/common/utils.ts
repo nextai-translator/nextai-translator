@@ -12,7 +12,7 @@ import {
     OPENAI_RETIRED_DEFAULT_MODEL,
 } from './openai-api-path'
 import { FetchStreamTimings, markPerf, recordPerfServerTimings } from './perf'
-import { settingKeys } from './settings-schema'
+import { isSettingValue, settingKeys } from './settings-schema'
 import { createAbortError, throwIfAborted } from './abort'
 
 // Hotkeys used to be stored as 'ctrl-shift-y'; today they are 'ctrl+shift+y'.
@@ -100,6 +100,9 @@ export async function getSettings(): Promise<ISettings> {
     }
     if (!settings.defaultTargetLanguage) {
         settings.defaultTargetLanguage = defaultTargetLanguage
+    }
+    if (!isSettingValue('writingAction', settings.writingAction)) {
+        settings.writingAction = 'translate'
     }
     if (!settings.writingTargetLanguage) {
         settings.writingTargetLanguage = defaultWritingTargetLanguage

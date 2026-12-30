@@ -88,6 +88,7 @@ export interface ISettings {
     displayWindowHotkey?: string
     ocrHotkey?: string
     quickTranslatorHotkey?: string
+    writingAction: 'translate' | 'polishing'
     writingTargetLanguage: string
     writingHotkey?: string
     writingNewlineHotkey?: string
