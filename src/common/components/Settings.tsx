@@ -3913,9 +3913,11 @@ export function InnerSettings({
                                 }}
                                 name='writingHotkey'
                                 label={t('Writing Hotkey')}
-                                caption={t(
-                                    'Use this shortcut in any input field to translate the text into the target language or polish it in its original language.'
-                                )}
+                                caption={
+                                    values.writingAction === 'polishing'
+                                        ? t('Polish the text in the input field without changing its language.')
+                                        : t('Translate the text in the input field into the target language.')
+                                }
                             >
                                 <HotkeyRecorder onBlur={onBlur} testId='writing-hotkey-recorder' />
                             </FormItem>
