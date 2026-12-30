@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const getConfigContent = vi.fn<[], Promise<string>>()
 const writeTextFile = vi.fn()
@@ -26,6 +26,8 @@ vi.mock('@tauri-apps/plugin-http', () => ({
 }))
 
 const { invalidateTauriSettingsCache, tauriBrowser } = await import('../tauri')
+
+const { getSettings, setSettings } = await import('../../utils')
 
 describe('desktop settings cache', () => {
     beforeEach(() => {
@@ -79,5 +81,35 @@ describe('desktop settings cache', () => {
         expect(getConfigContent).toHaveBeenCalledTimes(1)
         expect(await tauriBrowser.storage.sync.get(['apiKeys'])).toEqual({ apiKeys: 'written' })
         expect(getConfigContent).toHaveBeenCalledTimes(1)
+    })
+
+    describe('writing action', () => {
+        beforeEach(() => {
+            vi.stubGlobal('__TAURI__', {})
+        })
+        afterEach(() => {
+            vi.unstubAllGlobals()
+        })
+
+        it.each([{}, { writingAction: 'unknown' }, { writingAction: null }])(
+            'defaults to translation for %j',
+            async (config) => {
+                getConfigContent.mockResolvedValue(JSON.stringify(config))
+                expect((await getSettings()).writingAction).toBe('translate')
+            }
+        )
+
+        it('reloads the saved action and preserves the translation target', async () => {
+            getConfigContent.mockResolvedValue(JSON.stringify({ writingTargetLanguage: 'ja' }))
+            await setSettings({ writingAction: 'polishing' })
+            const saved = writeTextFile.mock.calls[0][1] as string
+            expect(JSON.parse(saved)).toEqual({ writingAction: 'polishing', writingTargetLanguage: 'ja' })
+
+            invalidateTauriSettingsCache()
+            getConfigContent.mockResolvedValue(saved)
+            expect(await getSettings()).toMatchObject({ writingAction: 'polishing', writingTargetLanguage: 'ja' })
+            await setSettings({ writingAction: 'translate' })
+            expect(await getSettings()).toMatchObject({ writingAction: 'translate', writingTargetLanguage: 'ja' })
+        })
     })
 })

@@ -50,19 +50,19 @@ export const commands = {
     async finishWriting(): Promise<void> {
         await TAURI_INVOKE('finish_writing')
     },
-    async showWritingIndicator(targetLanguage: string): Promise<void> {
-        await TAURI_INVOKE('show_writing_indicator', { targetLanguage })
+    async showWritingIndicator(state: WritingIndicatorState): Promise<void> {
+        await TAURI_INVOKE('show_writing_indicator', { state })
     },
     async hideWritingIndicator(): Promise<void> {
         await TAURI_INVOKE('hide_writing_indicator')
     },
     /**
-     * Returns the target language of the currently-showing indicator, if any.
+     * Returns the state of the currently-showing indicator, if any.
      * React calls this on mount to recover from the case where the
      * `writing-indicator-start` event was emitted before its listener was wired.
      */
-    async getWritingIndicatorPendingLang(): Promise<string | null> {
-        return await TAURI_INVOKE('get_writing_indicator_pending_lang')
+    async getWritingIndicatorPendingState(): Promise<WritingIndicatorState | null> {
+        return await TAURI_INVOKE('get_writing_indicator_pending_state')
     },
     async insertTranslationIntoPreviousInput(text: string): Promise<null> {
         return await TAURI_INVOKE('insert_translation_into_previous_input', { text })
@@ -161,6 +161,9 @@ export type ConfigUpdatedEvent = null
 export type PinnedFromTrayEvent = { pinned: boolean }
 export type PinnedFromWindowEvent = { pinned: boolean }
 export type UpdateResult = { version: string; currentVersion: string; body: string | null }
+export type WritingIndicatorState =
+    | { action: 'translate'; targetLanguage: string; language: string }
+    | { action: 'polishing'; language: string }
 
 /** tauri-specta globals **/
 

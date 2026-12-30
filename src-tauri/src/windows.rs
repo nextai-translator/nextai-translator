@@ -12,7 +12,7 @@ use enigo::*;
 use get_selected_text::get_selected_text;
 use mouse_position::mouse_position::Mouse;
 use serde_json::json;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tauri::{Emitter, Listener, LogicalPosition, Manager, PhysicalPosition, PhysicalSize};
 use tauri_plugin_updater::UpdaterExt;
@@ -1578,22 +1578,30 @@ fn position_writing_indicator_window_near_mouse(window: &tauri::WebviewWindow) {
     );
 }
 
-// Cached "currently-showing" target language. We mirror it in a Mutex (in
-// addition to emitting the `writing-indicator-start` event) so that the React
-// panel can recover the state by polling at mount time. Without this, the very
-// first show often loses the event: the panel's `listen('writing-indicator-
-// -start', ...)` registers asynchronously inside useEffect, and the Rust emit
-// can race past it.
-pub static WRITING_INDICATOR_PENDING_LANG: parking_lot::Mutex<Option<String>> =
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum WritingIndicatorState {
+    Translate {
+        #[serde(rename = "targetLanguage")]
+        target_language: String,
+        language: String,
+    },
+    Polishing {
+        language: String,
+    },
+}
+
+// Each show invalidates pending hide timers from previous writing sessions.
+pub static WRITING_INDICATOR_GENERATION: AtomicUsize = AtomicUsize::new(0);
+
+// The panel can mount after the start event. Keep the same payload for recovery.
+pub static WRITING_INDICATOR_PENDING_STATE: parking_lot::Mutex<Option<WritingIndicatorState>> =
     parking_lot::Mutex::new(None);
 
 #[tauri::command]
 #[specta::specta]
-pub async fn show_writing_indicator(target_language: String) {
-    debug_println!(
-        "[indicator] show_writing_indicator(target_language={:?})",
-        target_language
-    );
+pub async fn show_writing_indicator(state: WritingIndicatorState) {
+    debug_println!("[indicator] show_writing_indicator({:?})", state);
     let window = get_writing_indicator_window();
     match crate::writing::peek_cached_anchor() {
         Some((x, y, w, h)) => {
@@ -1613,7 +1621,8 @@ pub async fn show_writing_indicator(target_language: String) {
     }
 
     // Mirror state for the React mount-time poll.
-    *WRITING_INDICATOR_PENDING_LANG.lock() = Some(target_language.clone());
+    WRITING_INDICATOR_GENERATION.fetch_add(1, Ordering::Relaxed);
+    *WRITING_INDICATOR_PENDING_STATE.lock() = Some(state.clone());
 
     set_webview_visibility(&window, true);
     let _ = window.show();
@@ -1624,10 +1633,7 @@ pub async fn show_writing_indicator(target_language: String) {
         // still be hidden has been observed to drop silently on some Tauri 2
         // builds; broadcast always reaches whoever is listening, and only the
         // indicator listens for this event name.
-        match handle.emit(
-            "writing-indicator-start",
-            serde_json::json!({ "targetLanguage": target_language }),
-        ) {
+        match handle.emit("writing-indicator-start", state) {
             Ok(_) => {
                 debug_println!("[indicator] emitted writing-indicator-start");
             }
@@ -1638,20 +1644,20 @@ pub async fn show_writing_indicator(target_language: String) {
     }
 }
 
-/// Returns the target language of the currently-showing indicator, if any.
+/// Returns the state of the currently-showing indicator, if any.
 /// React calls this on mount to recover from the case where the
 /// `writing-indicator-start` event was emitted before its listener was wired.
 #[tauri::command]
 #[specta::specta]
-pub async fn get_writing_indicator_pending_lang() -> Option<String> {
-    WRITING_INDICATOR_PENDING_LANG.lock().clone()
+pub async fn get_writing_indicator_pending_state() -> Option<WritingIndicatorState> {
+    WRITING_INDICATOR_PENDING_STATE.lock().clone()
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn hide_writing_indicator() {
     debug_println!("[indicator] hide_writing_indicator called");
-    *WRITING_INDICATOR_PENDING_LANG.lock() = None;
+    *WRITING_INDICATOR_PENDING_STATE.lock() = None;
     if let Some(handle) = APP_HANDLE.get() {
         if let Some(window) = handle.get_webview_window(WRITING_INDICATOR_WIN_NAME) {
             let _ = window.set_always_on_top(false);

@@ -61,6 +61,7 @@ test('uploads and restores WebDAV settings from the extension options', async ({
         {
             autoTranslate: false,
             fontSize: 23,
+            writingAction: 'polishing',
             actionSettings: {
                 actions: [
                     ...defaultActionSettings.actions,
@@ -80,11 +81,19 @@ test('uploads and restores WebDAV settings from the extension options', async ({
             page.evaluate(
                 () =>
                     new Promise<Record<string, unknown>>((resolve) => {
-                        chrome.storage.sync.get(['autoTranslate', 'fontSize', 'defaultTranslateMode'], resolve)
+                        chrome.storage.sync.get(
+                            ['autoTranslate', 'fontSize', 'writingAction', 'defaultTranslateMode'],
+                            resolve
+                        )
                     })
             )
         )
-        .toEqual({ autoTranslate: false, fontSize: 23, defaultTranslateMode: expect.stringMatching(/^\d+$/) })
+        .toEqual({
+            autoTranslate: false,
+            fontSize: 23,
+            writingAction: 'polishing',
+            defaultTranslateMode: expect.stringMatching(/^\d+$/),
+        })
     await expect(page.getByRole('status')).toHaveText('Settings synced.')
     const storedID = await page.evaluate(
         () =>

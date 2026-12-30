@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event'
-import { commands } from '../bindings'
+import { useTranslation } from 'react-i18next'
+import { commands, type WritingIndicatorState } from '../bindings'
 
-// Floating "translating" HUD anchored just below the input the user triggered
+// Floating progress indicator anchored just below the input the user triggered
 // writing on. The window itself uses macOS HudWindow vibrancy (applied in
 // Rust); this React layer renders only the foreground content (icon + label +
 // pulsing dots, with a check morph on done). Keep the layer minimal so the
 // native frosted material does the visual heavy lifting.
-
-type StartPayload = { targetLanguage?: string }
 
 const PANEL_STYLE: React.CSSProperties = {
     position: 'fixed',
@@ -90,11 +89,6 @@ function ensureKeyframes() {
     document.head.appendChild(style)
 }
 
-function languageLabel(lang: string | undefined): string {
-    if (!lang || !lang.trim()) return 'Translating'
-    return `Translating · ${lang}`
-}
-
 const PenIcon = () => (
     <svg
         width='13'
@@ -160,14 +154,15 @@ const PulsingDots = () => (
 )
 
 export function WritingIndicatorWindow() {
-    const [lang, setLang] = useState<string>('')
+    const { t } = useTranslation()
+    const [session, setSession] = useState<WritingIndicatorState | null>(null)
     const [done, setDone] = useState(false)
     // Start hidden: this window is pre-created at app startup and lives
     // forever, so the infinite pen/dots animations must NOT run until a
     // writing trigger actually shows the panel. Hidden WebView2 windows on
     // Windows keep compositing CSS animations at full frame rate, which
     // burned CPU from launch (#1883). The `writing-indicator-start` event
-    // (or the pending-lang recovery poll below) flips this on.
+    // (or the pending-state recovery poll below) flips this on.
     const [visible, setVisible] = useState(false)
     const fadeTimer = useRef<number | null>(null)
 
@@ -182,22 +177,24 @@ export function WritingIndicatorWindow() {
     useEffect(() => {
         let off1: UnlistenFn | undefined
         let off2: UnlistenFn | undefined
+        let receivedEvent = false
 
-        const startWith = (l: string) => {
+        const startWith = (state: WritingIndicatorState) => {
             if (fadeTimer.current) {
                 window.clearTimeout(fadeTimer.current)
                 fadeTimer.current = null
             }
-            setLang(l)
+            setSession(state)
             setDone(false)
             setVisible(true)
         }
 
         ;(async () => {
-            off1 = await listen('writing-indicator-start', (e: Event<StartPayload>) => {
+            off1 = await listen('writing-indicator-start', (e: Event<WritingIndicatorState>) => {
                 // eslint-disable-next-line no-console
                 console.log('[indicator] received writing-indicator-start', e.payload)
-                startWith(e.payload?.targetLanguage ?? '')
+                receivedEvent = true
+                startWith(e.payload)
             })
             off2 = await listen('writing-indicator-finish', () => {
                 // eslint-disable-next-line no-console
@@ -206,6 +203,7 @@ export function WritingIndicatorWindow() {
                 // from emit, so we start the fade at 350ms — it completes
                 // before the window disappears, giving a smooth exit instead
                 // of a snap.
+                receivedEvent = true
                 setDone(true)
                 fadeTimer.current = window.setTimeout(() => {
                     setVisible(false)
@@ -216,15 +214,15 @@ export function WritingIndicatorWindow() {
             // Race recovery: poll for a pending show that may have been emitted
             // before the listener above was wired up.
             try {
-                const pending = await commands.getWritingIndicatorPendingLang()
-                if (pending) {
+                const pending = await commands.getWritingIndicatorPendingState()
+                if (pending && !receivedEvent) {
                     // eslint-disable-next-line no-console
                     console.log('[indicator] recovered pending start from backend:', pending)
                     startWith(pending)
                 }
             } catch (err) {
                 // eslint-disable-next-line no-console
-                console.warn('[indicator] getWritingIndicatorPendingLang failed', err)
+                console.warn('[indicator] getWritingIndicatorPendingState failed', err)
             }
         })()
 
@@ -235,6 +233,11 @@ export function WritingIndicatorWindow() {
         }
     }, [])
 
+    const lng = session?.language
+    const progressLabel =
+        session?.action === 'translate'
+            ? t('Translating · {{language}}', { lng, language: session.targetLanguage })
+            : t('Polishing text', { lng })
     const row: React.CSSProperties = {
         ...ROW_STYLE,
         opacity: visible ? 1 : 0,
@@ -250,7 +253,7 @@ export function WritingIndicatorWindow() {
                     check icon's animation is finite, so it may stay mounted
                     through the fade-out. */}
                 <span style={ICON_WRAPPER}>{done ? <CheckIcon /> : visible ? <PenIcon /> : null}</span>
-                <span style={LABEL_STYLE}>{done ? 'Done' : languageLabel(lang)}</span>
+                <span style={LABEL_STYLE}>{session && (done ? t('Done', { lng }) : progressLabel)}</span>
                 {!done && visible && <PulsingDots />}
             </div>
         </div>

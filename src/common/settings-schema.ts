@@ -75,6 +75,7 @@ const fields = {
     displayWindowHotkey: 'string',
     ocrHotkey: 'string',
     quickTranslatorHotkey: 'string',
+    writingAction: oneOf(['translate', 'polishing']),
     writingTargetLanguage: 'string',
     writingHotkey: 'string',
     writingNewlineHotkey: 'string',

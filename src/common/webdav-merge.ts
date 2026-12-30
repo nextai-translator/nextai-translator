@@ -35,6 +35,7 @@ export const webdavSettingKeys = [
     'geminiAPIModel',
     'autoTranslate',
     'defaultTargetLanguage',
+    'writingAction',
     'writingTargetLanguage',
     'themeType',
     'i18n',

@@ -1960,8 +1960,27 @@ export function InnerSettings({
             }
 
             setValues(nextValues)
+            const { writingAction } = changes
+            if (isTauri && writingAction) {
+                // The writing shortcut runs in another window and can be used while this control still has focus.
+                void withWebDAVLock(async () => {
+                    const { invalidateTauriSettingsCache } = await import('../polyfills/tauri')
+                    invalidateTauriSettingsCache()
+                    await utils.setSettings({ writingAction })
+                    prevValuesRef.current = { ...prevValuesRef.current, writingAction }
+                    setPrevValues(prevValuesRef.current)
+                    const { events } = await import('../../tauri/bindings')
+                    await events.configUpdatedEvent.emit()
+                }).catch(() => {
+                    if (form.getFieldValue('writingAction') === writingAction) {
+                        const savedAction = prevValuesRef.current.writingAction
+                        setValues((current) => ({ ...current, writingAction: savedAction }))
+                    }
+                    toast.error(t('Could not save the writing action.'))
+                })
+            }
         },
-        [form]
+        [form, isTauri, t]
     )
 
     const updateSavedForm = useCallback(
@@ -3869,9 +3888,19 @@ export function InnerSettings({
                             </FormItem>
                         </SettingsGroup>
                         <SettingsGroup hidden={!isDesktopApp || activeTab !== 'writing'}>
+                            <FormItem name='writingAction' label={t('Writing action')}>
+                                <SegmentedControl<ISettings['writingAction']>
+                                    aria-label={t('Writing action')}
+                                    value={values.writingAction}
+                                    options={[
+                                        { id: 'translate', label: t('Translate') },
+                                        { id: 'polishing', label: t('Polishing') },
+                                    ]}
+                                />
+                            </FormItem>
                             <FormItem
                                 style={{
-                                    display: isDesktopApp ? 'block' : 'none',
+                                    display: isDesktopApp && values.writingAction === 'translate' ? 'block' : 'none',
                                 }}
                                 name='writingTargetLanguage'
                                 label={t('Writing target language')}
@@ -3884,9 +3913,11 @@ export function InnerSettings({
                                 }}
                                 name='writingHotkey'
                                 label={t('Writing Hotkey')}
-                                caption={t(
-                                    'Press this shortcut key in the input box of any application, and the text already entered in the input box will be automatically translated into the writing target language.'
-                                )}
+                                caption={
+                                    values.writingAction === 'polishing'
+                                        ? t('Polish the text in the input field without changing its language.')
+                                        : t('Translate the text in the input field into the target language.')
+                                }
                             >
                                 <HotkeyRecorder onBlur={onBlur} testId='writing-hotkey-recorder' />
                             </FormItem>
