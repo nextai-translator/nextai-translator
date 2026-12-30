@@ -6,7 +6,7 @@ type ModelListResponse = Pick<Response, 'ok' | 'status' | 'statusText' | 'json'>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function readModelList(resp: ModelListResponse): Promise<any[]> {
     const body = await resp.json().catch(() => undefined)
-    if (resp.ok && Array.isArray(body?.data)) {
+    if (resp.ok && !body?.error && Array.isArray(body?.data)) {
         return body.data
     }
     const error = body?.error

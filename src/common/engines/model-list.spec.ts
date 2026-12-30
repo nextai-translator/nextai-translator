@@ -21,6 +21,13 @@ describe('readModelList', () => {
         await expect(readModelList(response(401, body))).rejects.toThrow('Incorrect API key provided')
     })
 
+    it('does not treat a gateway error with a data array as a valid model list', async () => {
+        await expect(readModelList(response(200, { error: { message: 'Key expired' }, data: [] }))).rejects.toThrow(
+            'Key expired'
+        )
+        await expect(readModelList(response(200, { error: null, data: [] }))).resolves.toEqual([])
+    })
+
     it('accepts a plain string error', async () => {
         await expect(readModelList(response(403, { error: 'Forbidden' }))).rejects.toThrow('Forbidden')
     })
