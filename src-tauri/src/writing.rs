@@ -106,6 +106,9 @@ pub fn get_input_text(
 #[tauri::command]
 #[specta::specta]
 pub fn writing_command() {
+    if !crate::permissions::Feature::Writing.require() {
+        return;
+    }
     debug_println!("[writing] trigger");
     let mut writing_guard = match WritingGuard::new() {
         Some(guard) => guard,
@@ -122,7 +125,9 @@ pub fn writing_command() {
     // panel can sit exactly under the input the user just acted on.
     *CACHED_ANCHOR.lock() = get_writing_anchor_rect();
 
-    let mut enigo = Enigo::new(&Settings::default()).unwrap();
+    let Ok(mut enigo) = Enigo::new(&Settings::default()) else {
+        return;
+    };
 
     // PREFERRED PATH (clean): read selection/value straight from the macOS
     // Accessibility tree. No clipboard hijack, no ⌘A flash, no cursor jump.
@@ -172,7 +177,6 @@ pub fn writing_command() {
     if content.trim().is_empty() {
         return;
     }
-    debug_println!("[writing] clipboard content: {:?}", content.chars());
 
     *FIRST_CHUNK_MODE.lock() = FirstChunkMode::SelectAllThenType;
     writing_guard.commit();
@@ -252,7 +256,12 @@ fn do_write_to_input(enigo: &mut Enigo, text: String, animation: bool) {
 #[tauri::command]
 #[specta::specta]
 pub fn write_to_input(text: String) {
-    let mut enigo = Enigo::new(&Settings::default()).unwrap();
+    if !crate::permissions::Feature::Writing.granted() {
+        return;
+    }
+    let Ok(mut enigo) = Enigo::new(&Settings::default()) else {
+        return;
+    };
 
     let mut is_first = IS_FIRST_CHUNK.lock();
     if *is_first {

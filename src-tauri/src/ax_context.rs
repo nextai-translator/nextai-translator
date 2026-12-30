@@ -282,6 +282,9 @@ fn read_wide_impl(mouse_x: i32, mouse_y: i32) -> AxContext {
 #[tauri::command]
 #[specta::specta]
 pub async fn read_ax_context_narrow() -> AxContext {
+    if !crate::permissions::Feature::Quick.granted() {
+        return AxContext::default();
+    }
     let (x, y) = crate::windows::get_mouse_location().unwrap_or((0, 0));
     tokio::task::spawn_blocking(move || read_narrow_impl(x, y))
         .await
@@ -291,6 +294,9 @@ pub async fn read_ax_context_narrow() -> AxContext {
 #[tauri::command]
 #[specta::specta]
 pub async fn read_ax_context_wide() -> AxContext {
+    if !crate::permissions::Feature::Quick.granted() {
+        return AxContext::default();
+    }
     let (x, y) = crate::windows::get_mouse_location().unwrap_or((0, 0));
     tokio::task::spawn_blocking(move || read_wide_impl(x, y))
         .await

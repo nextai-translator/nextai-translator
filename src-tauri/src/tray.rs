@@ -52,8 +52,20 @@ pub fn create_tray<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
             .unwrap();
     }
     let settings_i = MenuItem::with_id(app, "settings", "Settings", true, Some("CmdOrCtrl+,"))?;
-    let ocr_i = MenuItem::with_id(app, "ocr", "OCR", true, config.ocr_hotkey)?;
-    let show_i = MenuItem::with_id(app, "show", "Show", true, config.display_window_hotkey)?;
+    let ocr_i = MenuItem::with_id(
+        app,
+        "ocr",
+        "OCR",
+        true,
+        crate::input::normalize_hotkey(config.ocr_hotkey.as_deref()),
+    )?;
+    let show_i = MenuItem::with_id(
+        app,
+        "show",
+        "Show",
+        true,
+        crate::input::normalize_hotkey(config.display_window_hotkey.as_deref()),
+    )?;
     let hide_i = PredefinedMenuItem::hide(app, Some("Hide"))?;
     let pin_i = MenuItem::with_id(app, "pin", "Pin", true, None::<String>)?;
     if ALWAYS_ON_TOP.load(Ordering::Acquire) {

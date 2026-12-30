@@ -35,6 +35,8 @@ pub struct ProxyConfig {
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
+    pub i18n: Option<String>,
+    pub quick_translator_hotkey: Option<String>,
     pub hotkey: Option<String>,
     pub display_window_hotkey: Option<String>,
     pub ocr_hotkey: Option<String>,
