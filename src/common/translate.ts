@@ -296,7 +296,7 @@ export async function translate(query: TranslateQuery) {
                         // 单词模式，可以更详细的翻译结果，包括：音标、词性、含义、双语示例。
                         rolePrompt = codeBlock`
                         ${oneLineTrim`
-                        你是一个翻译引擎，请翻译给出的文本，只需要翻译不需要解释。
+                        你是一个翻译引擎，请将给出的文本翻译成${targetLangName}，只需要翻译不需要解释。
                         当且仅当文本只有一个单词时，
                         请给出单词原始形态（如果有）、
                         单词的语种、
@@ -308,7 +308,7 @@ export async function translate(query: TranslateQuery) {
                         `}
                             <单词>
                             [<语种>]· / ${targetLangConfig.phoneticNotation && `<${targetLangConfig.phoneticNotation}>`}
-                            [<词性缩写>] <中文含义>]
+                            [<词性缩写>] <${targetLangName}含义>]
                             例句：
                             <序号><例句>(例句翻译)
                             词源：
