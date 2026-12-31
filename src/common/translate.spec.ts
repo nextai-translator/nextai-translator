@@ -43,6 +43,24 @@ describe('translate custom action prompts', () => {
     })
 })
 
+describe('translate word mode', () => {
+    beforeEach(() => {
+        sendMessage.mockClear()
+        vi.mocked(getEngine).mockReturnValue({ sendMessage } as unknown as ReturnType<typeof getEngine>)
+    })
+
+    it.each([
+        ['zh-Hans', '简体中文'],
+        ['zh-Hant', '繁體中文'],
+        ['yue', '粤语'],
+    ] as const)('asks for the target language when translating a word to %s', async (detectTo, name) => {
+        await translate({ ...createQuery('hello', { mode: 'translate' }), detectTo } as TranslateQuery)
+        const { rolePrompt } = sendMessage.mock.calls[0][0]
+        expect(rolePrompt).toContain(`请将给出的文本翻译成${name}`)
+        expect(rolePrompt).toContain(`<${name}含义>`)
+    })
+})
+
 describe('translate abort', () => {
     beforeEach(() => {
         vi.clearAllMocks()
